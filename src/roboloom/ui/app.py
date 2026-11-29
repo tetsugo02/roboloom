@@ -110,7 +110,11 @@ class HomeModal(ModalScreen[str | None]):
     def _row(option: HomeOption) -> Text:
         if not option.valid:
             return Text(f"{option.name} — unavailable: {option.reason}")
-        name = option.name + (" (default)" if option.default else "")
+        name = (
+            "Each follower's default"
+            if not option.name
+            else option.name + (" (default)" if option.default else "")
+        )
         dist = f"{option.dist:.3g}" if option.dist is not None else "—"
         eta = f"{option.eta_s:.1f} s" if option.eta_s is not None else "—"
         row = Text(f"{name:20} | {option.worst_joint or '—':18} | {dist:>7} | {eta}")
@@ -856,7 +860,9 @@ class OperatorApp(App[str]):
             self.push_screen(
                 HomeModal(self.snapshot.home_options, self.snapshot.home_moves),
                 lambda choice: (
-                    self._dispatch(f"home {choice}") if choice is not None else None
+                    self._dispatch(f"home {choice}" if choice else "home")
+                    if choice is not None
+                    else None
                 ),
             )
         elif (

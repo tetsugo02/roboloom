@@ -993,3 +993,79 @@ def test_an_episode_of_the_plan_ends_on_the_policys_steps(tmp_path, confirm):
         )
     finally:
         backend.shutdown()
+
+
+def test_home_details_include_per_follower_default_when_defaults_differ(tmp_path):
+    from types import SimpleNamespace
+
+    from roboloom.control.homing import HomeSpec, Pose
+    from roboloom.ui.backend import _home_details
+    from roboloom.ui.models import HomeOption, NodeSnapshot
+
+    left_pose = Pose("left_ready", {"j1": 0.0})
+    right_pose = Pose("right_ready", {"j2": 0.0})
+    left_spec = HomeSpec(left_pose, max_speed=1.0, tolerance=0.1, timeout_s=5.0)
+    right_spec = HomeSpec(right_pose, max_speed=1.0, tolerance=0.1, timeout_s=5.0)
+    cfg = SimpleNamespace(
+        controllers={
+            "ctrl_left": SimpleNamespace(
+                homes={"left": left_spec},
+                source=None,
+                nested=list,
+                follower=SimpleNamespace(name="left"),
+            ),
+            "ctrl_right": SimpleNamespace(
+                homes={"right": right_spec},
+                source=None,
+                nested=list,
+                follower=SimpleNamespace(name="right"),
+            ),
+        },
+        followers={
+            "left": SimpleNamespace(joint_names=("j1",)),
+            "right": SimpleNamespace(joint_names=("j2",)),
+        },
+    )
+    followers = [
+        NodeSnapshot(
+            "left",
+            "follower",
+            fields={
+                "home_estimates": {
+                    "left_ready": {
+                        "worst_joint": "j1",
+                        "dist": 10.0,
+                        "eta_s": 1.2,
+                        "over_timeout": False,
+                    }
+                }
+            },
+        ),
+        NodeSnapshot(
+            "right",
+            "follower",
+            fields={
+                "home_estimates": {
+                    "right_ready": {
+                        "worst_joint": "j2",
+                        "dist": 25.0,
+                        "eta_s": 3.4,
+                        "over_timeout": True,
+                    }
+                }
+            },
+        ),
+    ]
+    options, moves = _home_details(cfg, followers)  # type: ignore[arg-type]
+    assert options[0] == HomeOption(
+        "",
+        default=True,
+        valid=True,
+        worst_joint="j2",
+        dist=25.0,
+        eta_s=3.4,
+        over_timeout=True,
+    )
+    assert [o.name for o in options[1:]] == ["left_ready", "right_ready"]
+    assert all(not o.valid for o in options[1:])
+    assert "left (1 joints)" in moves and "right (1 joints)" in moves

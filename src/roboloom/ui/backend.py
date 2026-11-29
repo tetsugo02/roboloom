@@ -5,7 +5,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -53,31 +53,67 @@ class RecordingPlan:
             raise ValueError("confirm requires a plan that saves episodes")
 
 
+def _aggregate_home_estimate(
+    followers: list[NodeSnapshot], pose_by_follower: Mapping[str, str]
+) -> tuple[str, float | None, float | None, bool]:
+    worst: dict[str, Value] = {}
+    eta: float | None = None
+    over_timeout = False
+    for follower in followers:
+        pose = pose_by_follower.get(follower.name)
+        if not pose:
+            continue
+        estimates = follower.fields.get("home_estimates")
+        estimate = estimates.get(pose) if isinstance(estimates, dict) else None
+        if not isinstance(estimate, dict):
+            continue
+        over_timeout |= estimate.get("over_timeout") is True
+        candidate = estimate.get("eta_s")
+        if isinstance(candidate, int | float) and (eta is None or candidate > eta):
+            worst, eta = estimate, candidate
+    distance = worst.get("dist")
+    return (
+        str(worst.get("worst_joint") or ""),
+        distance if isinstance(distance, int | float) else None,
+        eta,
+        over_timeout,
+    )
+
+
 def _home_details(
     cfg: RobotConfig, followers: list[NodeSnapshot]
 ) -> tuple[tuple[HomeOption, ...], str]:
     valid, invalid, default = available_homes(cfg)
+    homes = {
+        name: spec
+        for owner in cfg.controllers.values()
+        for name, spec in owner.homes.items()
+    }
     options: list[HomeOption] = []
+    if homes and not default:
+        worst_joint, dist, eta, over_timeout = _aggregate_home_estimate(
+            followers, {name: spec.pose.name for name, spec in homes.items()}
+        )
+        options.append(
+            HomeOption(
+                "",
+                default=True,
+                worst_joint=worst_joint,
+                dist=dist,
+                eta_s=eta,
+                over_timeout=over_timeout,
+            )
+        )
     for name in valid:
-        worst: dict[str, Value] = {}
-        eta: float | None = None
-        over_timeout = False
-        for follower in followers:
-            estimates = follower.fields.get("home_estimates")
-            estimate = estimates.get(name) if isinstance(estimates, dict) else None
-            if not isinstance(estimate, dict):
-                continue
-            over_timeout |= estimate.get("over_timeout") is True
-            candidate = estimate.get("eta_s")
-            if isinstance(candidate, int | float) and (eta is None or candidate > eta):
-                worst, eta = estimate, candidate
-        distance = worst.get("dist")
+        worst_joint, dist, eta, over_timeout = _aggregate_home_estimate(
+            followers, {follower.name: name for follower in followers}
+        )
         options.append(
             HomeOption(
                 name,
                 default=name == default,
-                worst_joint=str(worst.get("worst_joint") or ""),
-                dist=distance if isinstance(distance, int | float) else None,
+                worst_joint=worst_joint,
+                dist=dist,
                 eta_s=eta,
                 over_timeout=over_timeout,
             )

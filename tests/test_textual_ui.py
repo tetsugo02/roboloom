@@ -862,3 +862,52 @@ async def test_textual_records_and_saves_a_mock_episode(tmp_path: Path):
             await asyncio.sleep(0.1)
     assert backend.session.episodes == 1  # quit drains the accepted save
     assert not (project / "config.fifo").exists()
+
+
+@pytest.mark.asyncio
+async def test_home_modal_supports_per_follower_default_option():
+    from roboloom.ui.app import HomeModal
+    from roboloom.ui.models import HomeOption
+
+    backend = FakeBackend()
+    backend.snapshot = replace(
+        backend.snapshot,
+        capabilities=replace(backend.snapshot.capabilities, home=True),
+        operations=tuple(
+            replace(op, enabled=True, reason="") if op.command == "home" else op
+            for op in backend.snapshot.operations
+        ),
+        home_options=(
+            HomeOption(
+                "",
+                default=True,
+                worst_joint="r_arm_sh_roll",
+                dist=120.0,
+                eta_s=2.0,
+            ),
+            HomeOption(
+                "left_ready",
+                valid=False,
+                reason="right: missing pose",
+            ),
+            HomeOption(
+                "right_ready",
+                valid=False,
+                reason="left: missing pose",
+            ),
+        ),
+        home_moves="left (17 joints) + right (17 joints)",
+    )
+    app = OperatorApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.press("h")
+        assert isinstance(app.screen, HomeModal)
+        poses = app.screen.query_one("#home-poses", OptionList)
+        assert poses.highlighted == 0
+        assert "Each follower's default" in str(poses.get_option_at_index(0).prompt)
+        await pilot.press("escape")
+        assert not backend.commands
+        await pilot.press("h")
+        assert isinstance(app.screen, HomeModal)
+        await pilot.press("enter")
+        assert backend.commands == ["home"]
