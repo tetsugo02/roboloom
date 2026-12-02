@@ -49,9 +49,15 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
     print(r.index, r.frames, r.warnings, r.ok)
 ```
 
-`record(task, seconds, *, keep=None, on_tick=None, tick_s=0.2, ready_timeout=60.0, home: bool | str = False, label=None, note=None) -> EpisodeResult`
+`wait_ready(timeout=30.0, *, on_wait=None)` waits until start is allowed. After 1 second
+of waiting, the optional callback gets the current reason. It then gets the latest
+changed text at most once every 5 seconds. Reaching the consecutive save failure limit
+ends the wait immediately with `SessionError`. Low disk space can clear while waiting.
 
-- Waits until start is allowed, starts, records, stops, and saves unless
+`record(task, seconds, *, keep=None, on_tick=None, tick_s=0.2, ready_timeout=60.0, on_wait=None, home: bool | str = False, label=None, note=None, steps=None) -> EpisodeResult`
+
+- Passes `ready_timeout` and `on_wait` to `wait_ready` before each episode. It then
+  starts, records, stops, and saves unless
   `keep(result)` returns `False`. A kept episode returns a pending result by default
   with [background saving](recording.md#background-saving) (mock only).
   Exception or Ctrl-C during recording discards the episode.
@@ -67,6 +73,7 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   dataset name (e.g. `rakuda2-digit`), tasks saved in this session.
 - `home=True` moves to the configured default poses before recording. A string selects
   a named pose. `home=False` skips the move.
+- `steps` stops recording after that many policy actions, up to the `seconds` limit.
 - `label`: an evaluation verdict, `"success"` / `"failure"`, or a function of the
   stopped `EpisodeResult` returning one (None: none); `note`: free text. Both go to
   the dataset's `meta/roboloom_episodes.jsonl` ([recording.md](recording.md)).

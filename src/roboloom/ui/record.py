@@ -47,6 +47,10 @@ def describe(result: EpisodeResult) -> str:
     )
 
 
+def describe_stopped(result: EpisodeResult) -> str:
+    return f"stopped '{result.task}' ({result.frames} rows)"
+
+
 def record(
     session: Session,
     task: Task,
@@ -165,7 +169,11 @@ def _plain(
     confirm: bool = False,
 ) -> list[EpisodeResult]:
     print("waiting until the controller is ready ...", flush=True)
-    session.wait_ready(timeout=120)
+
+    def show_wait(warning: str) -> None:
+        print(f"waiting: {warning}", flush=True)
+
+    session.wait_ready(timeout=120, on_wait=show_wait)
     results = []
     k = 0
     verdict: str | None = None
@@ -175,7 +183,7 @@ def _plain(
         try:
             if keep is not None and not keep(stopped):
                 return False
-            print(f"stopped '{stopped.task}' ({stopped.frames} rows)", flush=True)
+            print(describe_stopped(stopped), flush=True)
             for warning in stopped.warnings:
                 print(f"  quality: {warning}", flush=True)
             prompt = (
@@ -210,6 +218,7 @@ def _plain(
             home=home,
             steps=steps,
             on_tick=watch,
+            on_wait=show_wait,
         )
         results.append(result)
         if steps and watch.step < steps:

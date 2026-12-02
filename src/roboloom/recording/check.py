@@ -87,6 +87,17 @@ def check_dataset(root: str | Path, recover: bool = False) -> DatasetReport:
             f"{unfinished} unfinished episodes to be removed the next time the "
             "dataset is opened for recording"
         )
+    failed = spool.failed(root)
+    if failed:
+        last = max(
+            (spool.metadata(path)["failures"][-1] for path in failed),
+            key=lambda failure: failure["at"],
+        )
+        report.notes.append(
+            f"{len(failed)} episodes failed to save and are kept in roboloom_spool "
+            f"(last error: {last['error']}); recording into the dataset again retries "
+            "them; delete roboloom_spool/<seq> to drop one"
+        )
     info = json.loads(info_path.read_text())
     fps = float(info.get("fps") or 0)
     report.episodes = int(info.get("total_episodes", 0))

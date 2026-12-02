@@ -95,6 +95,7 @@ class Snapshot:
     alignment: str = ""
     home_options: tuple[HomeOption, ...] = ()
     home_moves: str = ""
+    quality: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

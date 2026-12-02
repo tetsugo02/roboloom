@@ -223,10 +223,13 @@ def make_fake_session(
     session._closed = False
     session._cancel_local = threading.local()
     session._reports = []
+    session._failed_log = None
     session._recorded = []
     session._episode = None
     session._saved = 0
     session._queued_saves = {}
+    session._save_numbers = itertools.count(1)
+    session._save_failures = []
     session._save_progress = {}
     session._recorder_closed = False
     session._lock = threading.RLock()

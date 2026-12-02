@@ -4,12 +4,16 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from conftest import make_fake_session, mock_project
 
 from roboloom.config import load_config
+from roboloom.runtime import session as session_runtime
+from roboloom.runtime.node import MAX_FAILED_SAVES
 from roboloom.runtime.session import EpisodeInfo, Session, SessionError
 
 
@@ -130,6 +134,145 @@ def test_a_policy_that_fails_to_load_blocks_start(tmp_path, tests_pythonpath):
         assert "reset() and infer()" in s.status()["policy"]["fields"]["error"]
 
 
+class _ReadyClock:
+    now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def monotonic_ns(self) -> int:
+        return round(self.now * 1_000_000_000)
+
+    def sleep(self, seconds: float) -> None:
+        self.now = round(self.now + seconds, 9)
+
+
+@pytest.fixture
+def readiness(tmp_path, monkeypatch):
+    session = make_fake_session(tmp_path)
+    clock = _ReadyClock()
+    monkeypatch.setattr(session_runtime, "time", clock)
+    recorder = {"state": "idle"}
+
+    def status():
+        t_ns = clock.monotonic_ns()
+        return {
+            "nodes": {
+                **{
+                    name: {"fields": {"state": "following"}, "t_ns": t_ns}
+                    for name in session.cfg.controllers
+                },
+                "recorder": {"fields": recorder, "t_ns": t_ns},
+            }
+        }
+
+    session.client.status.side_effect = status
+    return session, recorder, clock
+
+
+@pytest.mark.parametrize("failures", [MAX_FAILED_SAVES, MAX_FAILED_SAVES + 1])
+def test_wait_ready_refuses_repeated_save_failures_immediately(readiness, failures):
+    session, recorder, clock = readiness
+    recorder.update(failed_saves=failures, last_save_error="disk write failed")
+    on_wait = Mock()
+
+    with pytest.raises(SessionError) as error:
+        session.wait_ready(timeout=120, on_wait=on_wait)
+
+    assert str(error.value).startswith(
+        f"the last {failures} saves failed (disk write failed)"
+    )
+    assert "restart" in str(error.value)
+    assert clock.now == 0
+    on_wait.assert_not_called()
+
+
+def test_wait_ready_suppresses_a_brief_recording_status(readiness):
+    session, recorder, clock = readiness
+    status = session.client.status.side_effect
+    on_wait = Mock()
+
+    def recording_then_idle():
+        recorder["state"] = "recording" if clock.now < 0.3 else "idle"
+        return status()
+
+    session.client.status.side_effect = recording_then_idle
+    session.wait_ready(on_wait=on_wait)
+
+    on_wait.assert_not_called()
+    assert clock.now == 0.3
+
+
+def test_wait_ready_suppresses_warnings_when_timeout_is_shorter_than_delay(readiness):
+    session, recorder, _ = readiness
+    recorder["state"] = "recording"
+    on_wait = Mock()
+
+    with pytest.raises(SessionError, match="not ready after 0.95 s"):
+        session.wait_ready(timeout=0.95, on_wait=on_wait)
+
+    on_wait.assert_not_called()
+
+
+def test_wait_ready_waits_for_disk_space_to_recover(readiness):
+    session, recorder, clock = readiness
+    recorder.update(free_gb=2, min_free_gb=10, failed_saves=MAX_FAILED_SAVES - 1)
+    notices = []
+
+    def on_wait(warning):
+        notices.append((clock.now, warning))
+        recorder["free_gb"] = 10
+
+    session.wait_ready(timeout=3, on_wait=on_wait)
+
+    assert notices == [
+        (
+            1.0,
+            "only 2.0 GB free on the dataset's disk (min_free_gb 10); free space, then retry start",
+        )
+    ]
+    assert clock.now == 1.1
+
+
+def test_wait_ready_reports_only_changed_warnings_at_the_throttle_interval(readiness):
+    session, recorder, clock = readiness
+    recorder["min_free_gb"] = 10
+    status = session.client.status.side_effect
+    notices = []
+
+    def changing_status():
+        if clock.now < 1:
+            recorder["free_gb"] = 1
+        elif clock.now < 3:
+            recorder["free_gb"] = 2
+        elif clock.now < 5:
+            recorder["free_gb"] = 3
+        elif clock.now < 12:
+            recorder["free_gb"] = 4
+        else:
+            recorder["free_gb"] = 10
+        return status()
+
+    session.client.status.side_effect = changing_status
+    session.wait_ready(
+        timeout=20, on_wait=lambda warning: notices.append((clock.now, warning))
+    )
+
+    assert [notice[0] for notice in notices] == [1, 6]
+    assert [notice[1].split(" GB")[0] for notice in notices] == ["only 2.0", "only 4.0"]
+    assert clock.now == 12
+
+
+def test_wait_ready_does_not_report_when_already_ready(readiness):
+    session, _, clock = readiness
+    on_wait = Mock()
+
+    session.wait_ready(on_wait=on_wait)
+
+    on_wait.assert_not_called()
+    assert clock.now == 0
+
+
 def test_node_failures_are_read_from_the_dora_log(tmp_path):
     session = make_fake_session(tmp_path)
     session.log_path.write_text("starting\n")
@@ -143,6 +286,67 @@ def test_node_failures_are_read_from_the_dora_log(tmp_path):
     assert errors[0].startswith("ERROR node_failure") and errors[-1].startswith(
         "ValueError: existing dataset"
     )
+
+
+def test_failed_nodes_are_unique_and_read_only_appended_bytes(tmp_path, monkeypatch):
+    session = make_fake_session(tmp_path)
+    open_path = Path.open
+    reads = []
+
+    @contextmanager
+    def counted_open(path, *args, **kwargs):
+        with open_path(path, *args, **kwargs) as stream:
+            if path != session.log_path or args != ("rb",):
+                yield stream
+                return
+
+            def read(size):
+                offset = stream.tell()
+                data = stream.read(size)
+                reads.append((offset, data))
+                return data
+
+            wrapped = Mock(wraps=stream)
+            wrapped.read.side_effect = read
+            yield wrapped
+
+    monkeypatch.setattr(Path, "open", counted_open)
+    first = (
+        b"starting\n"
+        b"node_id=healthy is ready\n"
+        b"node exited with error: ExitCode(1) node_id=lea"
+    )
+    session.log_path.write_bytes(first)
+    assert session.failed_nodes() == []  # the unfinished line has no complete node ID
+    assert session.failed_nodes() == []
+    assert reads == [(0, first)]
+    added = (
+        b"der\n"
+        b"\x1b[31mERROR\x1b[0m node exited with code 1 node_id=camera\n"
+        b"node exited with error: ExitCode(1) node_id=leader\n"
+    )
+    with session.log_path.open("ab") as stream:
+        stream.write(added)
+    assert session.failed_nodes() == ["leader", "camera"]
+    assert session.failed_nodes() == ["leader", "camera"]
+    assert reads == [(0, first), (len(first), added)]
+
+
+def test_failed_nodes_resets_after_truncation_or_replacement(tmp_path):
+    session = make_fake_session(tmp_path)
+    failure = "node exited with error: ExitCode(1) node_id="
+    session.log_path.write_text(
+        f"node_id=healthy is ready\n{failure}leader\n{failure}incomplete"
+    )
+    assert session.failed_nodes() == ["leader"]
+
+    session.log_path.write_text(f"{failure}sensor\n")
+    assert session.failed_nodes() == ["sensor"]
+
+    replacement = tmp_path / "new.log"
+    replacement.write_text(f"{failure}camera\n")  # same size, different inode
+    replacement.replace(session.log_path)
+    assert session.failed_nodes() == ["camera"]
 
 
 @pytest.mark.e2e

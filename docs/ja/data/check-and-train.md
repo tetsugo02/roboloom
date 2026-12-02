@@ -16,6 +16,7 @@ uv run roboloom check-dataset --with policy
 | `problems` | 壊れているところ：読めないfile，`info.json` とepisodeのmetadataの数の食い違い，episode番号の飛び，動画の欠落と動画と行数の不一致，書きかけのepisode |
 | `notes` | 学習の前に知っておくべきこと：`*.valid` の列ごとの，0の行の割合．`action` がすべて0の行の割合（指令のない行を保持した目標で埋める前に記録したもの） |
 | `episode spool:`（`notes` 内） | [spool](recording.md#background-saving) に残った保存待ちと未確定のepisode数 <span class="status status--mock">模擬のみ</span> |
+| `episodes failed to save and are kept in roboloom_spool`（`notes` 内） | 保存失敗が記録されたepisodeの数と直近のerror．同じdatasetを記録用に開き直すと再試行する．1件を破棄するには記録sessionを終了し，該当する `roboloom_spool/<seq>` directoryを削除する <span class="status status--mock">模擬のみ</span> |
 
 - `problems` があると，終了code 1で終わります．
 - datasetへの書き込みが中断された場合，`--recover` は途中の書き込みを戻してから検査します．同じdatasetを記録用に開き直すと，途中の書き込みを戻し，残ったspoolのepisodeも処理します（[保存したepisodeの扱い](recording.md#saved-episodes)）．

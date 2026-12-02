@@ -4,8 +4,8 @@ The CLI prints user-actionable errors as `error: <message>` without a traceback
 (`RoboloomError` subclasses: `ConfigError`, `SetupError`, `HardwareError`, `SessionError`,
 `roboloom.errors.Cancelled`). Fragments below are quoted from the code, so grep the
 message. Errors raised inside a node (driver, recorder, missing package) reach the caller
-as `SessionError` "a node failed; log <path>" or "the dataflow exited (<code>); log
-<path>"; read that `dora.log` under `.roboloom/<robot>/logs/<dataset>-<time>/`.
+as `SessionError` "<nodes> failed: restart required; log <path>" or "the dataflow exited (<code>); log
+<path>" with diagnostic lines. Find the full `dora.log` under `.roboloom/<robot>/logs/<dataset>-<time>/`.
 
 **Never fix an error by** raising limits, currents, `max_speed`, `max_jump` or Current
 Limits; setting `allow_unvalidated: true`; editing `registers` to match the motors;
@@ -53,6 +53,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `another run of this robot is using <fifo>` | A dataflow of this robot is running (or one started within the last 30 s) | End it: `roboloom session quit`. A FIFO left by a run that died is removed automatically |
 | `start not started: the stopped episode is neither saved nor discarded` / `still being saved` / `already being recorded` | The current episode is stopped, saving synchronously, or recording | `save` or `discard` a stopped episode, wait for a synchronous save, or `stop` the current recording; then retry `start` |
 | `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start` | [Background save queue](recording.md#background-saving) is at its limit, including the active save | Wait until `pending_saves` is below `max_pending_saves`, then retry `start` |
+| `only ... GB free on the dataset's disk (min_free_gb ...)` | Free space is below the configured limit | Free space on the dataset's filesystem. `wait_ready()` continues once the recorder reports enough space. Retry a direct `start` after freeing space. `min_free_gb: 0` disables the limit |
+| `the last N saves failed (...)` | Two or more consecutive saves failed | `wait_ready()` raises as soon as it observes the limit. Fix the cause and restart recording into the same dataset to retry retained spool episodes. An already queued save that succeeds can still reset the counter |
 | `EpisodeFailed: <controller> failed during the episode: ...` | The policy raised in `infer`/`reset` (or a follower latched FAULT/ESTOP); the episode was discarded | Read the error. The policy is ready again after the episode ended: no restart. A policy that did not *load* needs a restart |
 | `the operator's process is gone: ...` (in `logs/<run>/reports.jsonl`) | The launching process died while the dataflow ran; the followers were left holding | Nothing to clean up; start a new run |
 
@@ -62,8 +64,10 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | --- | --- | --- |
 | `move the leader: <joint> differs by D (tolerance T)` (state `aligning`) | Leader not within `alignment_tolerance` of the follower | The user moves the leader to the follower's pose and retries. Do not widen the tolerance, except per joint for a gripper that holds an object (it cannot close to a squeezed leader): `alignment_tolerance` on that entry of `joints` |
 | `the follower is not at the leader:` | Follower lagging (speed/range limits) | Hold the leader still near the follower, retry |
-| `not ready after 30 s:` | `wait_ready` timed out on one of the above | Same; pass a longer `timeout` only if the user is aligning |
+| `waiting: <reason>` / `not ready after 30 s:` | Plain `record` or `infer` is waiting for readiness, or `wait_ready` reached its timeout | Address the reported reason. `wait_ready(on_wait=...)` lets Python callers display that reason during the wait |
 | `controller failed:` | E.g. the policy did not load or `bind` raised | Read the error; waiting does not help |
+| `<nodes> failed: restart required` | A node exited while the dataflow is still running | Stop, Save, and Discard still work while the recorder is alive. The operator screen requests Stop once for a manual recording. Resolve the stopped episode, quit, and restart after fixing the cause. Release and ESTOP remain available (Mock only) |
+| `the recorder failed: restart required` | The recorder exited and cannot handle Stop, Save, or Discard | Quit and restart after fixing the cause (Mock only) |
 | Controller status `stopped_by: <follower> FAULT` (or `ESTOP`); follower mode `RELEASED` | Latched FAULT/ESTOP/RELEASED; nothing recovers automatically | Read the reason in the log; user supports the arm; `quit` and relaunch after fixing the cause ([safety.md](safety.md)) |
 | `release turns torque off: ...; then pass confirm=True` | `Session.release()` needs confirmation | Only after the user supports the arm |
 | `no running` `` `run` `` `to send to` | `roboloom session` with no `run` alive | Start `roboloom run` first |
@@ -75,9 +79,10 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | Message fragment | Cause | Fix |
 | --- | --- | --- |
 | `existing dataset schema or FPS differs from the configuration:` (recorder log) | Features or `dataset_fps` changed against an existing `output` | New `output`, or a `dataset:` name on the option. The message also offers moving the old dataset away; that is the user's decision, so ask first. **Never delete or overwrite the dataset** |
-| `save failed: the episode was not saved and is dropped (...)` / `episode 'task' was not saved: ...` | The write failed (disk full, a video that does not match the rows). Background failures can arrive during the next recording | Earlier saves stay intact and later queued saves continue. Fix the cause before submitting more episodes. In Python, `wait_saves()` reports failed queued writes |
+| `the episode was not saved (<cause>); dropped` / `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | The write failed (disk full, a video that does not match the rows). A failed synchronous write drops the episode. A background failure keeps it in the spool and can arrive during the next recording. External saves begin with `episode 'task'` and startup retries with `an episode left from an earlier run ('task')` | Earlier saves stay intact and later queued saves continue. Fix the cause and reopen the dataset to retry kept episodes. Plain mode reports queued failures on stderr and exits non-zero. In Python, `wait_saves()` retains the full report `error` and `save_failures` keeps the operator messages |
 | `the dataset was put back to its last saved episode: a save had been interrupted` | A partial dataset write was rolled back | Check with `roboloom check-dataset`. Accepted background episodes are retried when the dataset opens for recording |
 | `episode spool:` in `check-dataset` notes | Ready episodes await import or unfinished episodes remain from an interrupted run | Reopen the same dataset for recording, quit to drain the queue, then check again before uploading or training |
+| `episodes failed to save and are kept in roboloom_spool` in `check-dataset` notes | Ready episodes have recorded save failures. The note includes the latest error | Fix the cause and reopen the dataset for recording. To drop one kept episode, end the session and remove its `roboloom_spool/<seq>` directory |
 | `No module named 'lerobot'` (recorder) / `converting needs lerobot` | `record` extra missing | `uv add 'roboloom[record]'` |
 | `No module named 'cv2'` | Core dependencies missing | Run `uv sync` or reinstall roboloom |
 | `No module named 'pyrealsense2'` / `'sounddevice'` | `hardware` extra missing | `uv add 'roboloom[hardware]'` |

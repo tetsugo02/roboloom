@@ -48,6 +48,11 @@
 Textual は状態別の操作ボタンを表示し，拒否時に理由を示します．Ctrl-Lで編集可能なcommand欄，Ctrl-Gで非常停止へ進みます．Ctrl-CとCtrl-Qは同じ終了確認を開き，初期選択はCancelです．key・pane・確認・時間指定mode・拡張契約は [操作画面](operator-screen.md) を参照してください．
 
 `run --plain` は行入力を維持し，`record --plain`・`infer --plain` はepisodeを自動で開始します．非TTYでも同じ経路を使います．`--confirm` のpromptには標準入力にTTYが必要です．`tune-gravity` はdeviceを開く前にTTYを要求します．Python APIのRich表示と確認は従来どおりです．
+
+plain modeの `record`・`infer` は，episodeの開始条件を待つ時間が1秒に達すると，標準出力に `waiting: <reason>` を表示します．以降，理由が変わった場合は最新の内容を最大5秒に1回表示します．<span class="status status--mock">模擬のみ</span>
+
+plain modeではSessionの通知を `[level] note` の形式で標準エラー出力に表示します．中断時も保存待ちの処理が終わるまで待ち，失敗があれば標準エラー出力に一覧を表示し，非ゼロの終了codeを返します．background保存の失敗時には，保持されたspoolのpathがあれば表示します．<span class="status status--mock">模擬のみ</span>
+
 `stop` は脱力操作ではありません．`FAULT` / `ESTOP` / `RELEASED` は自動復帰しません．実機の開始・終了手順は [Rakuda2：teleopで収集](../tutorials/rakuda2/collect.md) にあります．
 
 ## sensor選択 { #sensor-selection }
@@ -170,7 +175,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
-| `--plain` | flag | 切 | 固定の画面の代わりに行入力を使う（launcherも開かない） |
+| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`quit`・Ctrl-C・EOFで行入力を終える．標準入力がTTYでdeviceの確認が必要な場合は，`quit` の送信前に通電状態と脱力について確認する．<span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
 ```bash

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import queue
@@ -68,12 +69,34 @@ def _events(node) -> list[tuple[str | None, Envelope | None]]:
 
 
 READY = ("following", "ready", "running")  # controller states that may start an episode
+MAX_FAILED_SAVES = 2
 # How long the session FIFO may have no writer before the operator counts as gone. The
 # launching process keeps it open for as long as it lives (Session.launch).
 OPERATOR_GONE_NS = 300_000_000
 # ... and how long the followers then hold (their state and the last reports still
 # arrive) before the dataflow ends
 QUIT_AFTER_NS = 300_000_000
+
+
+def _disk_space_warning(free_gb: float, min_free_gb: float) -> str | None:
+    if min_free_gb > 0 and free_gb < min_free_gb:
+        return (
+            f"only {free_gb:.1f} GB free on the dataset's disk "
+            f"(min_free_gb {min_free_gb:g}); free space, then retry start"
+        )
+    return None
+
+
+def _save_failure_warning(n: int, error: str, background_save: bool) -> str | None:
+    if n < MAX_FAILED_SAVES:
+        return None
+    message = f"the last {n} saves failed ({error}); "
+    if background_save:
+        return (
+            message + "the episodes are kept in the spool: fix the cause (e.g. disk "
+            "space) and restart to retry them"
+        )
+    return message + "fix the cause (e.g. disk space) and restart recording"
 
 
 def start_warning(cfg: RobotConfig, latest: dict[str, dict], now_ns: int) -> str | None:
@@ -85,7 +108,8 @@ def start_warning(cfg: RobotConfig, latest: dict[str, dict], now_ns: int) -> str
         # followers and the policy running an episode nobody records
         if not 0 <= now_ns - recorder["t_ns"] <= 1_000_000_000:
             return "recorder: no recent status; wait and retry start"
-        state = recorder["fields"].get("state")
+        fields = recorder["fields"]
+        state = fields.get("state")
         if state == "saving":
             return "the previous episode is still being saved; wait, then retry start"
         if state == "stopped":
@@ -95,8 +119,20 @@ def start_warning(cfg: RobotConfig, latest: dict[str, dict], now_ns: int) -> str
             )
         if state == "recording":
             return "an episode is already being recorded: stop it first"
-        n = recorder["fields"].get("pending_saves", 0)
-        m = recorder["fields"].get("max_pending_saves", 2)
+        warning = _save_failure_warning(
+            fields.get("failed_saves", 0),
+            fields.get("last_save_error", ""),
+            cfg.recorder.get("background_save", True),
+        )
+        if warning:
+            return warning
+        free_gb = fields.get("free_gb")
+        if free_gb is not None:
+            warning = _disk_space_warning(free_gb, fields.get("min_free_gb", 0))
+            if warning:
+                return warning
+        n = fields.get("pending_saves", 0)
+        m = fields.get("max_pending_saves", 2)
         if n >= m:
             return (
                 f"{n} episodes are waiting to be saved (max_pending_saves {m}); "
@@ -322,6 +358,7 @@ def _session(node, cfg: RobotConfig):
     gone_ns = 0  # when the operator was found gone (0: it is there)
     quitting = False
     recorder_closed = False
+    external_save_ids = itertools.count(-1, -1)
 
     def report(payload: dict) -> None:
         print(payload, flush=True)
@@ -434,6 +471,9 @@ def _session(node, cfg: RobotConfig):
                         refused = {"id": request.get("id"), "command": cmd}
                         report({**refused, "error": str(exc)})
                         continue
+                    if request.get("id") is None:
+                        # Session IDs are positive and startup retries have no ID.
+                        request["id"] = next(external_save_ids)
                     # what the controllers say now goes into the episode's record: a
                     # policy's inference time, the chunks it dropped, its error
                     request["controllers"] = {
@@ -1186,8 +1226,9 @@ def _recorder(node, cfg: RobotConfig):
         _send(node, "report", p.make("report", {"command": "quit"}))
         return
     assert writer.root is not None
-    spool.prune(writer.root)
-    leftovers = spool.ready(writer.root)
+    root = writer.root
+    spool.prune(root)
+    leftovers = spool.ready(root)
     follower_modes: dict[str, str | None] = {}
     saving: threading.Thread | None = None
     done: queue.Queue[dict] = queue.Queue()
@@ -1208,22 +1249,42 @@ def _recorder(node, cfg: RobotConfig):
     )
     if leftovers:
         assert saver is not None
+        failed_before = len(spool.failed(root))
         done.put(
             {
-                "note": f"{len(leftovers)} episodes left from an interrupted run are being saved",
+                "note": f"{len(leftovers)} episodes left from an earlier run are being "
+                f"saved ({failed_before} failed before)",
                 "level": "warn",
             }
         )
         for path in leftovers:
             saver.submit(path, None)
 
+    failed_saves = 0
+    last_save_error = ""
+
     def flush_reports() -> None:
+        nonlocal failed_saves, last_save_error
         while not done.empty():
             report = done.get()
-            if report.get("command") == "saved":
+            command = report.get("command")
+            if command == "saved":
                 assert saver is not None
                 report["pending"], report["total_episodes"] = saver.progress
+            # Startup imports report progress but do not affect this run's streak.
+            if command == "save" or (
+                command == "saved" and report.get("save_id") is not None
+            ):
+                if "error" in report:
+                    failed_saves += 1
+                    last_save_error = report.get("cause") or report["error"]
+                else:
+                    failed_saves = 0
+                    last_save_error = ""
             _send(node, "report", p.make("report", report))
+
+    def free_gb() -> float:
+        return shutil.disk_usage(root).free / 1e9
 
     def save(metrics: dict, request: dict) -> None:
         ident = request.get("id")
@@ -1246,15 +1307,19 @@ def _recorder(node, cfg: RobotConfig):
             failed = {"command": "save", "id": ident, "error": str(exc)}
             if isinstance(exc, SaveFailed):  # the episode is gone: nothing to retry
                 failed["dropped"] = True
+                if exc.cause is not None:
+                    failed["cause"] = exc.cause
+            else:
+                failed["cause"] = f"{type(exc).__name__}: {exc}"
             done.put(failed)
 
     quitting = False
     try:
         while True:
             event_id, msg = _event(node)
-            flush_reports()
             if saving is not None and not saving.is_alive():
                 saving = None
+            flush_reports()
             if quitting:
                 if saving is None and (saver is None or saver.drain(timeout=0)):
                     flush_reports()
@@ -1280,6 +1345,10 @@ def _recorder(node, cfg: RobotConfig):
                     if writer.stopped
                     else "idle"
                 )
+                try:
+                    available = round(free_gb(), 1)
+                except OSError:
+                    available = None
                 fields = {
                     "state": state,
                     "task": writer.task if state != "idle" else "",
@@ -1293,6 +1362,10 @@ def _recorder(node, cfg: RobotConfig):
                     "episodes": total,
                     "pending_saves": pending,
                     "max_pending_saves": writer.max_pending_saves,
+                    "free_gb": available,
+                    "min_free_gb": writer.min_free_gb,
+                    "failed_saves": failed_saves,
+                    "last_save_error": last_save_error,
                 }
                 level = (
                     "warn" if any(writer.missing.values()) and writer.active else "ok"
@@ -1332,6 +1405,16 @@ def _recorder(node, cfg: RobotConfig):
                             "the previous episode is still being saved; retry shortly"
                         )
                     if command == "start":
+                        if writer.min_free_gb > 0:
+                            warning = _disk_space_warning(free_gb(), writer.min_free_gb)
+                            if warning:
+                                raise RuntimeError(warning)
+                        flush_reports()
+                        warning = _save_failure_warning(
+                            failed_saves, last_save_error, writer.background_save
+                        )
+                        if warning:
+                            raise RuntimeError(warning)
                         writer.start(msg.payload["task"])
                         ack = {"task": writer.task}
                     elif command == "stop":

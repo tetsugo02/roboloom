@@ -6,7 +6,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -16,7 +16,14 @@ from ..controllers.teleop import teleop_mode
 from ..core.traits import ending_note
 from ..errors import Cancelled
 from ..runtime.node import start_warning, teleop_warning
-from ..runtime.session import Session, SessionError, _ui_launch, steps_done
+from ..runtime.session import (
+    EpisodeResult,
+    Session,
+    SessionError,
+    _NodeFailed,
+    _ui_launch,
+    steps_done,
+)
 from .models import (
     Capabilities,
     Closed,
@@ -29,8 +36,8 @@ from .models import (
     Snapshot,
     Value,
 )
-from .record import describe, episode_number, progress
-from .render import STALE_S, describe_report
+from .record import describe, describe_stopped, episode_number, progress
+from .render import STALE_S, describe_report, is_save_failure, save_failure_message
 
 
 @dataclass(frozen=True)
@@ -168,6 +175,7 @@ class SessionBackend:
         self._release = False
         self._phase = "launching"
         self._warning = ""
+        self._quality: tuple[str, ...] = ()
         self._episode = False
         self._recording = False
         self._rec_started: float | None = None
@@ -213,6 +221,7 @@ class SessionBackend:
                     state="launching",
                 )
             status = session.status()
+            failed = session.failed_nodes()
             now = time.monotonic_ns()
             nodes: list[NodeSnapshot] = []
             owners = {
@@ -298,6 +307,7 @@ class SessionBackend:
                 control_owner = "leader"
 
             alignment = ""
+            failures = [self._failure_reason([node]) for node in failed]
             problems = [
                 f"{n.name}: {n.fields['mode']}"
                 + (
@@ -415,6 +425,14 @@ class SessionBackend:
                 Operation("estop", "Emergency stop"),
                 Operation("quit", "Quit", confirmation="quit"),
             )
+            if failure_reason := self._failure_reason(failed):
+                operations = tuple(
+                    replace(op, enabled=False, reason=failure_reason)
+                    if op.command
+                    in ("start", "home", "teleop", "stop_teleop", "policy")
+                    else op
+                    for op in operations
+                )
             path = Path(session.cfg.path)
             return Snapshot(
                 path.parent.name if path.name == CONFIG_FILE else path.stem,
@@ -429,7 +447,7 @@ class SessionBackend:
                 tuple(nodes),
                 operations,
                 caps,
-                self._warning or "; ".join(problems),
+                "; ".join(failures + ([self._warning] if self._warning else problems)),
                 state=state,
                 control=control_owner,
                 episode=(
@@ -450,7 +468,12 @@ class SessionBackend:
                 alignment=alignment,
                 home_options=home_options,
                 home_moves=home_moves,
+                quality=self._quality,
             )
+
+    @staticmethod
+    def _failure_reason(nodes: list[str]) -> str:
+        return f"{', '.join(nodes)} failed: restart required" if nodes else ""
 
     def _busy_reason(self) -> str:
         if self._closing:
@@ -498,6 +521,8 @@ class SessionBackend:
         return (Operation(name, label, not reason, reason),)
 
     def _explicit_teleop_reason(self, session: Session, name: str) -> str:
+        if failure_reason := self._failure_reason(session.failed_nodes()):
+            return failure_reason
         if self._estop:
             return "ESTOP: restart required"
         if self._episode and not self._recording and name == "teleop":
@@ -516,9 +541,6 @@ class SessionBackend:
             self.emergency()
             return
         with self._lock:
-            if self._estop and name in ("teleop", "policy"):
-                self._log("ESTOP: restart required", "warn")
-                return
             if name == "stop" and self._busy and self._recording:
                 self._finish_recording.set()
                 return
@@ -545,6 +567,9 @@ class SessionBackend:
             elif not operation.enabled or name == "quit":
                 self._log(operation.reason, "warn")
                 return
+            if self._estop and name in ("teleop", "policy"):
+                self._log("ESTOP: restart required", "warn")
+                return
             if name in ("teleop", "policy") and self._busy and self._recording:
                 self._handovers.put(name)  # the recording loop sends it
                 return
@@ -560,6 +585,9 @@ class SessionBackend:
             self._queue.put(command)
 
     def _prepare(self, session: Session) -> None:
+        if failure_reason := self._failure_reason(session.failed_nodes()):
+            self._phase = failure_reason
+            return
         plan = self.recording
         if plan is not None:
             if self._estop:
@@ -593,11 +621,18 @@ class SessionBackend:
         else:  # past the plan: the operator moves the robot (Home, Teleop)
             self._phase = self._ready_phase()
 
+    def _show_stopped(self, result: EpisodeResult) -> None:
+        self._quality = tuple(result.warnings)
+        self._log(describe_stopped(result))
+        for warning in self._quality:
+            self._log(f"quality: {warning}", "warn")
+
     def _execute(self, session: Session, command: str) -> None:
         name, _, task = command.partition(" ")
         self._warning = ""
         self._phase = name
         if name == "start":
+            self._quality = ()
             plan = self.recording
             if plan is None:
                 session.wait_ready(10)  # e.g. the last episode is still being saved
@@ -650,7 +685,9 @@ class SessionBackend:
                             # A handover queued for this episode must end with it.
                             self._handovers = queue.Queue()
                     result = session.stop()
+                    session._check_alive()  # the stop reply can arrive after a node exits
                     if plan.confirm and not discarded:
+                        self._show_stopped(result)
                         number = episode_number(self._index, plan.episodes)
                         self._phase = f"stopped: save or discard ({number})"
                         return
@@ -685,21 +722,30 @@ class SessionBackend:
             self._phase = "ready"
         elif name == "stop":
             try:
-                self._log(describe(session.stop()))
+                result = session.stop()
             except SessionError as exc:
                 if exc.report.get("dropped"):  # nothing left to save or discard
                     self._episode = self._recording = False
                 raise
             self._recording = False
+            self._show_stopped(result)
             self._phase = "stopped: save or discard"
+            if failed := session.failed_nodes():
+                self._log(
+                    f"{', '.join(failed)} failed: the episode was stopped; "
+                    "save or discard it, then restart",
+                    "error",
+                )
         elif name == "save":  # `save success` / `save failure`: with the verdict
             try:
                 result = session.save(label=task.strip() or None)
             except SessionError as exc:
-                if self.recording is not None and exc.report.get("dropped"):
+                if exc.report.get("dropped"):
                     self._episode = False
+                    self._quality = ()
                 raise
             self._episode = False
+            self._quality = ()
             self._log(describe(result))
             if self.recording is not None:
                 self._advance(session)
@@ -707,6 +753,7 @@ class SessionBackend:
                 self._phase = "queued for save" if result.pending else "saved"
         elif name == "discard":
             session.discard()
+            self._quality = ()
             self._episode = self._recording = False
             self._phase = "discarded"
             if self.recording is not None:
@@ -769,6 +816,8 @@ class SessionBackend:
                 try:
                     self._prepare(session)
                 except Exception as exc:  # noqa: BLE001 - report failures while preserving lifecycle cleanup
+                    if isinstance(exc, _NodeFailed):
+                        self._phase = exc.reason
                     self._warning = str(exc)
                     self._log(str(exc), "warn")
             self._busy = False
@@ -786,15 +835,27 @@ class SessionBackend:
                     self._phase = "cancelled"
                     self._log(str(exc), "warn")
                 except Exception as exc:  # noqa: BLE001 - report failures while preserving lifecycle cleanup
-                    self._phase = (
-                        "save failed; retry or discard"
-                        if self.recording is not None
+                    if isinstance(exc, _NodeFailed):
+                        self._phase = (
+                            self._failure_reason(session.failed_nodes()) or exc.reason
+                        )
+                    elif (
+                        self.recording is not None
                         and command.partition(" ")[0] == "save"
                         and self._episode
-                        else "operation refused; retry when ready"
-                    )
-                    self._warning = str(exc)
-                    self._log(str(exc), "warn")
+                    ):
+                        self._phase = "save failed; retry or discard"
+                    else:
+                        self._phase = "operation refused; retry when ready"
+                    if isinstance(exc, SessionError) and is_save_failure(exc.report):
+                        # Session.poll already sent this failure to the log listener.
+                        self._warning = save_failure_message(exc.report)
+                    else:
+                        self._warning = str(exc)
+                        self._log(
+                            self._warning,
+                            "error" if isinstance(exc, _NodeFailed) else "warn",
+                        )
                 finally:
                     self._busy = False
         except Exception as exc:  # noqa: BLE001 - report failures while preserving lifecycle cleanup
@@ -821,11 +882,24 @@ class SessionBackend:
                 self._publish(Closed(outcome))
 
     def _monitor(self) -> None:
+        stop_requested = False
         while not self._stop.is_set():
             try:
                 session = self.session
                 assert session is not None
                 session.poll()
+                with self._lock:
+                    if self.recording is None and self._recording:
+                        if (
+                            not stop_requested
+                            and not self._busy
+                            and not self._closing
+                            and session.failed_nodes()
+                        ):
+                            self.submit("stop")
+                            stop_requested = True
+                    else:
+                        stop_requested = False
                 snapshot = self._snapshot()
                 if self._estop_ns and not self._estop_confirmed:
                     robots = [n for n in snapshot.nodes if n.role == "follower"]

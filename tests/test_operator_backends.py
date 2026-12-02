@@ -95,6 +95,8 @@ class FakeSession(Session):
         self.cfg.mode = "mock"
         self.client = FakeClient()
         self._cancel_local = threading.local()
+        self._lock = threading.RLock()
+        self._failed_log = None
         self.log_path = tmp_path / "dora.log"
         self.log_path.write_text("dora is alive\n")
         self._alive = True
@@ -102,6 +104,7 @@ class FakeSession(Session):
         self.closed: list[bool | None] = []
         self.started: list[str] = []
         self.stopped = 0
+        self.stop_warnings: list[str] = []
         self.homed = 0
         self.discarded = 0
         self.saved = 0
@@ -114,9 +117,6 @@ class FakeSession(Session):
     @property
     def alive(self) -> bool:
         return self._alive
-
-    def _check_alive(self) -> None:
-        self._check_cancelled()
 
     def status(self) -> dict:
         now = time.monotonic_ns()
@@ -147,7 +147,9 @@ class FakeSession(Session):
         self.polls += 1
         self.listener({"note": "polled"})
 
-    def wait_ready(self, timeout: float = 30) -> None:
+    def wait_ready(
+        self, timeout: float = 30, *, on_wait: Callable[[str], None] | None = None
+    ) -> None:
         self._check_cancelled()
 
     def start(self, task: str) -> None:
@@ -164,7 +166,7 @@ class FakeSession(Session):
     def stop(self) -> EpisodeResult:
         self._check_cancelled()
         self.stopped += 1
-        return EpisodeResult(self.started[-1], False, 10)
+        return EpisodeResult(self.started[-1], False, 10, warnings=self.stop_warnings)
 
     def save(
         self,
@@ -333,19 +335,21 @@ def test_start_refusal_does_not_disable_retry_and_close_once(tmp_path):
 
 def test_a_typed_verdict_is_saved_with_the_episode(tmp_path):
     session = FakeSession(tmp_path)
+    session.stop_warnings = ["too few frames"]
     backend = SessionBackend(lambda: session)
     notices = Notices()
     backend.start(notices)
-
-    def stopped(n: Notice) -> bool:
-        return isinstance(n, Snapshot) and n.phase.startswith("stopped")
 
     try:
         notices.wait(ready)
         backend.submit("start task")
         notices.wait(lambda n: isinstance(n, Snapshot) and n.phase == "recording")
         backend.submit("stop")
-        notices.wait(stopped)
+        stopped = notices.wait_phase("stopped: save or discard", "save", "discard")
+        assert stopped.quality == ("too few frames",)
+        assert LogEvent("stopped 'task' (10 rows)") in notices.items
+        assert LogEvent("discarded 'task' (10 rows)") not in notices.items
+        assert LogEvent("quality: too few frames", "warn") in notices.items
         backend.submit("save succes")  # mistyped: refused, the episode stays stopped
         notices.wait(lambda n: isinstance(n, LogEvent) and "label must be" in n.text)
         assert session.saved == 0
@@ -364,6 +368,76 @@ def test_a_typed_verdict_is_saved_with_the_episode(tmp_path):
             )
         )
         assert session.saved == 1
+        assert notices.wait_phase("saved", "start").quality == ()
+    finally:
+        backend.shutdown()
+
+
+def test_manual_recording_stops_once_after_a_node_failure(tmp_path):
+    session = FakeSession(tmp_path, home=True)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        backend.submit("start task")
+        notices.wait_phase("recording", "stop")
+        with session.log_path.open("a") as log:
+            log.write("node exited with error: ExitCode(1) node_id=leader\n")
+        stopped = notices.wait_phase("stopped: save or discard", "save", "discard")
+        assert stopped.state == "stopped"
+        reason = "leader failed: restart required"
+        assert reason in stopped.warning
+        ops = {o.command: o for o in stopped.operations}
+        for name in ("start", "home", "teleop"):
+            assert not ops[name].enabled and ops[name].reason == reason
+        assert (
+            LogEvent(
+                "leader failed: the episode was stopped; save or discard it, then restart",
+                "error",
+            )
+            in notices.items
+        )
+        for command in ("start redo", "home default", "teleop", "policy"):
+            since = len(notices.items)
+            backend.submit(command)
+            notices.wait(lambda n: n == LogEvent(reason, "warn"), since=since)
+        backend.submit("discard")
+        notices.wait_phase("discarded")
+        assert session.stopped == 1 and session.discarded == 1
+    finally:
+        backend.shutdown()
+
+
+def test_plan_discards_and_names_the_node_failure(tmp_path):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, recording=RecordingPlan("task", 30))
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        backend.submit("start")
+        notices.wait(lambda n: isinstance(n, Snapshot) and n.state == "recording")
+        failure = "node exited with error: ExitCode(1) node_id=leader"
+        diagnosis = "RunawayError: joint exceeded its limit"
+        with session.log_path.open("a") as log:
+            log.write(f"{failure}\n{diagnosis}\n")
+        reason = "leader failed: restart required"
+        failed = notices.wait_phase(reason)
+        assert reason in failed.warning
+        assert not any(
+            o.enabled for o in failed.operations if o.command in ("save", "discard")
+        )
+        notices.wait(
+            lambda n: (
+                n
+                == LogEvent(
+                    f"{reason}; log {session.log_path}:\n  {failure}\n  {diagnosis}",
+                    "error",
+                )
+            )
+        )
+        assert session.discarded == 1 and session.stopped == session.saved == 0
     finally:
         backend.shutdown()
 
@@ -520,6 +594,7 @@ def test_unsaved_inference_cannot_require_confirmation():
 
 def test_confirm_stops_for_a_decision_and_counts_only_saves(tmp_path, monkeypatch):
     session = FakeSession(tmp_path, home=True)
+    session.stop_warnings = ["too few frames", "many missing frames"]
     controller = next(iter(session.cfg.controllers.values()))
     monkeypatch.setattr(controller, "teleop", [controller], raising=False)
     plan = RecordingPlan("task", 30, 2, home=True, confirm=True)
@@ -538,6 +613,9 @@ def test_confirm_stops_for_a_decision_and_counts_only_saves(tmp_path, monkeypatc
         stopped = notices.wait_phase(
             f"stopped: save or discard ({number})", "save", "discard", since=since
         )
+        assert stopped.quality == tuple(session.stop_warnings)
+        for warning in stopped.quality:
+            assert LogEvent(f"quality: {warning}", "warn") in notices.items[since:]
         ops = {o.command: o for o in stopped.operations}
         assert not ops["stop"].enabled
         assert not ops["start"].enabled
@@ -553,12 +631,14 @@ def test_confirm_stops_for_a_decision_and_counts_only_saves(tmp_path, monkeypatc
         assert session.saved == session.discarded == 0
         since = len(notices.items)
         backend.submit("discard")
-        notices.wait_phase("ready: episode 1/2", "start", since=since)
+        assert (
+            notices.wait_phase("ready: episode 1/2", "start", since=since).quality == ()
+        )
         assert (session.saved, session.discarded, session.homed) == (0, 1, 2)
 
         stop_episode("episode 1/2")
         backend.submit("save failure")
-        notices.wait_phase("ready: episode 2/2", "start")
+        assert notices.wait_phase("ready: episode 2/2", "start").quality == ()
         assert session.saved == 1 and session.homed == 3
         notices.wait(lambda n: isinstance(n, LogEvent) and "labelled failure" in n.text)
         stop_episode("episode 2/2")
@@ -958,6 +1038,41 @@ def test_report_log_lines_keep_their_style():
     backend._publish = notices.append
     backend._report({"command": "home", "ok": True})
     assert notices[-1].style == "magenta"
+
+
+def test_failed_synchronous_save_logs_one_message(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path)
+    report = {
+        "command": "save",
+        "error": "the episode was not saved and is dropped (OSError: disk full)",
+        "cause": "OSError: disk full",
+        "dropped": True,
+    }
+
+    def save(**_):
+        session.listener(report)
+        raise SessionError(f"save: {report['error']}", report)
+
+    monkeypatch.setattr(session, "save", save)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        backend.submit("start pick")
+        notices.wait_phase("recording", "stop")
+        backend.submit("stop")
+        notices.wait_phase("stopped: save or discard", "save")
+        backend.submit("save")
+        warning = "the episode was not saved (OSError: disk full); dropped"
+        notices.wait(lambda n: isinstance(n, Snapshot) and n.warning == warning)
+        assert [
+            n.text
+            for n in notices.items
+            if isinstance(n, LogEvent) and "was not saved" in n.text
+        ] == [warning]
+    finally:
+        backend.shutdown()
 
 
 @pytest.mark.parametrize("confirm", [False, True])

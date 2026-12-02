@@ -96,6 +96,11 @@ def _free_group(tree: dict) -> None:
             lambda t: t["recorder"].update(grace_m=100),
             r"recorder: unknown keys grace_m \(did you mean grace_ms\?\)",
         ),
+        (
+            _mock,
+            lambda t: t["recorder"].update(min_free_g=10),
+            r"recorder: unknown keys min_free_g \(did you mean min_free_gb\?\)",
+        ),
         (_rakuda2, lambda t: t["session"].update(typ=1), r"session: unknown keys typ"),
         (
             _mock,
@@ -113,6 +118,13 @@ def test_the_message_lists_what_is_read():
     with pytest.raises(ConfigError, match=r"it reads max, min$"):
         unknown_keys({"min": 0, "maxx": 1}, ("min", "max"), "limits")
     unknown_keys({"min": 0, "__file__": "x"}, ("min",), "limits")  # added on loading
+
+
+def test_min_free_gb_is_passed_to_the_recorder():
+    tree = deepcopy(_MOCK_TREE)
+    assert parse_config(tree).recorder["min_free_gb"] == 10
+    tree["recorder"]["min_free_gb"] = 0.5
+    assert parse_config(tree).recorder["min_free_gb"] == 0.5
 
 
 @pytest.mark.parametrize(

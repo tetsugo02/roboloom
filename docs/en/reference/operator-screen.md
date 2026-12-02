@@ -138,7 +138,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Operation | On the screen |
 | --- | --- |
 | `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose |
-| `stop` | Stop following and recording |
+| `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
 | `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)) |
 | `discard` | Discard the episode |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
@@ -150,7 +150,19 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | `queued for save (N pending)` | The recorder accepted `save` <span class="status status--mock">Mock only</span> |
 | `saved episode N 'task' (F frames)` | The background write completed. Quality metrics can follow on the same line <span class="status status--mock">Mock only</span> |
-| `episode 'task' was not saved: ...` | A background write failed and that episode was dropped <span class="status status--mock">Mock only</span> |
+| `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | A background write failed. External saves show `episode 'task'` and startup retries show `an episode left from an earlier run ('task')`. The notification includes the retry instruction when the report has a spool path <span class="status status--mock">Mock only</span> |
+| `the episode was not saved (<cause>); dropped` | A synchronous write failed and the recorder dropped the episode <span class="status status--mock">Mock only</span> |
+
+### After a node failure { #node-failure }
+
+<span class="status status--mock">Mock only</span>
+
+| Situation | Behavior |
+| --- | --- |
+| A node fails while the dataflow is still running | The banner names the failed node and says a restart is required. Start, Home, Teleop, and Policy are disabled. Stop, Save, Discard, Release, ESTOP, and Quit remain available as permitted by the current state |
+| A manual episode is recording | The screen requests Stop once. After the recorder confirms the stop, choose Save or Discard, then quit and restart |
+| A recording plan is running an episode | The episode is discarded if the recorder is still running. The log names the failed node and asks for a restart |
+| The recorder fails | Stop, Save, and Discard return `the recorder failed: restart required`. Quit and restart |
 
 ### Move home { #move-home }
 
@@ -192,7 +204,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | Start | Select Start after readiness. `record --home [NAME]` and `infer --home [NAME]` move home before every episode |
 | Saving | By default, `record` saves automatically, and `infer` saves automatically when given a task. Stop can end an episode early and apply the same save policy |
-| Save confirmation | After the time limit, step limit, or Stop, `--confirm` shows `STOPPED — save or discard`. Choose Save, `Save success`, `Save failure`, or Discard. Resolve the episode before starting or using teleop. A save counts when written or queued. <span class="status status--mock">Mock only</span> |
+| Save confirmation | After the time limit, step limit, or Stop, `--confirm` shows `STOPPED — save or discard` and any quality warnings. Choose Save, `Save success`, `Save failure`, or Discard. Resolve the episode before starting or using teleop. A save counts when written or queued. <span class="status status--mock">Mock only</span> |
 | Discard | In a recording plan, Discard drops the current episode during recording or while waiting for a save confirmation. The same episode number is prepared again, with Home when configured. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
 | Detail | Description |

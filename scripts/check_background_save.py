@@ -35,7 +35,7 @@ WAIT_SECONDS = 300
 LIMIT_WARNING = re.compile(
     r"(\d+) episodes are waiting to be saved \(max_pending_saves (\d+)\)"
 )
-RECOVERY_WARNING = "episodes left from an interrupted run are being saved"
+RECOVERY_WARNING = "episodes left from an earlier run are being saved"
 CRASH_PROMPT = (
     "Support the leader and follower arms now and through shutdown and restart. "
     "Recording has stopped. Killing the recorder can leave the other nodes running "
@@ -250,7 +250,7 @@ def drain(run: Run, session: Session, *, recovery: bool = False) -> None:
             return
         if time.monotonic() >= deadline:
             problem = (
-                "missing interrupted-run warning"
+                "missing spool recovery warning"
                 if not warned and recovery
                 else "saves still pending"
             )

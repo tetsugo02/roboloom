@@ -37,6 +37,7 @@ from roboloom.ui.presenters import (
     present,
     register_presenter,
 )
+from roboloom.ui.render import WATCH
 from roboloom.ui.splitter import Splitter
 
 
@@ -485,6 +486,27 @@ async def test_session_banner_displays_state_progress_and_driver():
             assert f"Driver: {owner.upper()}" in detail.plain
             assert "real warning" in detail.plain
             assert any(color in str(span.style) for span in detail.spans)
+
+
+@pytest.mark.asyncio
+async def test_stopped_quality_is_shown_in_the_banner_and_above_the_actions():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    async with app.run_test(size=(100, 30)) as pilot:
+        stopped = replace(backend.snapshot, state="stopped")
+        backend.publish(replace(stopped, quality=("too few rows", "missing frames")))
+        await pilot.pause()
+        quality = "Quality: too few rows; missing frames"
+        assert quality in _status_text(app, "#summary-state")
+        assert quality == _status_text(app, "#action-reason")
+        reason = app.query_one("#action-reason", Static)
+        assert isinstance(reason.content, Text) and reason.content.style == WATCH
+        assert reason.region.y < app.query_one("#act-save-success").region.y
+
+        backend.publish(stopped)
+        await pilot.pause()
+        for selector in ("#summary-state", "#action-reason"):
+            assert "Quality:" not in _status_text(app, selector)
 
 
 @pytest.mark.asyncio

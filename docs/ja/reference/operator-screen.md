@@ -138,7 +138,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 操作 | 画面での扱い |
 | --- | --- |
 | `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する |
-| `stop` | 追従・記録を止める |
+| `stop` | 追従・記録を止める．保存か破棄を待つ episode に品質の警告がある場合は，状態 banner と Save・Discard の上に `Quality: ...` と表示する．各警告は停止時に log にも出る <span class="status status--mock">模擬のみ</span> |
 | `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)） |
 | `discard` | episodeを破棄する |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
@@ -150,7 +150,19 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- |
 | `queued for save (N pending)` | recorderが `save` を受け付けた <span class="status status--mock">模擬のみ</span> |
 | `saved episode N 'task' (F frames)` | backgroundでの書き込みが完了した．同じ行に品質の指標が続くことがある <span class="status status--mock">模擬のみ</span> |
-| `episode 'task' was not saved: ...` | backgroundでの書き込みが失敗し，そのepisodeを破棄した <span class="status status--mock">模擬のみ</span> |
+| `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | backgroundでの書き込みが失敗した．外部からの保存は `episode 'task'`，起動時の再試行は `an episode left from an earlier run ('task')` と表示する．reportにspoolのpathがあれば再試行の案内が付く <span class="status status--mock">模擬のみ</span> |
+| `the episode was not saved (<cause>); dropped` | 同期書き込みが失敗し，recorderがepisodeを破棄した <span class="status status--mock">模擬のみ</span> |
+
+### After a node failure { #node-failure }
+
+<span class="status status--mock">模擬のみ</span>
+
+| 状況 | 動作 |
+| --- | --- |
+| dataflow が稼働中に node が異常終了した | 状態 banner に node 名と再起動が必要なことを示す．Start・Home・Teleop・Policy は無効になる．Stop・Save・Discard・Release・ESTOP・Quit は現在の状態で可能な操作を引き続き使える |
+| 手動で episode を記録中 | 操作画面が Stop を一度要求する．recorder が停止を確認したら Save か Discard を選び，終了して再起動する |
+| 記録計画の episode を記録中 | recorder が稼働していれば episode を破棄する．log に node 名と再起動が必要なことを示す |
+| recorder が異常終了した | Stop・Save・Discard は `the recorder failed: restart required` を返す．終了して再起動する |
 
 ### Move home { #move-home }
 
@@ -192,7 +204,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- |
 | 開始 | 準備後に Start を選ぶ．`record --home [NAME]`・`infer --home [NAME]` は episode ごとに初期姿勢へ動く |
 | 保存 | 既定では `record` は自動で保存し，`infer` はtaskがある場合に自動で保存する．Stopでepisodeを早く終えた場合も，同じ保存方針を適用する |
-| 保存確認 | 時間・step 数・Stop で episode が止まると，`--confirm` では `STOPPED — save or discard` と表示する．Save・`Save success`・`Save failure`・Discard から選ぶ．開始や teleop の前に保存か破棄を済ませる．書き込み完了時か保存待ちに入った時点で回数に数える． <span class="status status--mock">模擬のみ</span> |
+| 保存確認 | 時間・step 数・Stop で episode が止まると，`--confirm` では `STOPPED — save or discard` と品質の警告があればその内容を表示する．Save・`Save success`・`Save failure`・Discard から選ぶ．開始や teleop の前に保存か破棄を済ませる．書き込み完了時か保存待ちに入った時点で回数に数える． <span class="status status--mock">模擬のみ</span> |
 | Discard | 記録計画では，記録中も保存確認を待つ間もDiscardでepisodeを破棄できる．同じepisode番号を再び準備し，homeの指定があれば初期姿勢へ移動する <span class="status status--mock">模擬のみ</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
 | Detail | 説明 |
