@@ -25,6 +25,11 @@
   - Still design new work so that bilateral control can be added later: keep a path for effort feedback from followers to inputs (one-follower controllers, follower effort signals, input-side current laws) instead of designing it out.
   - Uncommitted bilateral files in a user's `.roboloom/<robot>/` are the user's; leave them as they are.
 
+# Commits and pull requests
+
+- Write commit messages (subject and body) and pull request titles and descriptions in English, even when the conversation, issue, or documentation is in Japanese.
+- Keep the Conventional Commits prefix with scopes, e.g. `fix(controllers, ui): ...`, and reference issues as usual (`Closes #123`).
+
 # Documentation
 
 - When adding a feature or changing existing behavior, update the affected pages in `docs/` in the same change. Keep configuration examples, CLI commands, Python API examples, defaults, and limitations consistent with the implementation. Update the README and robot templates' README when their instructions are affected.
