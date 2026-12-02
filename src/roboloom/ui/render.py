@@ -117,6 +117,7 @@ def follower(f: dict) -> tuple[str, Text]:
     detail = joined(
         [
             Text(f"reason: {f['reason']}", style=BAD) if f.get("reason") else None,
+            Text(f"health: {f['health']}", style=BAD) if f.get("health") else None,
             _without_torque(f),
             Text("armed", style=GOOD) if f.get("armed") else Text("not armed", "dim"),
             f"tick {f['tick_ms']} ms (max {f.get('tick_max_ms')})"
@@ -189,7 +190,10 @@ def controller(f: dict) -> tuple[str, Text]:
     elif state == "input_stale":
         detail = Text("no recent leader input", style=WATCH)
     elif state == "follower_fault":
-        detail = Text("robot latched FAULT/ESTOP; re-align after recovery", style=BAD)
+        if str(f.get("stopped_by", "")).endswith(" silent"):
+            detail = Text("no recent follower status", style=WATCH)
+        else:
+            detail = Text("follower latched; restart required", style=BAD)
     elif f.get("pickup"):  # a policy's teleop takes the joints over one by one
         far = ", ".join(f"{j} {d:+g}" for j, d in f["pickup"].items())
         detail = Text(f"teleop: move the leader to the held joints: {far}", style=WATCH)

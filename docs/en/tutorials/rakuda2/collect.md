@@ -64,7 +64,7 @@ The arms must be supported when the script ends as well. To build in manual stop
 
 With only `gravity` enabled, the save location is `.roboloom/rakuda2/datasets/rakuda2` (`output` is relative to the configuration YAML); with `digit` it becomes `datasets/rakuda2-digit`. Logs are kept in `.roboloom/rakuda2/logs/<dataset name>-<time>/`. Keep the configuration, calibration, and tuning YAMLs under management, and you can resume collection into a dataset with the same configuration, FPS, and features.
 
-Interactive CLI commands use the [Textual operator screen](../../reference/operator-screen.md): Ctrl-L for command input, Ctrl-N for panes, Ctrl-G for emergency stop, Ctrl-C/Ctrl-Q for exit confirmation. `record --plain` and non-TTY runs start without an Enter prompt. Python API displays remain input-free Rich views.
+In the [Textual operator screen](../../reference/operator-screen.md), use Ctrl-L for command input, Ctrl-N to change panes, Ctrl-G for emergency stop, and Ctrl-Q for exit confirmation. Ctrl-C sends ESTOP immediately, discards any open episode, and quits with the followers holding. <span class="status status--mock">Mock only</span> `record --plain` and non-TTY runs start without an Enter prompt. Python API displays are input-free Rich views.
 
 ## Next
 

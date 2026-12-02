@@ -13,6 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
+from conftest import make_fake_session
 from test_control_laws import GRAVITY, FlatGravity, device
 from test_homing import home_tree
 
@@ -106,6 +107,7 @@ class FakeSession(Session):
         self.stopped = 0
         self.stop_warnings: list[str] = []
         self.homed = 0
+        self.home_poses: list[str | None] = []
         self.discarded = 0
         self.saved = 0
         self.save_gate = threading.Event()
@@ -158,10 +160,11 @@ class FakeSession(Session):
             raise SessionError("leader is still moving home; retry")
         self.started.append(task)
 
-    def home(self, timeout: float | None = None) -> None:
+    def home(self, timeout: float | None = None, *, pose: str | None = None) -> None:
         while not self.home_gate.wait(0.01):
             self._check_cancelled()
         self.homed += 1
+        self.home_poses.append(pose)
 
     def stop(self) -> EpisodeResult:
         self._check_cancelled()
@@ -237,7 +240,7 @@ def test_snapshot_tracks_live_recorder_and_follower_state(tmp_path, monkeypatch)
     follower.update(mode="FAULT", reason="joint limit")
     snapshot = backend._snapshot()
     assert snapshot.state == "fault"
-    assert snapshot.warning == "follower: FAULT: joint limit"
+    assert snapshot.warning == "follower latched FAULT (joint limit): restart required"
     follower.update(mode="ESTOP", reason="emergency stop")
     assert backend._snapshot().state == "estop"
     follower.update(mode="HOLD", home_state="reached")
@@ -250,6 +253,108 @@ def test_snapshot_tracks_live_recorder_and_follower_state(tmp_path, monkeypatch)
     snapshot = backend._snapshot()
     assert (snapshot.state, snapshot.task, snapshot.episode) == ("hold", "", "saved 2")
     assert (snapshot.saved_episodes, snapshot.pending_saves) == (2, 1)
+
+
+@pytest.mark.parametrize("mode", ["FAULT", "ESTOP", "RELEASED"])
+def test_node_latch_disables_motion_without_ui_estop(tmp_path, monkeypatch, mode):
+    session = FakeSession(tmp_path, home=True)
+    report = session.status
+
+    def status():
+        live = report()
+        live["follower"]["fields"].update(mode=mode, reason="joint limit")
+        live["controller"]["fields"]["state"] = "follower_fault"
+        return live
+
+    monkeypatch.setattr(session, "status", status)
+    backend = SessionBackend(lambda: session)
+    backend.session = session
+    backend._busy = False
+    snapshot = backend._snapshot()
+    assert snapshot.state == ("estop" if mode == "ESTOP" else "fault")
+    expected = f"follower latched {mode} (joint limit): restart required"
+    assert snapshot.warning == expected
+    operations = {op.command: op for op in snapshot.operations}
+    for name in ("home", "start", "teleop"):
+        assert not operations[name].enabled and operations[name].reason == expected
+    assert operations["estop"].enabled and operations["quit"].enabled
+
+
+@pytest.mark.parametrize(
+    ("home", "decision", "first_pose", "later_pose"),
+    [
+        (True, "skip_first_home", [], [None]),
+        ("ready", "home ready", ["ready"], ["ready", "ready"]),
+    ],
+)
+def test_first_home_requires_a_decision_but_later_home_does_not(
+    tmp_path, home, decision, first_pose, later_pose
+):
+    session = FakeSession(tmp_path, home=True)
+    backend = SessionBackend(
+        lambda: session,
+        mode="record",
+        recording=RecordingPlan("task", 0.01, 2, home=home),
+    )
+    notices = Notices()
+    backend.start(notices)
+    try:
+        pending = notices.wait_phase("confirm the first move home", "home")
+        assert pending.home_prompt == ("ready" if home == "ready" else "")
+        assert not ready(pending)
+        assert session.home_poses == []
+        backend.submit("start")
+        assert not session.started
+
+        backend.submit(decision)
+        assert notices.wait_phase("ready: episode 1/2", "start").home_prompt is None
+        assert session.home_poses == first_pose
+
+        backend.submit("start")
+        assert notices.wait_phase("ready: episode 2/2", "start").home_prompt is None
+        assert session.home_poses == later_pose
+    finally:
+        backend.shutdown()
+
+
+def test_first_home_warns_when_the_selected_move_becomes_disabled(
+    tmp_path, monkeypatch
+):
+    session = FakeSession(tmp_path, home=True)
+    report = session.status
+    armed = threading.Event()
+
+    def status():
+        live = report()
+        live["follower"]["fields"]["armed"] = armed.is_set()
+        return live
+
+    monkeypatch.setattr(session, "status", status)
+    backend = SessionBackend(
+        lambda: session,
+        mode="record",
+        recording=RecordingPlan("task", 1, home="ready"),
+    )
+    notices = Notices()
+    backend.start(notices)
+    try:
+        assert notices.wait_phase(
+            "confirm the first move home", "home"
+        ).home_prompt == ("ready")
+        armed.set()
+        backend.submit("home ready")
+        assert notices.wait_phase("ready: episode 1/1", "start").home_prompt is None
+        assert session.home_poses == []
+        assert (
+            LogEvent(
+                "first move home skipped: stop teleoperating first. "
+                "Press h to move home when ready.",
+                "warn",
+            )
+            in notices.items
+        )
+    finally:
+        backend.shutdown()
 
 
 def test_home_options_use_live_estimates_and_describe_moving_devices(
@@ -536,6 +641,69 @@ def test_emergency_send_failure_is_not_reported_as_confirmed(tmp_path):
         backend.shutdown()
 
 
+def test_emergency_then_hold_close_discards_without_waiting_for_confirmation(tmp_path):
+    session = make_fake_session(tmp_path, _episode="stopped task")
+    session.wait_report = Mock(return_value={})
+    session.wait_ready = Mock()
+    session.close = Mock(wraps=session.close)
+    sent = []
+    writing = threading.Event()
+    finish_write = threading.Event()
+
+    def write(line, attempts=30):
+        if line == "estop":
+            writing.set()
+            assert finish_write.wait(5)
+        sent.append(json.loads(line)["command"] if line.startswith("{") else line)
+
+    session.client.send.side_effect = write
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait_phase("ready")
+        backend.emergency()
+        assert writing.wait(5)
+        backend.request_close("hold")
+        finish_write.set()
+        assert notices.wait(lambda n: isinstance(n, Closed)) == Closed()
+    finally:
+        finish_write.set()
+        backend.shutdown()
+
+    assert sent == ["estop", "discard", "quit"]
+    assert session._episode is None
+    session.close.assert_called_once_with(release=False)
+    session.process.wait.assert_called_once()
+
+
+def test_emergency_can_write_while_close_is_draining_saves(tmp_path):
+    session = FakeSession(tmp_path)
+    closing = threading.Event()
+    finished = threading.Event()
+
+    def close(*, release):
+        closing.set()
+        assert finished.wait(5)
+        session.closed.append(release)
+
+    session.close = close
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        backend.request_close("hold")
+        assert closing.wait(5)
+        backend.emergency()
+        notices.wait(lambda n: isinstance(n, LogEvent) and "ESTOP sent" in n.text)
+        assert session.client.sent == ["estop"]
+    finally:
+        finished.set()
+        backend.shutdown()
+    assert session.closed == [False]
+
+
 @pytest.mark.parametrize("save", [True, False])
 def test_timed_recording_progress_and_policy_save_choice(tmp_path, save: bool):
     session = FakeSession(tmp_path)
@@ -625,6 +793,8 @@ def test_confirm_stops_for_a_decision_and_counts_only_saves(tmp_path, monkeypatc
         assert ops["teleop"].reason == "stopped episode: save or discard first"
 
     try:
+        notices.wait_phase("confirm the first move home", "home")
+        backend.submit("home")
         notices.wait(ready)
         stop_episode("episode 1/2")
         assert session.stopped == session.homed == 1
@@ -699,6 +869,8 @@ def test_confirm_decision_does_not_move_home_after_estop(tmp_path, decision):
     notices = Notices()
     backend.start(notices)
     try:
+        notices.wait_phase("confirm the first move home", "home")
+        backend.submit("home")
         notices.wait(ready)
         backend.submit("start")
         notices.wait_phase("stopped: save or discard (episode 1/2)", decision)
@@ -730,7 +902,10 @@ def test_discard_during_a_plan_stops_and_repeats_the_episode(
             lambda n: (
                 isinstance(n, Snapshot)
                 and n.phase.startswith("episode 1/1  [")
-                and any(o.command == "discard" and o.enabled for o in n.operations)
+                and any(
+                    o.command == "discard" and o.enabled and o.confirmation == "discard"
+                    for o in n.operations
+                )
             )
         )
         since = len(notices.items)
@@ -786,8 +961,78 @@ def test_plain_confirm_reprompts_and_counts_only_saves(tmp_path, monkeypatch, ca
     wait_saves.assert_called_once_with()
 
 
+@pytest.mark.parametrize(
+    ("tty", "answer", "estimate_available", "poses"),
+    [
+        (True, "", True, ["ready", "ready"]),
+        (True, "skip", True, ["ready"]),
+        (True, "", False, ["ready", "ready"]),
+        (False, "", True, ["ready", "ready"]),
+    ],
+)
+def test_plain_home_prompts_only_before_first_move(
+    tmp_path, monkeypatch, capsys, tty, answer, estimate_available, poses
+):
+    session = FakeSession(tmp_path, home=True)
+    session.screen = None
+    report = session.status
+    wait_ready = Mock(wraps=session.wait_ready)
+
+    def status():
+        live = report()
+        if wait_ready.called and estimate_available:
+            live["follower"]["fields"]["home_estimates"] = {
+                "ready": {"worst_joint": "head_yaw", "dist": 12, "eta_s": 0.8},
+            }
+        return live
+
+    def choose(_prompt):
+        assert session.home_poses == [] and session.started == []
+        wait_ready.assert_called_once()
+        assert wait_ready.call_args.kwargs["timeout"] == 120
+        estimate = (
+            "worst joint: head_yaw, distance: 12, ETA: 0.8 s"
+            if estimate_available
+            else "estimate unavailable"
+        )
+        assert capsys.readouterr().out.splitlines() == [
+            "waiting until the controller is ready ...",
+            f"Move home to ready ({estimate})",
+        ]
+        return answer
+
+    prompt = Mock(side_effect=choose)
+    monkeypatch.setattr(session, "wait_ready", wait_ready)
+    monkeypatch.setattr(session, "status", status)
+    monkeypatch.setattr(session, "wait_saves", Mock(return_value=[]))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
+    monkeypatch.setattr("builtins.input", prompt)
+    record(session, "task", 0, 2, home="ready")
+    if tty:
+        prompt.assert_called_once_with(
+            "Enter moves home, 'skip' starts without moving: "
+        )
+    else:
+        prompt.assert_not_called()
+    assert session.started == ["task", "task"]
+    assert session.home_poses == poses
+
+
 @pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
-def test_plain_confirm_discards_and_stops_on_interruption(
+def test_plain_first_home_interruption_ends_before_motion(
+    tmp_path, monkeypatch, interrupt
+):
+    session = FakeSession(tmp_path, home=True)
+    session.screen = None
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", Mock(side_effect=interrupt))
+    with pytest.raises(Cancelled, match="stopped by the operator"):
+        record(session, "task", 0, home=True)
+    assert session.home_poses == [] and session.started == []
+
+
+@pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
+def test_plain_confirm_leaves_ctrl_c_cleanup_to_the_caller(
     tmp_path, monkeypatch, interrupt
 ):
     session = FakeSession(tmp_path)
@@ -795,7 +1040,11 @@ def test_plain_confirm_discards_and_stops_on_interruption(
     monkeypatch.setattr("builtins.input", Mock(side_effect=interrupt))
     with pytest.raises(Cancelled, match="stopped by the operator"):
         record(session, "task", 0, 2, confirm=True)
-    assert (session.stopped, session.discarded, session.saved) == (1, 1, 0)
+    assert (session.stopped, session.discarded, session.saved) == (
+        1,
+        int(interrupt is EOFError),
+        0,
+    )
     assert session.started == ["task"]
 
 
@@ -1114,7 +1363,7 @@ def test_home_details_include_per_follower_default_when_defaults_differ(tmp_path
     from types import SimpleNamespace
 
     from roboloom.control.homing import HomeSpec, Pose
-    from roboloom.ui.backend import _home_details
+    from roboloom.ui.home import home_details
     from roboloom.ui.models import HomeOption, NodeSnapshot
 
     left_pose = Pose("left_ready", {"j1": 0.0})
@@ -1171,7 +1420,8 @@ def test_home_details_include_per_follower_default_when_defaults_differ(tmp_path
             },
         ),
     ]
-    options, moves = _home_details(cfg, followers)  # type: ignore[arg-type]
+    status = {follower.name: {"fields": follower.fields} for follower in followers}
+    options, moves = home_details(cfg, status)  # type: ignore[arg-type]
     assert options[0] == HomeOption(
         "",
         default=True,

@@ -18,7 +18,7 @@ from textual.widgets import Button, Footer, OptionList, RichLog, Static, Tabs
 
 from roboloom import Session
 from roboloom.ui.app import Confirmation, HomeModal, OperatorApp, run_backend
-from roboloom.ui.backend import RecordingPlan, SessionBackend
+from roboloom.ui.backend import ESTOP_SENT, RecordingPlan, SessionBackend
 from roboloom.ui.command import CommandInput
 from roboloom.ui.models import (
     Capabilities,
@@ -27,6 +27,7 @@ from roboloom.ui.models import (
     LogEvent,
     NodeSnapshot,
     Operation,
+    OperatorState,
     Publish,
     Snapshot,
 )
@@ -86,6 +87,7 @@ class FakeBackend:
 
     def emergency(self) -> None:
         self.stops += 1
+        self.publish(LogEvent(ESTOP_SENT, "error"))
 
     def request_close(self, choice: str) -> None:
         self.choices.append(choice)
@@ -164,7 +166,8 @@ async def test_edit_history_completion_paste_and_shortcut_isolation():
         assert not backend.stops and not backend.choices
         await pilot.press("left", "delete", "backspace", "enter")
         assert backend.commands == ["start e"]
-        await pilot.press("up")
+        assert app.focused is app.query_one("#act-start")
+        await pilot.press("ctrl+l", "up")
         assert command.value == "start e"
         await pilot.press("down")
         assert command.value == ""
@@ -174,9 +177,26 @@ async def test_edit_history_completion_paste_and_shortcut_isolation():
         assert backend.commands == ["start e"]
         await pilot.press("enter")
         assert backend.commands[-1] == "start 日本語 複数行 task"
-        await pilot.press("s", "tab", "escape")
+        assert app.focused is app.query_one("#act-start")
+        await pilot.press("ctrl+l", "s", "tab", "escape")
+        assert command.value == "s"
+        assert app.focused is command
+        await pilot.press("escape")
+        assert app.focused is app.query_one("#act-start")
         assert command.value == "s"
         assert command.history == ["start e", "start 日本語 複数行 task"]
+
+
+@pytest.mark.asyncio
+async def test_start_button_submit_task_then_e_stops_immediately():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.click("#act-start")
+        assert app.query_one(CommandInput).value == "start "
+        await pilot.press("p", "i", "c", "k", "enter", "e")
+        assert backend.commands == ["start pick"]
+        assert backend.stops == 1
 
 
 @pytest.mark.asyncio
@@ -232,7 +252,7 @@ async def test_exit_cancel_is_default_and_estop_works_inside_dialog():
     backend = FakeBackend()
     app = OperatorApp(backend)
     async with app.run_test() as pilot:
-        await pilot.press("ctrl+c")
+        await pilot.press("ctrl+q")
         assert isinstance(app.screen, Confirmation)
         await pilot.press("escape")
         await pilot.press("ctrl+q", "enter")
@@ -257,6 +277,42 @@ async def test_exit_cancel_is_default_and_estop_works_inside_dialog():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["screen", "home", "exit dialog", "command input"])
+async def test_ctrl_c_estops_and_quits_without_confirmation(state):
+    backend = FakeBackend()
+    if state == "home":
+        backend.snapshot = replace(
+            backend.snapshot,
+            home_options=(HomeOption("park", default=True),),
+            home_prompt="park",
+        )
+    app = OperatorApp(backend)
+    async with app.run_test() as pilot:
+        if state == "exit dialog":
+            await pilot.press("ctrl+q")
+            assert isinstance(app.screen, Confirmation)
+        elif state == "command input":
+            await pilot.press("ctrl+l")
+            assert app.focused is app.query_one(CommandInput)
+        elif state == "home":
+            assert isinstance(app.screen, HomeModal)
+        else:
+            assert (
+                app.active_bindings["ctrl+c"].binding.description
+                == "ESTOP + quit (hold)"
+            )
+            assert app.active_bindings["ctrl+q"].binding.description == "Quit…"
+        await pilot.press("ctrl+c", "ctrl+c")
+        assert len(app.screen_stack) == 1
+        assert (
+            LogEvent("Ctrl-C: ESTOP sent; followers hold; ending the session", "error")
+            in app._pending_logs
+        )
+    assert backend.stops == 1 and backend.choices == ["hold"] and backend.closed
+    assert backend.commands == []
+
+
+@pytest.mark.asyncio
 async def test_release_requires_confirmation_and_tuning_exit_choices():
     backend = FakeBackend(gravity=True)
     app = OperatorApp(backend)
@@ -269,8 +325,16 @@ async def test_release_requires_confirmation_and_tuning_exit_choices():
         await pilot.pause()
         await pilot.press("down", "enter")
         assert backend.commands == ["release"]
-        await pilot.press("ctrl+q", "down", "enter")
-    assert backend.choices == ["save"]
+        assert app.active_bindings["ctrl+c"].binding.description == "Quit…"
+        await pilot.press("ctrl+c")
+        assert isinstance(app.screen, Confirmation)
+        assert app.screen.choices == (
+            ("cancel", "Cancel"),
+            ("save", "Save and quit"),
+            ("discard", "Discard changes and quit"),
+        )
+        await pilot.press("down", "enter")
+    assert backend.choices == ["save"] and backend.stops == 0
 
 
 @pytest.mark.asyncio
@@ -576,10 +640,53 @@ async def test_state_transitions_focus_primary_buttons_and_keep_command_focus():
             if button.display
         ] == ["act-quit"]
 
-        await pilot.press("ctrl+l")
-        backend.publish(replace(backend.snapshot, state="hold"))
+        await pilot.press("ctrl+l", "s")
+        backend.publish(replace(backend.snapshot, state="stopped"))
         await pilot.pause()
-        assert isinstance(app.focused, CommandInput)
+        command = app.query_one(CommandInput)
+        assert app.focused is command
+        assert command.value == "s"
+        await pilot.press("escape")
+        assert app.focused is app.query_one("#act-save")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["stopped", "recording"])
+async def test_discard_confirmation_defaults_to_cancel(state: OperatorState):
+    backend = FakeBackend()
+    backend.snapshot = replace(
+        backend.snapshot,
+        mode="record / mock",
+        state=state,
+        task="pick",
+        rows=24,
+        operations=(
+            *backend.snapshot.operations,
+            Operation("discard", "Discard", confirmation="discard"),
+        ),
+    )
+    app = OperatorApp(backend)
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.press("d")
+        modal = app.screen
+        assert isinstance(modal, Confirmation)
+        assert "task 'pick' (24 rows)" in modal.prompt
+        assert ("Recording continues" in modal.prompt) == (state == "recording")
+        assert modal.query_one(OptionList).highlighted == 0
+        await pilot.press("enter")
+        assert not backend.commands
+
+        await pilot.click("#act-discard")
+        assert isinstance(app.screen, Confirmation)
+        assert app.screen.query_one(OptionList).highlighted == 0
+        await pilot.press("down", "enter")
+        assert backend.commands == ["discard"]
+
+        await pilot.press("ctrl+l", "d", "i", "s", "c", "a", "r", "d", "enter")
+        assert isinstance(app.screen, Confirmation)
+        assert app.screen.query_one(OptionList).highlighted == 0
+        await pilot.press("escape")
+        assert backend.commands == ["discard"]
 
 
 @pytest.mark.asyncio
@@ -719,6 +826,35 @@ async def test_home_modal_renders_poses_and_submits_only_selected_named_pose():
         await pilot.press("ctrl+l", "h", "o", "m", "e", "enter")
         assert not isinstance(app.screen, HomeModal)
         assert backend.commands == ["home ready", "home"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "command"), [("escape", "skip_first_home"), ("enter", "home ready")]
+)
+async def test_first_home_prompt_preselects_plan_pose_once(key, command):
+    backend = FakeBackend()
+    backend.snapshot = replace(
+        backend.snapshot,
+        home_options=(HomeOption("park", default=True), HomeOption("ready")),
+        home_prompt="ready",
+        phase="confirm the first move home",
+    )
+    app = OperatorApp(backend)
+    async with app.run_test(size=(120, 35)) as pilot:
+        modal = app.screen
+        assert isinstance(modal, HomeModal)
+        assert modal.query_one(OptionList).highlighted == 1
+        backend.publish(backend.snapshot)
+        await pilot.pause()
+        assert app.screen is modal and len(app.screen_stack) == 2
+        await pilot.press(key)
+        assert backend.commands == [command]
+
+        backend.publish(backend.snapshot)
+        await pilot.pause()
+        assert not isinstance(app.screen, HomeModal)
+        assert backend.commands == [command]
 
 
 @pytest.mark.asyncio

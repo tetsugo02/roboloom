@@ -1,12 +1,13 @@
 import json
+import sys
 import time
 from unittest.mock import Mock, call
 
 import pytest
-from conftest import make_fake_session
+from conftest import make_fake_session, mock_project
 from rich.console import Console
 
-from roboloom.cli import _plain_loop
+from roboloom.cli import _plain_loop, main
 from roboloom.config import load_config
 from roboloom.controllers.joint import JointController
 from roboloom.core.protocol import Envelope, Publisher
@@ -32,7 +33,11 @@ def test_plain_loop_leaves_shutdown_to_session(end, monkeypatch, capsys):
     read = Mock(return_value=end) if isinstance(end, str) else Mock(side_effect=end)
     monkeypatch.setattr("builtins.input", read)
 
-    _plain_loop(session)
+    if end is KeyboardInterrupt:
+        with pytest.raises(KeyboardInterrupt):
+            _plain_loop(session)
+    else:
+        _plain_loop(session)
 
     session.client.send.assert_not_called()
     help_line = capsys.readouterr().out.strip().removeprefix("Commands: ")
@@ -42,6 +47,95 @@ def test_plain_loop_leaves_shutdown_to_session(end, monkeypatch, capsys):
         "home": "home [pose]",
     }
     assert help_line.split(", ") == [usages.get(cmd, cmd) for cmd in COMMANDS]
+
+
+@pytest.mark.parametrize(
+    "during", ["recording", "confirm", "first home", "run", "release"]
+)
+def test_plain_interrupt_aborts_without_release(tmp_path, monkeypatch, capsys, during):
+    config = mock_project(tmp_path) / "config.yaml"
+    session = make_fake_session(tmp_path, load_config(config), operator=Mock())
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    session.wait_ready = Mock()
+    session.wait_report = Mock(return_value={})
+    abort = Mock(wraps=session.abort)
+    monkeypatch.setattr(session, "abort", abort)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    read = Mock(
+        side_effect=["release", KeyboardInterrupt]
+        if during == "release"
+        else KeyboardInterrupt
+    )
+    monkeypatch.setattr("builtins.input", read)
+    if during in ("run", "release"):
+        args = ["run", str(config), "--plain"]
+    else:
+        args = ["record", str(config), "--plain", "--task", "pick", "--seconds", "1"]
+        if during == "recording":
+            monkeypatch.setattr(
+                session, "_check_running", Mock(side_effect=KeyboardInterrupt)
+            )
+        elif during == "confirm":
+            args.append("--confirm")
+        else:
+            args.append("--home")
+
+    with pytest.raises(SystemExit) as error:
+        main(args)
+
+    assert error.value.code == 130
+    assert (
+        capsys.readouterr().err
+        == "interrupted: followers hold (ESTOP); restart to continue\n"
+    )
+    abort.assert_called_once_with()
+    session.operator.prompt.assert_not_called()
+    sent = [c.args[0] for c in session.client.send.call_args_list]
+    commands = [json.loads(line)["command"] for line in sent[:-1]]
+    expected = {
+        "recording": ["start", "estop", "discard"],
+        "confirm": ["start", "stop", "estop", "discard"],
+    }
+    assert commands == expected.get(during, ["estop"])
+    assert sent[-1] == "quit"
+
+
+@pytest.mark.parametrize("end", ["quit", EOFError])
+def test_plain_normal_exit_prompts_about_release(tmp_path, monkeypatch, end):
+    config = mock_project(tmp_path) / "config.yaml"
+    session = make_fake_session(tmp_path, load_config(config), operator=Mock())
+    session.operator.prompt.return_value = ""
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    read = Mock(return_value=end) if isinstance(end, str) else Mock(side_effect=end)
+    monkeypatch.setattr("builtins.input", read)
+
+    main(["run", str(config), "--plain"])
+
+    session.operator.prompt.assert_called_once()
+    assert "Enter ends with the torque off" in session.operator.prompt.call_args.args[0]
+    assert session.client.send.call_args_list == [call("release"), call("quit")]
+
+
+def test_ctrl_c_at_the_exit_prompt_quits_in_estop(tmp_path, monkeypatch, capsys):
+    config = mock_project(tmp_path) / "config.yaml"
+    operator = Mock()
+    operator.prompt.side_effect = KeyboardInterrupt
+    session = make_fake_session(tmp_path, load_config(config), operator=operator)
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    monkeypatch.setattr("builtins.input", Mock(return_value="quit"))
+
+    with pytest.raises(SystemExit) as error:
+        main(["run", str(config), "--plain"])
+
+    assert error.value.code == 130
+    assert (
+        capsys.readouterr().err
+        == "interrupted: followers hold (ESTOP); restart to continue\n"
+    )
+    estop, quit_command = [c.args[0] for c in session.client.send.call_args_list]
+    assert json.loads(estop)["command"] == "estop"
+    assert quit_command == "quit"
+    operator.prompt.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -175,6 +269,7 @@ def test_render_known_unknown_and_stale_nodes():
                 "fields": {
                     "mode": "FAULT",
                     "reason": "hardware error [0, 4]",
+                    "health": "bus: health read failed",
                     "armed": False,
                 },
             },
@@ -184,7 +279,7 @@ def test_render_known_unknown_and_stale_nodes():
                 "t_ns": now,
                 "fields": {
                     "state": "aligning",
-                    "worst_joint": "head_pitch",
+                    "worst_joint": "body/head_pitch",
                     "worst_diff": 310,
                     "tolerance": 150,
                 },
@@ -205,7 +300,8 @@ def test_render_known_unknown_and_stale_nodes():
     }
     text = text_of(render(status, ["saved"], "roboloom> ", now_ns=now))
     assert "FAULT" in text and "hardware error" in text
-    assert "head_pitch differs by 310" in text
+    assert "health: bus: health read failed" in text
+    assert "body/head_pitch differs by 310" in text
     assert "fz_N=1.5" in text  # unregistered role falls back to key=value
     assert "no status 5 s" in text
     assert text.index("follower") < text.index("controller") < text.index("camera")

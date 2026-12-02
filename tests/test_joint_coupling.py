@@ -19,12 +19,12 @@ from roboloom.robots.safety import FollowerSafety
 LINK = {"joint": "head_yaw", "source": "torso_yaw", "scale": -1.0, "reference": 2048}
 
 
-def controller() -> JointController:
+def controller(*, max_speed: float = 500) -> JointController:
     base = load_config("examples/mock/config.yaml").controllers["controller"]
     assert isinstance(base, JointController) and base.source is not None
     return JointController(
         base.name,
-        {**base.cfg, "couplings": [LINK]},
+        {**base.cfg, "couplings": [LINK], "max_speed": max_speed},
         base.source,
         base.followers,
     )
@@ -37,7 +37,7 @@ def intent(seq: int, values: list[float], now: int, boot: str = "boot") -> Envel
 
 
 def test_compensation_uses_measured_motion_after_mapping() -> None:
-    ctl = controller()
+    ctl = controller(max_speed=4000)
     # Sign and offset are applied to leader input before coupling.
     ctl.cfg["joints"][1].update(sign=-1, offset=4096)
     now = time.monotonic_ns() - 10_000_000_000
@@ -47,7 +47,8 @@ def test_compensation_uses_measured_motion_after_mapping() -> None:
     actual[0] += 100
     leader[0] += 400  # commanded torso is ahead of its measured pose
     leader[1] -= 20  # mapped head is 2068, including the operator's own head input
-    cmd = ctl.step(intent(1, leader, now + 1_000_000_000), actual, now + 1_000_000_000)
+    tick = now + 100_000_000
+    cmd = ctl.step(intent(1, leader, tick), actual, tick)
     assert cmd is not None
     assert cmd.payload["positions"][:3] == [2448, 1968, 2048]
     assert actual[1] == 2048 and leader[1] == 2028  # input snapshots stay untouched
@@ -68,7 +69,7 @@ def test_coupling_keeps_speed_limit_and_follower_target_reference() -> None:
 
 
 def test_reference_is_configured_not_the_pose_at_alignment() -> None:
-    ctl = controller()
+    ctl = controller(max_speed=1000)
     now = time.monotonic_ns() - 10_000_000_000
     # The leader torso is 100 counts from the follower's, within alignment tolerance.
     leader, actual = [2048.0] * 17, [2048.0] * 17
@@ -79,16 +80,16 @@ def test_reference_is_configured_not_the_pose_at_alignment() -> None:
     # Once the torso reaches the leader's pose, the head is the leader's head again;
     # a reference latched at alignment would leave it 100 counts off.
     actual[0] = 2048
-    second = 1_000_000_000
-    cmd = ctl.step(intent(1, leader, now + second), actual, now + second)
+    interval = 100_000_000
+    cmd = ctl.step(intent(1, leader, now + interval), actual, now + interval)
     assert cmd is not None and cmd.payload["positions"][:2] == [2048, 2048]
     # A leader restart realigns but keeps the same reference.
     actual[1] = 2048
     assert ctl.step(
-        intent(0, leader, now + 2 * second, "restart"), actual, now + 2 * second
+        intent(0, leader, now + 2 * interval, "restart"), actual, now + 2 * interval
     )
     cmd = ctl.step(
-        intent(1, leader, now + 3 * second, "restart"), actual, now + 3 * second
+        intent(1, leader, now + 3 * interval, "restart"), actual, now + 3 * interval
     )
     assert cmd is not None and cmd.payload["positions"][:2] == [2048, 2048]
 
@@ -185,8 +186,8 @@ def test_controller_passes_the_follower_velocity_to_the_lead() -> None:
     assert ctl.step(intent(0, hold, now), hold, now) is not None
     velocity = [0.0] * 17
     velocity[0] = -200.0  # torso turning; position still at the reference
-    second = 1_000_000_000
-    cmd = ctl.step(intent(1, hold, now + second), hold, now + second, None, velocity)
+    tick = now + 100_000_000
+    cmd = ctl.step(intent(1, hold, tick), hold, tick, None, velocity)
     assert cmd is not None and cmd.payload["positions"][1] == 2068  # -1 * (-200 * 0.1)
 
 
@@ -258,7 +259,7 @@ def test_rakuda_leader_locking_uses_the_normal_yaml_control_groups() -> None:
 def test_compensated_commands_still_pass_through_robot_safety_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctl = controller()
+    ctl = controller(max_speed=2500)
     bus = MockBus(dimension=17)
     limits = [
         {"min": 0, "max": 4095, "max_speed": 3000, "max_jump": 400} for _ in range(17)
@@ -285,7 +286,7 @@ def test_compensated_commands_still_pass_through_robot_safety_limits(
     actual[0] += 300
     leader[0] += 300
     bus.values = actual
-    tick = now + 500_000_000
+    tick = now + 100_000_000
     cmd = ctl.step(intent(1, leader, tick), actual, tick)
     assert cmd is not None and cmd.payload["positions"][1] == 1798
     safety.accept(cmd)

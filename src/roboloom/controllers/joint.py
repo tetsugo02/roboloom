@@ -50,6 +50,8 @@ from .base import Controller, FollowerView
 from .coupling import JointCouplings
 from .feedback import FeedbackMap
 
+MAX_STEP_DT_S = 0.1
+
 
 class JointController(Controller):
     """One leader's joints onto one follower's joints."""
@@ -191,6 +193,7 @@ class JointController(Controller):
             self.feedback = FeedbackMap(cfg["feedback"], name, mapping)
         self.last_seq = -1
         self.last_boot: str | None = None
+        self.last_intent_ns: int | None = None
         self.last_target: list[float] | None = None
         self.last_target_ns = 0
         self.aligned = False
@@ -296,9 +299,10 @@ class JointController(Controller):
         """The next command for the follower at `follower`, or None while it must not
         move (input stale, not aligned yet)."""
         now = time.monotonic_ns() if now_ns is None else now_ns
+        timeout_ns = self.cfg["input_timeout_ms"] * 1e6
         if (
             intent.kind != JointInput.kind
-            or now - intent.t_ready_ns > self.cfg["input_timeout_ms"] * 1e6
+            or now - intent.t_ready_ns > timeout_ns
             or intent.t_ready_ns > now
         ):
             # a takeover keeps holding its joints; it resumes when the input is back
@@ -319,6 +323,9 @@ class JointController(Controller):
         ]
         current = positions(follower, len(self.follower.joint_names))
         target = self.couplings.apply(target, current, follower_velocity)
+        if self.last_intent_ns is not None and now - self.last_intent_ns > timeout_ns:
+            self.aligned = self.pickup is not None
+        self.last_intent_ns = now
         if self.pickup is not None:  # joints not reached yet keep their held value
             target = self.pickup.apply(target)
             if self.pickup.done:
@@ -340,7 +347,7 @@ class JointController(Controller):
             self.last_target = current
             self.last_target_ns = now
         dt = max((now - self.last_target_ns) / 1e9, 1e-6)
-        step = self.cfg["max_speed"] * dt
+        step = self.cfg["max_speed"] * min(dt, MAX_STEP_DT_S)
         # Step from what the follower holds, not from our own last output: while it is
         # not armed (or refuses a command) our targets would otherwise run ahead of it.
         previous = (

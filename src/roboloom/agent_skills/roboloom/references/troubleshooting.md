@@ -55,7 +55,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start` | [Background save queue](recording.md#background-saving) is at its limit, including the active save | Wait until `pending_saves` is below `max_pending_saves`, then retry `start` |
 | `only ... GB free on the dataset's disk (min_free_gb ...)` | Free space is below the configured limit | Free space on the dataset's filesystem. `wait_ready()` continues once the recorder reports enough space. Retry a direct `start` after freeing space. `min_free_gb: 0` disables the limit |
 | `the last N saves failed (...)` | Two or more consecutive saves failed | `wait_ready()` raises as soon as it observes the limit. Fix the cause and restart recording into the same dataset to retry retained spool episodes. An already queued save that succeeds can still reset the counter |
-| `EpisodeFailed: <controller> failed during the episode: ...` | The policy raised in `infer`/`reset` (or a follower latched FAULT/ESTOP); the episode was discarded | Read the error. The policy is ready again after the episode ended: no restart. A policy that did not *load* needs a restart |
+| `EpisodeFailed: <controller> failed during the episode: ...` | The policy raised in `infer`/`reset`; the episode was discarded | Read the error. A policy that failed during an episode can be ready again after it ends. A policy that failed to load requires a restart |
+| `EpisodeFailed: <follower> is FAULT` / `EpisodeFailed: <follower> is ESTOP` | A follower latched during the episode; the episode was discarded | Resolve the reported cause, then quit and restart |
 | `the operator's process is gone: ...` (in `logs/<run>/reports.jsonl`) | The launching process died while the dataflow ran; the followers were left holding | Nothing to clean up; start a new run |
 
 ## Session and start
@@ -67,8 +68,9 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `waiting: <reason>` / `not ready after 30 s:` | Plain `record` or `infer` is waiting for readiness, or `wait_ready` reached its timeout | Address the reported reason. `wait_ready(on_wait=...)` lets Python callers display that reason during the wait |
 | `controller failed:` | E.g. the policy did not load or `bind` raised | Read the error; waiting does not help |
 | `<nodes> failed: restart required` | A node exited while the dataflow is still running | Stop, Save, and Discard still work while the recorder is alive. The operator screen requests Stop once for a manual recording. Resolve the stopped episode, quit, and restart after fixing the cause. Release and ESTOP remain available (Mock only) |
+| `<follower> latched <MODE> (<reason>): restart required` | A follower reported `FAULT`, `ESTOP`, or `RELEASED`. The reason appears when available | Start, Home, Teleop, and Policy are disabled. Resolve any open episode as permitted, quit, and restart after fixing the cause (Mock only) |
 | `the recorder failed: restart required` | The recorder exited and cannot handle Stop, Save, or Discard | Quit and restart after fixing the cause (Mock only) |
-| Controller status `stopped_by: <follower> FAULT` (or `ESTOP`); follower mode `RELEASED` | Latched FAULT/ESTOP/RELEASED; nothing recovers automatically | Read the reason in the log; user supports the arm; `quit` and relaunch after fixing the cause ([safety.md](safety.md)) |
+| Controller status `stopped_by: <follower> FAULT` (or `ESTOP`), or follower mode `RELEASED` | Latched FAULT/ESTOP/RELEASED | Check the follower's original `reason` and latest `health` (Mock only). With the arm supported, `quit` and relaunch after fixing the cause ([safety.md](safety.md)) |
 | `release turns torque off: ...; then pass confirm=True` | `Session.release()` needs confirmation | Only after the user supports the arm |
 | `no running` `` `run` `` `to send to` | `roboloom session` with no `run` alive | Start `roboloom run` first |
 | `the launcher needs an interactive terminal; use run --plain` | No TTY | `roboloom run --plain` or `roboloom record` |

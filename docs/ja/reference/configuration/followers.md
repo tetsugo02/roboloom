@@ -21,6 +21,8 @@
 
 `every_ticks` 周期ごとに，機種のdriverが報告する異常を調べます．motor自身の過負荷停止より先に `FAULT` にします．
 
+<span class="status status--mock">Mock only</span> `FAULT`，`ESTOP`，`RELEASED` の latch 中も同じ間隔で検査します．follower の状態の `health` に直近の異常または bus の読み取り error が出ます．異常がなければ空欄です．最初の `reason` は保持され，操作を再開するには再起動が必要です．
+
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `every_ticks` | 整数 | `10` | 周期 | 検査の間隔 |
@@ -99,8 +101,9 @@ followerと動作する入力機器（制御則で動くleader）の機種は，
 
 - 「保持したまま終了」は，`unattended: holds` のfollowerがあるときだけ選べます．保持しないfollowerは，終了の確認で名前と，脱力する（または，するかもしれない）ことを示します．torqueのあるfollowerがあれば，保持できなくても「支えてから脱力して終了」を選べます．指令のないまま有効のfollowerは，終了後にroboloomから脱力させられないためです．
 - `release` の確認では，`falls` の機器に「支える」，`lets_go` の機器に「物を外す」と表示します．`stays` の機器は名前を出しません．確認そのものは，どの機器でも必要です．
-- followerが `RELEASED` のときと，`FAULT` か `ESTOP` で保持しない（`unattended` が `holds` でない）ときは，画面のfollowerの行にすることを表示します．`FAULT` と `ESTOP` では，followerへ書くのをやめるためです（torqueは切りません．腕を落とさないためです）．Dynamixelのbusは，読み取りが1回失敗しても，もう1回読み直してから `FAULT` にします（書き込みはやり直しません）．読み直した回数は画面のfollowerの行に `bus reads repeated: N` と出ます．増え続けるなら，cableとUSB adapterを確かめてください．busを読めなかった周期の状態は，最後に読めた時刻のまま流すので，recorderは `max_age_ms` を過ぎた行を欠測（`valid` が0）として記録します．
-- `ESTOP` は性質に依らず，その場で保持してlatchします．
+- followerが `RELEASED` のときと，`FAULT` か `ESTOP` で保持しない（`unattended` が `holds` でない）ときは，画面のfollowerの行にすることを表示します．`FAULT` と `ESTOP` では torque を切らず，latch 後は目標を書き込みません．<span class="status status--mock">Mock only</span> health の異常で `FAULT` になるときは，現在位置を読み，保持目標として1回書き込んでから latch します．この読み取りや書き込みが失敗すると，異常と bus error の両方を理由に残します．bus の例外だけで `FAULT` になるときは，保持目標を書き込みません．
+- Dynamixelのbusは，読み取りが1回失敗しても，もう1回読み直してから `FAULT` にします（書き込みはやり直しません）．読み直した回数は画面のfollowerの行に `bus reads repeated: N` と出ます．増え続けるなら，cableとUSB adapterを確かめてください．busを読めなかった周期の状態は，最後に読めた時刻のまま流すので，recorderは `max_age_ms` を過ぎた行を欠測（`valid` が0）として記録します．
+- `ESTOP` は最後に送った目標を書き込んでから latch します．送った目標がなければ現在位置を書き込みます．homing 中は設定済みの目標のまま latch します．
 - 機種が `unknown` と宣言した `unattended` だけは，followerのYAMLに実測した値（`unattended: holds` か `torque_off`）を書けます．値は `roboloom check-hold`（[CLI](../cli.md)）が測り，確認の後に書きます．機種が宣言した値と違う値を書くと，設定の読み込みで拒否します．
 
 ## 制御周期 { #control-rate }

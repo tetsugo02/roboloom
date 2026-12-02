@@ -27,10 +27,10 @@ These are the values from the distributed template. Set them after checking the 
 | `max_speed` | Upper limit on the rate of change of the target (follower unit/s; counts/s on Rakuda2) |
 | `followers` | The followers it drives; a `joint` controller drives exactly one |
 | `command_deadline_ms` | Validity period of commands sent to the follower |
-| `input_timeout_ms` | Time until leader input is judged stale |
+| `input_timeout_ms` | Maximum input age and gap between accepted inputs before re-alignment is required <span class="status status--mock">Mock only</span> |
 | `follower_timeout_ms` | Time until the follower's state is judged stale (default 150). It then stops following and sends no command until it has re-aligned |
 
-When `aligning` appears on screen, align the leader with the follower while watching the displayed joint differences. Run `start <task>` once it is `following`. If the input is stale, the state becomes `input_stale`, and following does not continue without new input.
+When `aligning` appears on screen, align the leader with the follower while watching the displayed joint differences. Run `start <task>` once it is `following`. When the input is stale, the screen shows `input_stale`. After a gap longer than `input_timeout_ms`, the controller checks alignment against the follower's current position before resuming. It can resume on the first fresh input when the difference is within tolerance.
 
 The leader trigger is configured with `law: spring`, and gravity compensation with `law: gravity_comp`. These are motor control laws executed by the leader node itself. On hardware, run them in the `Session` / CLI dataflow. `InProcessSession.from_yaml()` does not accept a leader that executes control laws.
 

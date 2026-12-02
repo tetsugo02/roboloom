@@ -138,7 +138,27 @@ def start_warning(cfg: RobotConfig, latest: dict[str, dict], now_ns: int) -> str
                 f"{n} episodes are waiting to be saved (max_pending_saves {m}); "
                 "wait, then retry start"
             )
-    return controller_warning(cfg, latest, now_ns)
+    return latched_follower_warning(cfg, latest) or controller_warning(
+        cfg, latest, now_ns
+    )
+
+
+def follower_latch_warning(follower: str, fields: Mapping[str, object]) -> str | None:
+    mode = fields.get("mode")
+    if mode in FollowerSafety.LATCHED:
+        reason = fields.get("reason")
+        detail = f" ({reason})" if reason else ""
+        return f"{follower} latched {mode}{detail}: restart required"
+    return None
+
+
+def latched_follower_warning(cfg: RobotConfig, latest: dict[str, dict]) -> str | None:
+    for follower in cfg.followers:
+        if warning := follower_latch_warning(
+            follower, latest.get(follower, {}).get("fields", {})
+        ):
+            return warning
+    return None
 
 
 def controller_warning(
@@ -161,6 +181,10 @@ def controller_warning(
             )
         if state == "failed":  # e.g. the policy did not load: waiting does not help
             return f"{name}: controller failed: {fields.get('error') or 'see its log'}"
+        if state == "follower_fault":
+            if str(fields.get("stopped_by", "")).endswith(" silent"):
+                return f"{name}: no recent follower status; wait and retry {retry}"
+            return f"{name}: follower latched; restart required"
         if state not in READY:
             return (
                 f"{name}: controller is {state}; wait until ready, then retry {retry}"
@@ -235,6 +259,8 @@ def home_warning(
     cfg: RobotConfig, latest: dict[str, dict], now_ns: int, pose: str = ""
 ) -> str | None:
     """Why `home` may not run now (the robot would move during an episode), or None."""
+    if warning := latched_follower_warning(cfg, latest):
+        return warning
     if not any(c.homes for c in cfg.controllers.values()):
         return "no controller has a home pose (home: in the controller YAML)"
     if pose:
@@ -258,11 +284,9 @@ def home_warning(
     return None
 
 
-def _follower_warning(cfg: RobotConfig, latest: dict[str, dict]) -> str | None:
+def _follower_home_warning(cfg: RobotConfig, latest: dict[str, dict]) -> str | None:
     for follower in cfg.followers:
         fields = latest.get(follower, {}).get("fields", {})
-        if fields.get("mode") in FollowerSafety.LATCHED:
-            return f"{follower} is {fields.get('mode')}; restart to teleoperate"
         if fields.get("home_state") in ("moving", "settling"):
             return f"{follower} is moving home; wait, then retry teleop"
     return None
@@ -282,7 +306,7 @@ def _operator_teleop_warning(
         return "an episode is running: the input already drives"
     if any(latest.get(f, {}).get("fields", {}).get("armed") for f in cfg.followers):
         return "already teleoperating"
-    return _follower_warning(cfg, latest) or controller_warning(
+    return _follower_home_warning(cfg, latest) or controller_warning(
         cfg, latest, now_ns, retry="teleop"
     )
 
@@ -291,6 +315,8 @@ def teleop_warning(
     cfg: RobotConfig, command: str, latest: dict[str, dict], now_ns: int
 ) -> str | None:
     """Why `teleop`, `policy` or `stop_teleop` may not run now, or None."""
+    if command != "stop_teleop" and (warning := latched_follower_warning(cfg, latest)):
+        return warning
     mode = teleop_mode(cfg.controllers)
     if mode is None:
         return (
@@ -311,7 +337,7 @@ def teleop_warning(
         if recording:
             return "during an episode use stop (or policy to hand back)"
         return None
-    return _follower_warning(cfg, latest)
+    return _follower_home_warning(cfg, latest)
 
 
 def parse_command(line: str) -> dict:
@@ -847,6 +873,7 @@ def _follower(node, robot: Follower, cfg: RobotConfig):
                 fields = {
                     "mode": safety.mode,
                     "reason": safety.reason,
+                    "health": safety.health_problem,
                     "armed": safety.armed,
                     "tick_ms": round(intervals[-1], 1) if intervals else None,
                     "tick_max_ms": round(max(intervals), 1) if intervals else None,

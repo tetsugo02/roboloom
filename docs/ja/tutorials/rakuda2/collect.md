@@ -64,7 +64,7 @@ script終了時も腕の支持が必要です．手動の停止・解放を組�
 
 `gravity` だけを有効にしたときの保存先は `.roboloom/rakuda2/datasets/rakuda2` です（`output` は設定YAMLからの相対path）．`digit` を有効にすると `datasets/rakuda2-digit` になります．logは `.roboloom/rakuda2/logs/<dataset name>-<time>/` に残ります．設定・校正・調整のYAMLを管理し，同じ設定・FPS・featureのdatasetへ収集を再開できます．
 
-対話CLIは [Textual操作画面](../../reference/operator-screen.md) を使います．Ctrl-Lで入力，Ctrl-Nでpane移動，Ctrl-Gで非常停止，Ctrl-C/Ctrl-Qで終了確認です．`record --plain` と非TTYはEnter待ちなしで始めます．Python APIは入力を読まないRich表示を維持します．
+対話 CLI の [Textual 操作画面](../../reference/operator-screen.md) では Ctrl-L で command 入力，Ctrl-N で pane 移動，Ctrl-G で非常停止，Ctrl-Q で終了確認を開きます．Ctrl-C は直ちに ESTOP を送り，未処理の episode を破棄して follower を保持したまま終了します． <span class="status status--mock">Mock only</span> `record --plain` と非 TTY は Enter 待ちなしで始まります．Python API の Rich 表示は入力を読みません．
 
 ## 次へ
 

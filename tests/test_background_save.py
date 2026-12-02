@@ -699,12 +699,15 @@ class _Client:
             }
         }
 
-    def send(self, line):
+    def send(self, line, attempts=30):
         if line == "quit":
             if self.after_quit is not None:
                 self.after_quit()
             return
-        ident = json.loads(line)["id"]
+        request = json.loads(line)
+        if request["command"] == "estop":
+            return
+        ident = request["id"]
         self.reports.append(
             {
                 "command": "save",
@@ -887,6 +890,8 @@ def test_plain_record_reports_queued_save_failure(
         return result
 
     monkeypatch.setattr(session, "record", record)
+    send = Mock(wraps=client.send)
+    monkeypatch.setattr(client, "send", send)
     with pytest.raises(SystemExit) as error:
         cli.main(
             [
@@ -906,7 +911,18 @@ def test_plain_record_reports_queued_save_failure(
     stderr = capsys.readouterr().err
     assert "[warn] recorder recovery note\n" in stderr
     assert stderr.count(f"[error] {message}\n") == 1
-    assert error.value.code == f"error: 1 episodes were not saved:\n  {message}"
+    if interrupted:
+        assert error.value.code == 130
+        assert f"1 episodes were not saved:\n  {message}" in stderr
+        assert (
+            stderr.count("interrupted: followers hold (ESTOP); restart to continue\n")
+            == 1
+        )
+        estop, quit_command = send.call_args_list[-2:]
+        assert json.loads(estop.args[0])["command"] == "estop"
+        assert quit_command.args == ("quit",)
+    else:
+        assert error.value.code == f"error: 1 episodes were not saved:\n  {message}"
 
 
 def test_plain_run_waits_for_release_confirmation_and_tracks_its_saves(

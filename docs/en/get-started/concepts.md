@@ -102,11 +102,16 @@ stateDiagram-v2
   waiting_input --> aligning: difference above tolerance
   waiting_input --> following: difference within tolerance
   aligning --> following: difference within tolerance
-  following --> input_stale: input stopped
-  input_stale --> aligning: input back
-  following --> follower_fault: FAULT, ESTOP
-  follower_fault --> aligning: after recovery
+  following --> input_stale: input times out
+  input_stale --> aligning: input back, difference above tolerance
+  input_stale --> following: input back, difference within tolerance
+  following --> follower_fault: FAULT, ESTOP, or follower status times out
+  follower_fault --> aligning: fresh status and input after a timeout, difference above tolerance
+  follower_fault --> following: fresh status and input after a timeout, difference within tolerance
+  follower_fault --> [*]: quit and restart after a latch
 ```
 
 - While `aligning`, the screen shows the joint difference (`worst_joint`, `worst_diff`). Move the leader to the follower.
+- <span class="status status--mock">Mock only</span> After a gap longer than `input_timeout_ms`, the next fresh input is checked against the follower's current position before following resumes.
+- <span class="status status--mock">Mock only</span> A follower status timeout can clear in the current session when fresh status and input return. A [latched follower](../reference/operator-screen.md#latched-followers) requires quitting and restarting the session before following can resume.
 - A policy controller goes `loading` → `ready` → `running` and back to `ready` on `stop` ([When a policy fails](../policy/custom.md#failures)).

@@ -81,6 +81,10 @@ SESSION_OPERATIONS = (
 )
 
 
+class _SessionInterrupted(RoboloomError):
+    """A plain session ended after Ctrl-C."""
+
+
 class _Removed(argparse.Action):
     """`--hardware` is gone: real devices are the default; say so instead of ignoring it."""
 
@@ -511,6 +515,11 @@ def main(argv: list[str] | None = None) -> None:
     try:
         _run_settings(args)
         _dispatch(args)
+    except _SessionInterrupted:
+        print(
+            "interrupted: followers hold (ESTOP); restart to continue", file=sys.stderr
+        )
+        raise SystemExit(130) from None
     except Cancelled as exc:
         print(exc)
     except RoboloomError as exc:
@@ -1000,9 +1009,12 @@ def _start(
         if backend.session is not None:
             print(f"logs: {backend.session.log_dir}")
         return outcome
-    session = Session.launch(
-        cfg, policy=policy, policy_kwargs=policy_kwargs, screen=False
-    )
+    try:
+        session = Session.launch(
+            cfg, policy=policy, policy_kwargs=policy_kwargs, screen=False
+        )
+    except KeyboardInterrupt:
+        raise _SessionInterrupted from None
 
     def print_note(item: dict) -> None:
         if "note" in item:
@@ -1012,9 +1024,10 @@ def _start(
                 flush=True,
             )
 
-    session.listen(print_note)
     error: BaseException | None = None
+    interrupted = False
     try:
+        session.listen(print_note)
         if plan.mode == "record":
             from .ui.record import record
 
@@ -1044,6 +1057,13 @@ def _start(
             _plain_loop(session)
     except BaseException as exc:
         error = exc
+        interrupted = isinstance(exc, KeyboardInterrupt) or (
+            isinstance(exc, Cancelled)
+            and (
+                isinstance(exc.__cause__, KeyboardInterrupt)
+                or isinstance(exc.__context__, KeyboardInterrupt)
+            )
+        )
         if (
             isinstance(exc, SessionError)
             and not isinstance(exc, QueuedSaveError)
@@ -1052,7 +1072,13 @@ def _start(
             raise SessionError(save_failure_message(exc.report), exc.report) from None
         raise
     finally:
-        session.close()
+        try:
+            if interrupted:
+                session.abort()
+            else:
+                session.close()
+        except KeyboardInterrupt:
+            interrupted = True
         if session.process.returncode:
             print(
                 f"dora exited with {session.process.returncode}; end of its log:\n"
@@ -1063,11 +1089,13 @@ def _start(
             summary = f"{len(failures)} episodes were not saved:\n  " + "\n  ".join(
                 failures
             )
-            if error is None or isinstance(
-                error, (QueuedSaveError, Cancelled, KeyboardInterrupt)
+            if not interrupted and (
+                error is None or isinstance(error, (QueuedSaveError, Cancelled))
             ):
                 raise SessionError(summary) from None
             print(summary, file=sys.stderr, flush=True)
+        if interrupted:
+            raise _SessionInterrupted from None
     return "done"
 
 
@@ -1109,7 +1137,7 @@ def _plain_loop(session: Session) -> None:
     while session.alive:
         try:
             line = input("roboloom> ").strip()
-        except (KeyboardInterrupt, EOFError):
+        except EOFError:
             break
         show_reports()
         if not line:
@@ -1123,7 +1151,7 @@ def _plain_loop(session: Session) -> None:
                 answer = input(
                     f"Before release: {session.release_note()}. Type yes to release: "
                 )
-            except (KeyboardInterrupt, EOFError):
+            except EOFError:
                 break
             if answer.strip() != "yes":
                 print("release cancelled")

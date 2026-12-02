@@ -45,13 +45,18 @@
 | `estop` | 非常停止する |
 | `quit` | 終了確認を開く．Cancel・follower保持・optionを選び直す・支持確認後の脱力から選ぶ |
 
-Textual は状態別の操作ボタンを表示し，拒否時に理由を示します．Ctrl-Lで編集可能なcommand欄，Ctrl-Gで非常停止へ進みます．Ctrl-CとCtrl-Qは同じ終了確認を開き，初期選択はCancelです．key・pane・確認・時間指定mode・拡張契約は [操作画面](operator-screen.md) を参照してください．
+Textual は状態別の操作ボタンを表示し，拒否時に理由を示します．Ctrl-L で編集可能な command 欄を開き，Ctrl-G で非常停止します．Ctrl-Q は Cancel を選んだ状態で終了確認を開きます．Ctrl-C は ESTOP を送り，follower を保持して終了します． <span class="status status--mock">Mock only</span> `tune-gravity` を含む終了時の動作は [操作画面](operator-screen.md#exit-confirmation) を参照してください．
 
 `run --plain` は行入力を維持し，`record --plain`・`infer --plain` はepisodeを自動で開始します．非TTYでも同じ経路を使います．`--confirm` のpromptには標準入力にTTYが必要です．`tune-gravity` はdeviceを開く前にTTYを要求します．Python APIのRich表示と確認は従来どおりです．
 
 plain modeの `record`・`infer` は，episodeの開始条件を待つ時間が1秒に達すると，標準出力に `waiting: <reason>` を表示します．以降，理由が変わった場合は最新の内容を最大5秒に1回表示します．<span class="status status--mock">模擬のみ</span>
 
 plain modeではSessionの通知を `[level] note` の形式で標準エラー出力に表示します．中断時も保存待ちの処理が終わるまで待ち，失敗があれば標準エラー出力に一覧を表示し，非ゼロの終了codeを返します．background保存の失敗時には，保持されたspoolのpathがあれば表示します．<span class="status status--mock">模擬のみ</span>
+
+| plain session の終了 | 動作 |
+| --- | --- |
+| Ctrl-C | 直ちに ESTOP を送り，未処理の episode を破棄し，確認なしで follower の torque を維持したまま終了する．標準エラー出力に `interrupted: followers hold (ESTOP); restart to continue` を表示し，保存待ちの処理が失敗した場合も終了 code は `130`． <span class="status status--mock">Mock only</span> |
+| EOF または `quit` | session を閉じる．標準入力が TTY で機器の確認が必要な場合は，torque と脱力について確認する． |
 
 `stop` は脱力操作ではありません．`FAULT` / `ESTOP` / `RELEASED` は自動復帰しません．実機の開始・終了手順は [Rakuda2：teleopで収集](../tutorials/rakuda2/collect.md) にあります．
 
@@ -175,7 +180,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
-| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．`quit`・Ctrl-C・EOFで行入力を終える．標準入力がTTYでdeviceの確認が必要な場合は，`quit` の送信前に通電状態と脱力について確認する．<span class="status status--mock">模擬のみ</span> |
+| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．終了時の動作は上の表を参照．<span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
 ```bash
@@ -199,8 +204,8 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--task TEXT` | str | 必須（実験fileの `task:` でも可） | 各frameに保存する task |
 | `--seconds N` | float | 必須（実験fileの `seconds:` でも可） | 1 episodeの長さ（秒） |
 | `--episodes N` | int | 1 | episodeの数 |
-| `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに controller の既定姿勢または指定した姿勢へ動かす |
-| `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．破棄すると同じepisode番号でやり直す．EOFかCtrl-Cでは破棄して終了する <span class="status status--mock">模擬のみ</span> |
+| `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに controller の既定姿勢または指定した姿勢へ動かす．操作画面では [Move home](operator-screen.md#move-home) で初回の移動を確定または省略する．plain mode で stdin が TTY なら，準備ができてから姿勢を表示し，取得できた場合は推定値（最大移動の関節・移動量・推定時間）も表示する．Enter で移動し，`skip` で現在の姿勢から始める．以降の移動は自動で行う <span class="status status--mock">Mock only</span> |
+| `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．破棄すると同じepisode番号でやり直す．EOF は episode を破棄して session を閉じる．Ctrl-C は先に ESTOP を送り，episode を破棄して follower を保持したまま終了する． <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
@@ -224,7 +229,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--seconds N` | float | `--steps` かどちらか必須（実験fileでも可） | 1 episodeの長さ（秒） |
 | `--steps N` | int | — | 方策が実行した行動の手数で，episodeを終える（1以上．`--seconds` とは同時に使えない） |
 | `--episodes N` | int | 1 | episodeの数 |
-| `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに方策の既定姿勢または指定した姿勢へ動かす（[方策の home](../policy/run.md#home)） |
+| `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに方策の既定姿勢または指定した姿勢へ動かす（[方策の home](../policy/run.md#home)）．TTY では [`record --home`](#record) と同じ確認を初回の移動前に行う <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | YAML の `factory` | 方策を返す関数 |
 | `--policy-kwargs JSON` | JSON | YAML の `kwargs` | その関数の引数 |
 | `--task TEXT` | str | — | 方策に渡す task．指定すると実行を保存する |

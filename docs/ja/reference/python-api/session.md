@@ -55,12 +55,13 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 - 既定は実機です．mock deviceで動かすときは `mock=True` を渡します．
 - `launch` の `options`・`mock` は，設定をpathか機体名で渡したときだけ使われます．読み込み済みの `RobotConfig` を渡す場合は，`load_config(..., options=..., mock=...)` で選んでおきます．
 - 各nodeのprocessには，有効なoptionが `ROBOLOOM_OPTIONS`，modeが `ROBOLOOM_MODE` で渡ります．
-- `with` を抜けると，次のことをします．
+- 通常は `with` を抜けると `close()` を呼びます．
   - 途中のepisodeがあれば破棄する．
   - `operator` が設定されていれば，腕を支えるように求める．Enter で follower も脱力し，`hold` と入力すると follower は保持を続ける．
   - 保存待ちの処理を待ってからdataflowを止める．
   - leader は脱力する．follower は，脱力を選んだときだけtorqueを切り，それ以外はtorqueと最後の目標を保持する．ただし，放置したときに保持しない（`unattended` が `holds` でない）follower は保持しない．性質は [脱力したときと放置したときの性質](../configuration/followers.md#torque-off-and-unattended) にある．
   - scriptから決めるときは `s.close(release=True)`（脱力）または `s.close(release=False)`（保持）を呼ぶ．
+- `KeyboardInterrupt` で `with` を抜けるときは `abort()` を呼び，例外を伝えます．dataflow の起動中に中断された `launch()` も `abort()` を呼びます． <span class="status status--mock">Mock only</span>
 - logは，設定fileの隣の `logs/<dataset name>-<time>/` に残ります（例：`logs/rakuda2-digit-20261102-101500/`）．
   - `dora.log`
   - leader のtrace
@@ -70,6 +71,11 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 | --- | --- |
 | `wait_ready(timeout=30.0, *, on_wait=None)` | episodeを開始できるまで待つ．待機が1秒に達すると，その時点の理由を `on_wait(warning)` に渡す．以降，理由が変わった場合は最新の内容を最大5秒に1回渡す．[連続保存失敗の上限](../../data/recording.md#recorder-start-checks) に達すると直ちに `SessionError` になる．diskの空き容量は待機中に確保できる．<span class="status status--mock">模擬のみ</span> |
 | `record(..., ready_timeout=60.0, on_wait=None)` | episodeごとに，開始前の `wait_ready` にtimeoutとcallbackを渡す．<span class="status status--mock">模擬のみ</span> |
+
+| 呼び出し | 中断時の動作 |
+| --- | --- |
+| `abort()` | dataflow の稼働中は FIFO に直接 ESTOP を送り，記録中または停止済みの episode を破棄する．follower の torque を維持して `quit` を送り，保存待ちの処理が終わるまで待つ．操作者への確認は省く．繰り返し呼び出せる． <span class="status status--mock">Mock only</span> |
+| `record(...)` | episode 中の Ctrl-C は先に ESTOP を送り，episode を破棄してから `KeyboardInterrupt` を送出する．この例外で `with` を抜ける場合は `abort()` が終了処理を完了する． <span class="status status--mock">Mock only</span> |
 
 ## 状態画面と終了時の確認 { #status-screen }
 

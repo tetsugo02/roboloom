@@ -20,9 +20,9 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Operation | `run`・`record`・`infer` から選ぶ．`record` と `infer` では task・seconds・episodes を入力する |
 | Home controls | `Move home before every episode` にチェックを入れ，姿勢を選ぶか既定の姿勢を使う．選択した設定に `home:` がある場合に `record` と `infer` で表示する |
 | Ask to save or discard after every episode | `record` と `infer` で，episodeごとの保存確認を有効にする．選択はlauncherに記憶される <span class="status status--mock">模擬のみ</span> |
-| Options | 設定の `options:` を `help` の説明付きのカードで並べる（有効は緑，競合で外れるものは黄の線と理由）．チェックを入れると `requires` のoptionも有効になり，`conflicts` のoptionは外れる．外すと，それを必要とするoptionも外れる．競合の理由はtooltipに出る．`infer` を選ぶと，`policy` という名前のoptionがあれば自動で有効になる |
+| Options | 設定の `options:` を `help` の説明付きのカードで並べる（有効は緑，競合で外れるものは黄の線と理由）．チェックを入れると `requires` のoptionも有効になり，`conflicts` のoptionは外れる．外すと，それを必要とするoptionも外れる．競合の理由はtooltipに出る．`infer` に切り替えると，定義済みの `policy` option が有効になる．別の操作へ切り替えると，`infer` を選ぶ前の状態に戻る <span class="status status--mock">Mock only</span> |
 | Devices | 「mock devices (no hardware)」でmock deviceを使う．「Video codec (storage: video)」で動画の codec（`YAML / dataset`・`AV1`・`H.264`）を選ぶ．`YAML / dataset` は recorder の YAML の指定（追記では保存済みの動画の codec，どちらもなければ H.264．[Video codec](configuration/recorder.md#video-codec)） |
-| 要約 | 操作，`mock` か `HARDWARE` か（チェックを入れなくても YAML が `mode: mock` なら `mock (mode: mock in config.yaml)`），有効なoption，dataset名，動画の codec，置き換わるnode file（削除は `(removed)`）．Launch の前に `load_config` で選択を検証する．無効な設定（例として `infer` が未知の node を観測する場合）は理由を表示し，Launch を無効にする |
+| 要約 | 操作，`mock` か `HARDWARE` か（チェックを入れなくても YAML が `mode: mock` なら `mock (mode: mock in config.yaml)`），有効なoption，dataset名，動画の codec，置き換わるnode file（削除は `(removed)`）．`policy` を選んでいると，`record` でも方策が robot を駆動すると表示する <span class="status status--mock">Mock only</span>．Launch の前に `load_config` で選択を検証する．無効な設定（例として `infer` が未知の node を観測する場合）は理由を表示し，Launch を無効にする |
 | sensorと方策の観測 | sensor起動と方策の観測の独立したチェック欄．方策の観測の欄は，推論への切り替えなどで起動optionを変更すると，選択された policy YAML の既定値に更新される．観測を明示的に選択した後は，空の選択も含め，modeやoptionを変更しても保持する（[sensor選択](cli.md#sensor-selection)） |
 | Detail | 説明 |
 | --- | --- |
@@ -76,7 +76,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | headerの警告，未保存（`UNSAVED`） | 黄 |
 | `HOLD`・`TELEOP`・`● REC` | 順に success・accent・error の色 |
 | `STOPPED`・`HOMING` | warning の色 |
-| `ESTOP`・`FAULT` | `ESTOP` は赤地に白，`FAULT` は error の色 |
+| `ESTOP`・`FOLLOWER LATCHED` | `ESTOP` は赤地に白，`FAULT` と `RELEASED` は error の色．状態 banner に再起動が必要な状態を示す <span class="status status--mock">Mock only</span> |
 | 使えない操作 | 薄く表示 |
 | log | 記録や非常停止などの報告ごとの色を保つ |
 
@@ -91,7 +91,8 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Ctrl-L | command欄へ移動 |
 | Esc | 補完・確認をcancel．境界のdragを解除 |
 | Ctrl-G | 確認なしで非常停止を要求（確認中・drag中も使える） |
-| Ctrl-C / Ctrl-Q | 共通の終了確認を開く |
+| Ctrl-C | 直ちに ESTOP を送り，follower を保持して終了する．dialog や command 入力欄でも有効．`tune-gravity` では保存・破棄の dialog を開く． <span class="status status--mock">Mock only</span> |
+| Ctrl-Q | 終了確認を開く |
 | Ctrl-O | Logsを開いて末尾へ移動 |
 | 矢印key（境界にfocus） | 対応方向のサイズ調整 |
 | Ctrl-R / Home（境界にfocus） | その境界を既定へ戻す |
@@ -106,7 +107,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | `q` | 終了 |
 | `h` | 利用できる場合に [Move home](#move-home) を開く |
 | `s` | 保存 |
-| `d` | 破棄 |
+| `d` | Discard の確認を開く <span class="status status--mock">Mock only</span> |
 | `r` | 確認後に脱力する．`tune-gravity` では再開 |
 | `t` | episode の外では `TELEOP: OFF ⇄ ON`，`teleop:` がある方策の episode 中は `DRIVER: POLICY ⇄ LEADER` を切り替える．ボタンは現在の状態を表示する．[episode の外での teleop](../controllers/index.md#teleop)，[方策への介入](../policy/intervention.md#teleop) <span class="status status--mock">模擬のみ</span> |
 
@@ -127,6 +128,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | — | cursor移動，Delete，Backspace，日本語入力に対応します． |
 | — | 履歴はsession内だけで保持します．確認の回答は履歴に入りません． |
 | — | 補完だけでは操作しません．候補表示中のEnterは候補確定で，もう一度Enterを押すと送信します． |
+| — | command を送信すると，現在の主操作へ focus が戻ります．補完候補が表示されているときは Esc で候補を閉じます．候補の表示がないときは Esc で入力内容を残したまま主操作へ戻ります．入力中に状態が変わっても focus は入力欄に残ります． <span class="status status--mock">Mock only</span> |
 | — | 複数行の貼り付けは空白でつないだ1行になり，自動送信しません． |
 
 ## Operations { #operations }
@@ -140,7 +142,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する |
 | `stop` | 追従・記録を止める．保存か破棄を待つ episode に品質の警告がある場合は，状態 banner と Save・Discard の上に `Quality: ...` と表示する．各警告は停止時に log にも出る <span class="status status--mock">模擬のみ</span> |
 | `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)） |
-| `discard` | episodeを破棄する |
+| `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
 | `release` | 機器の性質（[脱力したときと放置したときの性質](configuration/followers.md#torque-off-and-unattended)）から，支える機器と物を外す機器を示して確認する |
 | `estop` | 非常停止．送信失敗・送信済みだが未確認・新しいfollower状態でのESTOP確認を区別する．busやdataflowが切断されている場合の到達は保証できない |
@@ -164,6 +166,14 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 記録計画の episode を記録中 | recorder が稼働していれば episode を破棄する．log に node 名と再起動が必要なことを示す |
 | recorder が異常終了した | Stop・Save・Discard は `the recorder failed: restart required` を返す．終了して再起動する |
 
+### Latched followers { #latched-followers }
+
+<span class="status status--mock">Mock only</span>
+
+| 状況 | 動作 |
+| --- | --- |
+| follower が `FAULT`・`ESTOP`・`RELEASED` を報告した | 状態 banner に `<follower> latched <MODE> (<reason>): restart required` を表示する．理由があるときは括弧内に示す．Start・Home・Teleop・Policy は無効になる．Stop・Save・Discard・Release・Quit・ESTOP は現在の状態で可能な操作を引き続き使える |
+
 ### Move home { #move-home }
 
 <span class="status status--mock">模擬のみ</span>
@@ -174,12 +184,15 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 利用できない姿勢 | 理由を表示し，選択を無効にする |
 | `Moves:` | 動く機器 |
 | Enter / Esc / `e` | 選択した姿勢へ動かす / cancel / ESTOP |
+| 起動後の初回移動 | `--home [NAME]` または launcher の `Move home before every episode` を有効にすると，指定した姿勢を選択した状態で dialog が開く．Esc を押すと初回の移動を省略して準備状態を確認する．確定時に Home が使えない場合は移動を省略し，理由を log に出す．移動できる状態に戻ったら `h` を押す．以降の予定された移動は自動で行う |
 
 ### Exit confirmation { #exit-confirmation }
 
 | Detail | 説明 |
 | --- | --- |
-| — | 初期選択はCancelです．確認文には，終了時に脱力する（またはするかもしれない）機器と，すべきことを示します． |
+| Ctrl-Q / `q` / `quit` | Cancel を選んだ状態で終了確認を開く．確認文には，終了時に脱力する（またはするかもしれない）機器と，すべきことを示す． |
+| session 中の Ctrl-C | 直ちに ESTOP を送り，開いている dialog を閉じ，記録中または停止済みの episode を破棄して follower の torque を維持したまま終了する．保存待ちの処理は完了まで待つ． <span class="status status--mock">Mock only</span> |
+| `tune-gravity` の Ctrl-C | Cancel を選んだ状態で保存・破棄の dialog を開く． |
 
 | 選択 | 出る条件 | 動作 |
 | --- | --- | --- |
@@ -202,10 +215,10 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 
 | 項目 | 動作 |
 | --- | --- |
-| 開始 | 準備後に Start を選ぶ．`record --home [NAME]`・`infer --home [NAME]` は episode ごとに初期姿勢へ動く |
+| 開始 | 準備後に Start を選ぶ．記録計画で home を指定した場合は，[Move home](#move-home) で初回の移動を確定または省略する <span class="status status--mock">Mock only</span> |
 | 保存 | 既定では `record` は自動で保存し，`infer` はtaskがある場合に自動で保存する．Stopでepisodeを早く終えた場合も，同じ保存方針を適用する |
 | 保存確認 | 時間・step 数・Stop で episode が止まると，`--confirm` では `STOPPED — save or discard` と品質の警告があればその内容を表示する．Save・`Save success`・`Save failure`・Discard から選ぶ．開始や teleop の前に保存か破棄を済ませる．書き込み完了時か保存待ちに入った時点で回数に数える． <span class="status status--mock">模擬のみ</span> |
-| Discard | 記録計画では，記録中も保存確認を待つ間もDiscardでepisodeを破棄できる．同じepisode番号を再び準備し，homeの指定があれば初期姿勢へ移動する <span class="status status--mock">模擬のみ</span> |
+| Discard | 記録中または保存の判断を待つ間に Discard を確定すると episode を破棄する．同じ episode 番号を再び準備し，home の指定があれば自動で初期姿勢へ移動する <span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
 | Detail | 説明 |
 | --- | --- |
@@ -237,7 +250,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 起動 | 動作 |
 | --- | --- |
 | `run --plain` | 行入力を維持する |
-| `record --plain`・`infer --plain` | key入力なしで指定回数を実行する |
+| `record --plain`・`infer --plain` | episode を自動で開始する．stdin が TTY なら，`--home [NAME]` は初回の移動前，`--confirm` は保存前に確認する <span class="status status--mock">Mock only</span> |
 | 非TTY | 自動でこれらの経路を選ぶ |
 | `tune-gravity`（非TTY） | deviceを開く前に拒否する |
 | Detail | 説明 |

@@ -55,7 +55,7 @@ def test_teleop_toggle_checks_alignment_and_fault_before_submission(
     follower.update(mode="FAULT", reason="bus error")
     snapshot = backend._snapshot()
     ops = operations(snapshot)
-    assert snapshot.warning == "follower: FAULT: bus error"
+    assert snapshot.warning == "follower latched FAULT (bus error): restart required"
     assert ops["teleop"].label == "TELEOP: OFF"
     assert not ops["teleop"].enabled and "FAULT" in ops["teleop"].reason
     notices = []

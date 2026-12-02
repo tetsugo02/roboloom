@@ -203,12 +203,12 @@ def test_named_home_reaches_the_live_backend_without_the_launcher(
     assert backend.recording.home == "ready"
     session = Mock()
     session.failed_nodes.return_value = []
+    session.cfg.followers = {}
     backend._prepare(session)
+    assert backend._home_prompt == "ready"
+    session.home.assert_not_called()
     backend._execute(session, "home stow")
-    assert [call.kwargs for call in session.home.call_args_list] == [
-        {"pose": "ready"},
-        {"pose": "stow"},
-    ]
+    session.home.assert_called_once_with(pose="stow")
 
 
 def test_record_takes_an_experiment_too(tmp_path, monkeypatch):

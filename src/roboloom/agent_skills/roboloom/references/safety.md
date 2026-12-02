@@ -11,16 +11,24 @@ an agent should repeat the relevant parts whenever it prepares a hardware run.
   over `max_jump`. HOLD keeps sending the last target (re-targeting the measured position
   would sag under gravity).
 - **Health → `FAULT`**: hardware error, temperature, sustained over-current, Bus Watchdog
-  fired, stale feedback (PiPER/Pika), a bus that cannot be read or written. A Dynamixel
-  read that fails is repeated once first (`bus reads repeated: N` on the follower's row;
-  a growing count means a cable or adapter problem). FAULT stops writing but keeps the
-  torque on.
+  fired, or a fault reported by the driver. The follower reads its present position and
+  sends it once as the hold goal with torque enabled, then latches `FAULT` (Mock only).
+  If the hold fails, the latch reason includes the original problem and the bus error.
+- **Bus exception → `FAULT`**: a failed bus read or write, including stale feedback
+  (PiPER/Pika), latches without a hold write. A Dynamixel read that fails is repeated
+  once first (`bus reads repeated: N` on the follower's row).
 - **One process per bus**: a serial port is locked by the process that opened it; a
   second one (`probe` or `tune-gravity` during a run, two runs) stops with `... is in use
   by another process`.
-- `FAULT`, `ESTOP`, `RELEASED` **latch**; nothing recovers automatically.
+- `FAULT`, `ESTOP`, `RELEASED` **latch** and require a restart. Health checks continue
+  at `health.every_ticks`. The follower reports the latest problem or read error in
+  `health`, which is empty when healthy. The latch's original `reason` stays available
+  (Mock only).
 - Runaway detection on control laws (velocity/range) sets current 0 and torque off.
 - Policies get the same checks as teleoperation.
+- **Ctrl-C during a session** sends ESTOP immediately, discards any recording or
+  stopped episode, and quits with follower torque on. The queued saves still finish
+  and the session skips the release prompt (Mock only).
 - **The operator's process ends** (killed, crashed, its terminal or SSH session closed):
   within about a second the dataflow discards the episode in progress, the followers
   hold with torque on, and the dataflow ends. A robot never keeps following a policy

@@ -73,6 +73,7 @@ class FollowerSafety:
             ""  # why the latest command was refused, for the operator screen
         )
         self.health = cfg.get("health") or {}
+        self.health_problem = ""
         self.period_s = 1 / cfg.get("control_hz", 30)
         self.publisher = Publisher(cfg.get("name", "follower"))
         self.mode = "IDLE"
@@ -114,6 +115,14 @@ class FollowerSafety:
         self.pending = None
         self.armed = False
         self.homing = None
+
+    def _hold_on_health_fault(self, problem: str) -> None:
+        try:
+            self.hold_target = positions(self.bus.read_positions(), self.dim)
+            self.bus.write_positions(self.hold_target)
+        except Exception as exc:  # noqa: BLE001 - preserve the health fault if the bus fails
+            problem = f"{problem}; bus: {exc}"
+        self._latch("FAULT", problem)
 
     def start(self) -> None:
         state = self._read()
@@ -251,10 +260,7 @@ class FollowerSafety:
         self.health_values[name] = field_reader(name)
         return health_from(self.health_values)
 
-    def _check_health(self, now: int) -> str | None:
-        self.ticks += 1
-        if not self.health or self.ticks % self.health["every_ticks"]:
-            return None
+    def _check_health(self, now: int, currents: list[float] | None) -> str | None:
         health = self._read_health()
         if health is not None:
             if health.watchdog_fired:
@@ -267,7 +273,6 @@ class FollowerSafety:
             if limit is not None and max(health.temperature_c, default=0) > limit:
                 return f"temperature {max(health.temperature_c)} C > {limit} C"
         limits = self.health.get("max_current_mA")
-        currents = self.state.currents_mA if self.state else None
         if limits and currents:
             for i, (current, limit) in enumerate(zip(currents, limits, strict=True)):
                 if abs(current) <= limit:
@@ -323,13 +328,30 @@ class FollowerSafety:
         )
         sent, clamped, sent_ns, seq = False, False, 0, -1
         command: Envelope | None = None
+        currents = None
+        read_error = ""
+        self.ticks += 1
         try:
-            self._read()
+            currents = self._read().currents_mA
             self.read_ns = now
             self._check_home(now)  # the measured joints against the last home move
-            problem = self._check_health(now) if self.mode not in self.LATCHED else None
-            if problem:
-                self._latch("FAULT", problem)
+        except Exception as exc:  # noqa: BLE001 - every bus failure must latch FAULT
+            read_error = f"bus: {exc}"
+            if self.mode not in self.LATCHED:
+                self._latch("FAULT", read_error)
+
+        try:
+            if self.health and self.ticks % self.health["every_ticks"] == 0:
+                problem = self._check_health(now, currents)
+                self.health_problem = problem or read_error
+                if problem and self.mode not in self.LATCHED:
+                    self._hold_on_health_fault(problem)
+        except Exception as exc:  # noqa: BLE001 - health reads can fail while latched
+            self.health_problem = f"bus: {exc}"
+            if self.mode not in self.LATCHED:
+                self._latch("FAULT", self.health_problem)
+
+        try:
             command, self.pending = self.pending, None
             if self.mode == "HOMING" and self.homing is not None:
                 command = None
@@ -350,7 +372,6 @@ class FollowerSafety:
                 self.bus.write_positions(self.hold_target)
                 self.mode = "HOLD"
         except Exception as exc:  # noqa: BLE001 - every bus failure must latch FAULT
-            self.homing = None
             self._latch("FAULT", f"bus: {exc}")
         interval = 0.0 if self.last_tick_ns is None else (now - self.last_tick_ns) / 1e6
         self.last_tick_ns = now
@@ -364,6 +385,7 @@ class FollowerSafety:
                 "efforts_Nm": state.efforts_Nm,
                 "mode": self.mode,
                 "reason": self.reason,
+                "health": self.health_problem,
                 "tick_interval_ms": interval,
                 "target": self.hold_target,
                 "rejected": bool(

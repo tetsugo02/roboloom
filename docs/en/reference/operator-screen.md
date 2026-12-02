@@ -20,9 +20,9 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | Operation | Choose `run`, `record`, or `infer`. For `record` and `infer`, enter task, seconds, and episodes |
 | Home controls | Check `Move home before every episode` and select a pose or keep the default. These controls appear for `record` and `infer` when the selected configuration has `home:` |
 | Ask to save or discard after every episode | For `record` and `infer`, enable per-episode save confirmation. The launcher remembers the choice <span class="status status--mock">Mock only</span> |
-| Options | The configuration's `options:` as cards with their `help` text (green when on, a yellow line and the reason when a conflict would turn one off). Ticking one also enables the options in its `requires` and unticks those in `conflicts`; unticking one also unticks the options that require it. The tooltip shows the reason for a conflict. Choosing `infer` turns on the option named `policy` when the configuration declares one |
+| Options | The configuration's `options:` as cards with their `help` text (green when on, a yellow line and the reason when a conflict would turn one off). Ticking one also enables the options in its `requires` and unticks those in `conflicts`; unticking one also unticks the options that require it. The tooltip shows the reason for a conflict. Switching to `infer` enables the declared `policy` option. Switching back restores its selection from before `infer` <span class="status status--mock">Mock only</span> |
 | Devices | "mock devices (no hardware)" uses mock devices. "Video codec (storage: video)" chooses the video codec (`YAML / dataset`, `AV1`, `H.264`); `YAML / dataset` keeps the recorder YAML's choice (when appending, the saved videos' codec; H.264 when neither says; [Video codec](configuration/recorder.md#video-codec)) |
-| Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
+| Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). With `policy` selected, the summary says the policy drives the robot, including in `record` <span class="status status--mock">Mock only</span>. Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
 | Sensors and policy observations | Separate checkboxes for the sensors to start and the policy's observations. The observation checkboxes follow the selected policy YAML when launch options change, including when switching to inference. Once observations are explicitly selected (including an empty selection), later mode or option changes preserve them ([sensor selection](cli.md#sensor-selection)) |
 | Detail | Description |
 | --- | --- |
@@ -76,7 +76,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Header warning, `UNSAVED` | Yellow |
 | `HOLD`, `TELEOP`, `● REC` | Success, accent, and error colors, respectively |
 | `STOPPED`, `HOMING` | Warning color |
-| `ESTOP`, `FAULT` | White on red for `ESTOP`, error color for `FAULT` |
+| `ESTOP`, `FOLLOWER LATCHED` | White on red for `ESTOP`, error color for `FAULT` and `RELEASED`. The banner shows the condition that requires a restart <span class="status status--mock">Mock only</span> |
 | Unavailable operations | Dimmed |
 | Log lines | Keep the color of each report (recording, emergency stop and so on) |
 
@@ -91,7 +91,8 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Ctrl-L | Focus the command input |
 | Esc | Cancel completion or a confirmation; release an active drag |
 | Ctrl-G | Request emergency stop without confirmation (also in confirmations and while dragging) |
-| Ctrl-C / Ctrl-Q | Open the common exit confirmation |
+| Ctrl-C | Send ESTOP immediately and quit with the followers holding. Works in dialogs and command input. In `tune-gravity`, this opens the Save / Discard dialog. <span class="status status--mock">Mock only</span> |
+| Ctrl-Q | Open the exit confirmation |
 | Ctrl-O | Open Logs at the latest entry |
 | Arrow keys (divider focused) | Resize along the divider's direction |
 | Ctrl-R / Home (divider focused) | Reset that divider |
@@ -106,7 +107,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | `q` | Quit |
 | `h` | Open [Move home](#move-home) when available |
 | `s` | Save |
-| `d` | Discard |
+| `d` | Open Discard confirmation <span class="status status--mock">Mock only</span> |
 | `r` | Release with confirmation. In `tune-gravity`, resume |
 | `t` | Toggle `TELEOP: OFF ⇄ ON` outside an episode or `DRIVER: POLICY ⇄ LEADER` during a policy episode with `teleop:`. The label shows the current state. [Teleop outside an episode](../controllers/index.md#teleop), [policy interventions](../policy/intervention.md#teleop) <span class="status status--mock">Mock only</span> |
 
@@ -127,6 +128,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | — | Supports cursor movement, Delete, Backspace, and Japanese text. |
 | — | History lasts only for this session. Confirmation answers are excluded from history. |
 | — | Completion never executes an operation: Enter first accepts the visible candidate, and a second Enter submits it. |
+| — | Submitting a command returns focus to the current primary action. Esc closes a visible completion list first. Press Esc with no list open to return focus to the action area and keep the draft. State changes leave focus in the input while you type. <span class="status status--mock">Mock only</span> |
 | — | Multiline paste becomes one space-separated line and is not submitted automatically. |
 
 ## Operations { #operations }
@@ -140,7 +142,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose |
 | `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
 | `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)) |
-| `discard` | Discard the episode |
+| `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
 | `release` | Names, from the devices' traits ([Behaviour without torque and when left alone](configuration/followers.md#torque-off-and-unattended)), what to support and what to empty, and asks you to confirm |
 | `estop` | Emergency stop. Reports send failure, sent but unconfirmed, and fresh follower ESTOP confirmation separately; it cannot guarantee delivery through a disconnected bus or dataflow |
@@ -164,6 +166,14 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | A recording plan is running an episode | The episode is discarded if the recorder is still running. The log names the failed node and asks for a restart |
 | The recorder fails | Stop, Save, and Discard return `the recorder failed: restart required`. Quit and restart |
 
+### Latched followers { #latched-followers }
+
+<span class="status status--mock">Mock only</span>
+
+| Situation | Behavior |
+| --- | --- |
+| A follower reports `FAULT`, `ESTOP`, or `RELEASED` | The banner reports `<follower> latched <MODE> (<reason>): restart required`. The reason appears when available. Start, Home, Teleop, and Policy are disabled. Stop, Save, Discard, Release, Quit, and ESTOP remain available as permitted by the current state |
+
 ### Move home { #move-home }
 
 <span class="status status--mock">Mock only</span>
@@ -174,12 +184,15 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Unavailable pose | Disabled with a reason |
 | `Moves:` | Devices that will move |
 | Enter / Esc / `e` | Move to the selected pose / cancel / ESTOP |
+| First planned move after launch | With `--home [NAME]` or the launcher's `Move home before every episode` enabled, the dialog opens with the planned pose selected. Esc skips that first move and proceeds to readiness. If Home is unavailable when you confirm, the screen skips the move and logs the reason. Press `h` to move home when available. Later planned moves run automatically |
 
 ### Exit confirmation { #exit-confirmation }
 
 | Detail | Description |
 | --- | --- |
-| — | Cancel is initially selected. The confirmation names the devices that go (or may go) limp when the session ends and what to do about them. |
+| Ctrl-Q / `q` / `quit` | Open the confirmation with Cancel selected. The confirmation names the devices that go (or may go) limp when the session ends and what to do about them. |
+| Ctrl-C in a session | Immediately send ESTOP, close any dialog, discard the recording or stopped episode, and quit with follower torque on. Queued saves still finish. <span class="status status--mock">Mock only</span> |
+| Ctrl-C in `tune-gravity` | Open the Save / Discard dialog with Cancel selected. |
 
 | Choice | Shown when | Effect |
 | --- | --- | --- |
@@ -202,10 +215,10 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 
 | Item | Behavior |
 | --- | --- |
-| Start | Select Start after readiness. `record --home [NAME]` and `infer --home [NAME]` move home before every episode |
+| Start | Select Start after readiness. When home is configured for the plan, confirm or skip the first move in [Move home](#move-home) <span class="status status--mock">Mock only</span> |
 | Saving | By default, `record` saves automatically, and `infer` saves automatically when given a task. Stop can end an episode early and apply the same save policy |
 | Save confirmation | After the time limit, step limit, or Stop, `--confirm` shows `STOPPED — save or discard` and any quality warnings. Choose Save, `Save success`, `Save failure`, or Discard. Resolve the episode before starting or using teleop. A save counts when written or queued. <span class="status status--mock">Mock only</span> |
-| Discard | In a recording plan, Discard drops the current episode during recording or while waiting for a save confirmation. The same episode number is prepared again, with Home when configured. <span class="status status--mock">Mock only</span> |
+| Discard | Confirm Discard to drop the current episode during recording or while waiting for a save decision. The same episode number is prepared again, with an automatic home move when configured. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
 | Detail | Description |
 | --- | --- |
@@ -237,7 +250,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Invocation | Behavior |
 | --- | --- |
 | `run --plain` | Keeps line input |
-| `record --plain`, `infer --plain` | Run the requested episodes without key input |
+| `record --plain`, `infer --plain` | Start episodes automatically. With stdin on a TTY, `--home [NAME]` prompts before the first move and `--confirm` prompts before saving <span class="status status--mock">Mock only</span> |
 | Non-TTY | Selects these paths automatically |
 | `tune-gravity` (non-TTY) | Rejected before opening any device |
 | Detail | Description |

@@ -28,6 +28,7 @@ from ..runtime.session import (
     Task,
     steps_done,
 )
+from .home import home_details
 from .live import KeyReader
 from .render import command_line
 
@@ -158,6 +159,39 @@ def _collect_saves(
     return [next(completed) if result.pending else result for result in results]
 
 
+def _confirm_first_home(session: Session, home: bool | str) -> bool:
+    options, _ = home_details(session.cfg, session.status())
+    if isinstance(home, str):
+        option = next((o for o in options if o.name == home), None)
+        pose = home
+    else:
+        option = next((o for o in options if o.default), None)
+        pose = option.name if option and option.name else "configured defaults"
+    estimate = "estimate unavailable"
+    if (
+        option
+        and option.worst_joint
+        and option.dist is not None
+        and option.eta_s is not None
+    ):
+        estimate = (
+            f"worst joint: {option.worst_joint}, distance: {option.dist:.3g}, "
+            f"ETA: {option.eta_s:.1f} s"
+        )
+    print(f"Move home to {pose} ({estimate})", flush=True)
+    try:
+        while True:
+            choice = (
+                input("Enter moves home, 'skip' starts without moving: ")
+                .strip()
+                .lower()
+            )
+            if choice in ("", "skip"):
+                return not choice
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise Cancelled("stopped by the operator") from exc
+
+
 def _plain(
     session: Session,
     task: Task,
@@ -168,12 +202,14 @@ def _plain(
     steps: int | None = None,
     confirm: bool = False,
 ) -> list[EpisodeResult]:
-    print("waiting until the controller is ready ...", flush=True)
-
     def show_wait(warning: str) -> None:
         print(f"waiting: {warning}", flush=True)
 
+    print("waiting until the controller is ready ...", flush=True)
     session.wait_ready(timeout=120, on_wait=show_wait)
+    episode_home = home
+    if home and sys.stdin.isatty() and not _confirm_first_home(session, home):
+        episode_home = False
     results = []
     k = 0
     verdict: str | None = None
@@ -197,13 +233,15 @@ def _plain(
                 if choice in ("s", "save", "save success", "save failure"):
                     verdict = choice.partition(" ")[2] or None
                     return True
-        except (EOFError, KeyboardInterrupt) as exc:
-            # Session.record calls keep after stopping, outside its cleanup block.
+        except EOFError as exc:
             session.discard()
+            raise Cancelled("stopped by the operator") from exc
+        except KeyboardInterrupt as exc:
+            # The CLI aborts the session and sends ESTOP before discarding.
             raise Cancelled("stopped by the operator") from exc
 
     while k < episodes:
-        if home:
+        if episode_home:
             print("moving home ...", flush=True)
         length = (
             f"{steps} steps (at most {seconds:.0f} s)" if steps else f"{seconds:g} s"
@@ -215,11 +253,12 @@ def _plain(
             seconds,
             keep=decide if confirm else keep,
             label=(lambda _: verdict) if confirm else None,
-            home=home,
+            home=episode_home,
             steps=steps,
             on_tick=watch,
             on_wait=show_wait,
         )
+        episode_home = home
         results.append(result)
         if steps and watch.step < steps:
             print(f"ended by time at {watch.step}/{steps} steps", flush=True)

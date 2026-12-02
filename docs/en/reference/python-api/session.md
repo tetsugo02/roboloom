@@ -55,12 +55,13 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 - Real hardware is the default. Pass `mock=True` to run mock devices.
 - `launch` uses `options` and `mock` only when the configuration is given as a path or robot name. When passing a loaded `RobotConfig`, choose them with `load_config(..., options=..., mock=...)` first.
 - Each node process receives the enabled options in `ROBOLOOM_OPTIONS` and the mode in `ROBOLOOM_MODE`.
-- Leaving the `with` block does the following:
+- Leaving the `with` block normally calls `close()`.
   - Discards any in-progress episode.
   - If an `operator` is configured, asks you to support the arms. Enter releases the follower too; typing `hold` keeps the follower holding.
   - Waits for queued saves, then stops the dataflow.
   - The leader goes limp. The follower's torque goes off only when you chose to release it; otherwise it keeps its torque and last target. A follower that does not hold when left alone (`unattended` other than `holds`) does not keep holding; see [Behaviour without torque and when left alone](../configuration/followers.md#torque-off-and-unattended).
   - To decide from a script, call `s.close(release=True)` (release) or `s.close(release=False)` (hold).
+- A `KeyboardInterrupt` leaving the `with` block calls `abort()` and propagates the interrupt. `launch()` also aborts if interrupted while starting the dataflow. <span class="status status--mock">Mock only</span>
 - Logs are kept in `logs/<dataset name>-<time>/` next to the configuration file (for example `logs/rakuda2-digit-20261102-101500/`).
   - `dora.log`
   - The leader trace
@@ -70,6 +71,11 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 | --- | --- |
 | `wait_ready(timeout=30.0, *, on_wait=None)` | Waits until an episode can start. After 1 second of waiting, `on_wait(warning)` receives the current reason. It then receives the latest changed reason at most once every 5 seconds. Reaching the [consecutive save failure limit](../../data/recording.md#recorder-start-checks) raises `SessionError` immediately. Low disk space can clear during the wait. <span class="status status--mock">Mock only</span> |
 | `record(..., ready_timeout=60.0, on_wait=None)` | Passes the timeout and callback to `wait_ready` before each episode. <span class="status status--mock">Mock only</span> |
+
+| Call | Interrupt behavior |
+| --- | --- |
+| `abort()` | Sends ESTOP directly to the FIFO while the dataflow is alive, discards any recording or stopped episode, sends `quit` with follower torque on, and waits for queued saves. Skips the operator prompt. Safe to call repeatedly. <span class="status status--mock">Mock only</span> |
+| `record(...)` | Ctrl-C during an episode sends ESTOP before discarding, then raises `KeyboardInterrupt`. When the interrupt leaves a `with` block, `abort()` finishes shutdown. <span class="status status--mock">Mock only</span> |
 
 ## Status screen and exit confirmation { #status-screen }
 

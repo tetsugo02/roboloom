@@ -27,10 +27,10 @@ input_timeout_ms: 150
 | `max_speed` | 目標値の変化速度の上限（followerの単位/s．Rakuda2はcounts/s） |
 | `followers` | 動かすfollower．`joint` controllerはちょうど1台です |
 | `command_deadline_ms` | followerへ送る指令の有効期限 |
-| `input_timeout_ms` | leader入力が古いと判定するまでの時間 |
+| `input_timeout_ms` | 入力の古さと受理した入力間の間隔の上限．超えた場合は位置を合わせ直す <span class="status status--mock">Mock only</span> |
 | `follower_timeout_ms` | followerの状態が古いと判定するまでの時間（既定150）．古くなると追従をやめ，位置を合わせ直すまで指令を送りません |
 
-画面で `aligning` が出たら，表示された関節差を見ながらleaderをfollowerに揃えます．`following` になってから `start <task>` します．入力が古いと `input_stale` となり，新しい入力なしに追従を続けません．
+画面で `aligning` が出たら，表示された関節差を見ながらleaderをfollowerに揃えます．`following` になってから `start <task>` します．入力が古いと，画面に `input_stale` が出ます．入力が `input_timeout_ms` を超えて途切れた場合は，follower の現在位置と照合してから追従を再開します．差が許容差の内なら，最初の新しい入力で追従を再開できます．
 
 leaderのtriggerは `law: spring`，重力補償は `law: gravity_comp` で設定します．これらはleader node自身が実行するmotor制御則です．実機では `Session` / CLIのdataflowで動かします．`InProcessSession.from_yaml()` は制御則を実行するleaderを受け付けません．
 

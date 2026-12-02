@@ -5,17 +5,21 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from ..config import CONFIG_FILE, RobotConfig
-from ..control.homing import available_homes
 from ..controllers.teleop import teleop_mode
 from ..core.traits import ending_note
 from ..errors import Cancelled
-from ..runtime.node import start_warning, teleop_warning
+from ..runtime.node import (
+    follower_latch_warning,
+    latched_follower_warning,
+    start_warning,
+    teleop_warning,
+)
 from ..runtime.session import (
     EpisodeResult,
     Session,
@@ -24,10 +28,10 @@ from ..runtime.session import (
     _ui_launch,
     steps_done,
 )
+from .home import home_details
 from .models import (
     Capabilities,
     Closed,
-    HomeOption,
     LogEvent,
     NodeSnapshot,
     Operation,
@@ -38,6 +42,9 @@ from .models import (
 )
 from .record import describe, describe_stopped, episode_number, progress
 from .render import STALE_S, describe_report, is_save_failure, save_failure_message
+
+_FIRST_HOME_PHASE = "confirm the first move home"
+ESTOP_SENT = "ESTOP sent; follower stop is not yet confirmed"
 
 
 @dataclass(frozen=True)
@@ -60,91 +67,6 @@ class RecordingPlan:
             raise ValueError("confirm requires a plan that saves episodes")
 
 
-def _aggregate_home_estimate(
-    followers: list[NodeSnapshot], pose_by_follower: Mapping[str, str]
-) -> tuple[str, float | None, float | None, bool]:
-    worst: dict[str, Value] = {}
-    eta: float | None = None
-    over_timeout = False
-    for follower in followers:
-        pose = pose_by_follower.get(follower.name)
-        if not pose:
-            continue
-        estimates = follower.fields.get("home_estimates")
-        estimate = estimates.get(pose) if isinstance(estimates, dict) else None
-        if not isinstance(estimate, dict):
-            continue
-        over_timeout |= estimate.get("over_timeout") is True
-        candidate = estimate.get("eta_s")
-        if isinstance(candidate, int | float) and (eta is None or candidate > eta):
-            worst, eta = estimate, candidate
-    distance = worst.get("dist")
-    return (
-        str(worst.get("worst_joint") or ""),
-        distance if isinstance(distance, int | float) else None,
-        eta,
-        over_timeout,
-    )
-
-
-def _home_details(
-    cfg: RobotConfig, followers: list[NodeSnapshot]
-) -> tuple[tuple[HomeOption, ...], str]:
-    valid, invalid, default = available_homes(cfg)
-    homes = {
-        name: spec
-        for owner in cfg.controllers.values()
-        for name, spec in owner.homes.items()
-    }
-    options: list[HomeOption] = []
-    if homes and not default:
-        worst_joint, dist, eta, over_timeout = _aggregate_home_estimate(
-            followers, {name: spec.pose.name for name, spec in homes.items()}
-        )
-        options.append(
-            HomeOption(
-                "",
-                default=True,
-                worst_joint=worst_joint,
-                dist=dist,
-                eta_s=eta,
-                over_timeout=over_timeout,
-            )
-        )
-    for name in valid:
-        worst_joint, dist, eta, over_timeout = _aggregate_home_estimate(
-            followers, {follower.name: name for follower in followers}
-        )
-        options.append(
-            HomeOption(
-                name,
-                default=name == default,
-                worst_joint=worst_joint,
-                dist=dist,
-                eta_s=eta,
-                over_timeout=over_timeout,
-            )
-        )
-    options.extend(
-        HomeOption(name, valid=False, reason=reason) for name, reason in invalid.items()
-    )
-    moves = [
-        f"{name} ({len(cfg.followers[name].joint_names)} joints)"
-        for owner in cfg.controllers.values()
-        for name in owner.homes
-    ]
-    leaders = dict.fromkeys(
-        pair.source.name
-        for owner in cfg.controllers.values()
-        for pair in (owner, *owner.nested())
-        if pair.source is not None
-        and getattr(pair.source, "actuated", False)
-        and getattr(pair, "leader_pose", None) is not None
-        and pair.follower.name in owner.homes
-    )
-    return tuple(options), " + ".join([*moves, *leaders])
-
-
 class SessionBackend:
     def __init__(
         self,
@@ -161,8 +83,10 @@ class SessionBackend:
         self._reselected = False
         self.session: Session | None = None
         self._publish: Publish = lambda _: None
-        self._queue: queue.Queue[str] = queue.Queue()
-        self._emergencies: queue.Queue[bool] = queue.Queue()
+        self._queue: queue.Queue[tuple[str, threading.Event]] = queue.Queue()
+        self._emergencies: queue.Queue[
+            tuple[Literal["estop", "cancel"], threading.Event] | None
+        ] = queue.Queue()
         self._cancel = threading.Event()
         self._finish_recording = threading.Event()
         self._discard_requested = False
@@ -180,6 +104,8 @@ class SessionBackend:
         self._recording = False
         self._rec_started: float | None = None
         self._index = 0
+        self._first_prepare = True
+        self._home_prompt: str | None = None
         self._estop = False
         self._estop_ns = 0
         self._estop_confirmed = False
@@ -271,8 +197,12 @@ class SessionBackend:
                 release_note=session.release_note(),
                 quit_note=ending_note(session.limp_at_end),
             )
-            estopped = [n for n in followers if n.fields.get("mode") == "ESTOP"]
-            faulted = [n for n in followers if n.fields.get("mode") == "FAULT"]
+            estopped = any(n.fields.get("mode") == "ESTOP" for n in followers)
+            latches = [
+                warning
+                for node in followers
+                if (warning := follower_latch_warning(node.name, node.fields))
+            ]
             homing = any(
                 n.fields.get("mode") == "HOMING"
                 or n.fields.get("home_state") in ("moving", "settling")
@@ -281,7 +211,7 @@ class SessionBackend:
             state: OperatorState
             if self._estop or estopped:
                 state = "estop"
-            elif faulted:
+            elif latches:
                 state = "fault"
             elif homing:
                 state = "homing"
@@ -308,20 +238,12 @@ class SessionBackend:
 
             alignment = ""
             failures = [self._failure_reason([node]) for node in failed]
+            failures.extend(latches)
             problems = [
-                f"{n.name}: {n.fields['mode']}"
-                + (
-                    f": {reason}"
-                    if (reason := n.fields.get("reason") or n.fields.get("error"))
-                    else ""
-                )
-                for n in (*estopped, *faulted)
-            ]
-            problems.extend(
                 f"{n.name}: no status for {n.age_s:.0f} s"
                 for n in nodes
                 if "t_ns" in status[n.name] and n.age_s > STALE_S
-            )
+            ]
             for node in controllers:
                 fields = node.fields
                 if fields.get("state") == "failed":
@@ -353,13 +275,14 @@ class SessionBackend:
                 task = str(recorder.get("task") or task)
             saved = int(recorder.get("episodes") or 0)
             steps = plan.steps if plan is not None else None
-            home_options, home_moves = _home_details(session.cfg, followers)
+            home_options, home_moves = home_details(session.cfg, status)
 
             readiness = start_warning(session.cfg, status, now) or ""
             busy_reason = self._busy_reason()
             start_reason = (
                 busy_reason
                 or ("ESTOP: restart required" if self._estop else "")
+                or (_FIRST_HOME_PHASE if self._home_prompt is not None else "")
                 or ("episode already open" if self._episode else "")
                 or readiness
             )
@@ -389,6 +312,7 @@ class SessionBackend:
                         or (self.recording is not None and self._recording)
                     ),
                     busy_reason or "no episode",
+                    "discard",
                 ),
                 Operation(
                     "home",
@@ -425,11 +349,14 @@ class SessionBackend:
                 Operation("estop", "Emergency stop"),
                 Operation("quit", "Quit", confirmation="quit"),
             )
-            if failure_reason := self._failure_reason(failed):
+            failure_reason = self._failure_reason(failed)
+            motion_refusal = latches[0] if latches else failure_reason
+            if motion_refusal:
                 operations = tuple(
-                    replace(op, enabled=False, reason=failure_reason)
-                    if op.command
-                    in ("start", "home", "teleop", "stop_teleop", "policy")
+                    replace(op, enabled=False, reason=motion_refusal)
+                    if op.command in ("start", "home", "teleop", "policy")
+                    else replace(op, enabled=False, reason=failure_reason)
+                    if op.command == "stop_teleop" and failure_reason
                     else op
                     for op in operations
                 )
@@ -469,6 +396,7 @@ class SessionBackend:
                 home_options=home_options,
                 home_moves=home_moves,
                 quality=self._quality,
+                home_prompt=self._home_prompt if not self._busy else None,
             )
 
     @staticmethod
@@ -521,6 +449,11 @@ class SessionBackend:
         return (Operation(name, label, not reason, reason),)
 
     def _explicit_teleop_reason(self, session: Session, name: str) -> str:
+        status = session.status()
+        if name != "stop_teleop" and (
+            warning := latched_follower_warning(session.cfg, status)
+        ):
+            return warning
         if failure_reason := self._failure_reason(session.failed_nodes()):
             return failure_reason
         if self._estop:
@@ -532,7 +465,6 @@ class SessionBackend:
         busy = self._busy_reason()
         if busy and (self._closing or not self._recording):
             return busy
-        status = session.status()
         return teleop_warning(session.cfg, name, status, time.monotonic_ns()) or ""
 
     def submit(self, command: str) -> None:
@@ -552,7 +484,11 @@ class SessionBackend:
             operation = next(
                 (o for o in snapshot.operations if o.command == name), None
             )
-            if operation is None:
+            pending_home = snapshot.home_prompt is not None and not self._closing
+            if name == "skip_first_home":
+                if not pending_home:
+                    return
+            elif operation is None:
                 if self.session is None or name not in (
                     "teleop",
                     "stop_teleop",
@@ -565,8 +501,15 @@ class SessionBackend:
                     self._log(reason, "warn")
                     return
             elif not operation.enabled or name == "quit":
-                self._log(operation.reason, "warn")
-                return
+                if name != "home" or not pending_home:
+                    self._log(operation.reason, "warn")
+                    return
+                self._log(
+                    f"first move home skipped: {operation.reason}. "
+                    "Press h to move home when ready.",
+                    "warn",
+                )
+                command = "skip_first_home"
             if self._estop and name in ("teleop", "policy"):
                 self._log("ESTOP: restart required", "warn")
                 return
@@ -581,10 +524,15 @@ class SessionBackend:
                 self._log("start <task>: task is required", "warn")
                 return
             self._busy = True
-            self._cancel.clear()
-            self._queue.put(command)
+            if pending_home and name in ("home", "skip_first_home"):
+                self._home_prompt = None
+            if command != "skip_first_home":
+                # A pending ESTOP cancels the previous operation, not this new one.
+                self._cancel = threading.Event()
+            self._queue.put((command, self._cancel))
 
-    def _prepare(self, session: Session) -> None:
+    def _prepare(self, session: Session, *, skip_home: bool = False) -> None:
+        first, self._first_prepare = self._first_prepare, False
         if failure_reason := self._failure_reason(session.failed_nodes()):
             self._phase = failure_reason
             return
@@ -593,7 +541,14 @@ class SessionBackend:
             if self._estop:
                 self._phase = "ESTOP: restart required"
                 return
-            if plan.home:
+            if warning := latched_follower_warning(session.cfg, session.status()):
+                self._phase = warning
+                return
+            if plan.home and first:
+                self._home_prompt = plan.home if isinstance(plan.home, str) else ""
+                self._phase = _FIRST_HOME_PHASE
+                return
+            if plan.home and not skip_home:
                 self._phase = "moving home"
                 if isinstance(plan.home, str):
                     session.home(pose=plan.home)
@@ -719,7 +674,9 @@ class SessionBackend:
             else:
                 session.home()
             session.wait_ready(120)
-            self._phase = "ready"
+            self._phase = self._ready_phase()
+        elif name == "skip_first_home":
+            self._prepare(session, skip_home=True)
         elif name == "stop":
             try:
                 result = session.stop()
@@ -823,13 +780,13 @@ class SessionBackend:
             self._busy = False
             while not self._closing:
                 try:
-                    command = self._queue.get(timeout=0.1)
+                    command, cancelled = self._queue.get(timeout=0.1)
                 except queue.Empty:
                     continue
                 if self._closing:
                     break
                 try:
-                    with session._cancellable(self._cancel):
+                    with session._cancellable(cancelled):
                         self._execute(session, command)
                 except Cancelled as exc:
                     self._phase = "cancelled"
@@ -859,14 +816,17 @@ class SessionBackend:
                 finally:
                     self._busy = False
         except Exception as exc:  # noqa: BLE001 - report failures while preserving lifecycle cleanup
-            self.failure = str(exc)
-            outcome = "failed"
-            self._log(self.failure, "error")
+            if not (self._closing and isinstance(exc, Cancelled)):
+                self.failure = str(exc)
+                outcome = "failed"
+                self._log(self.failure, "error")
         finally:
             self._stop.set()
             self._ready.set()
             if monitor is not None:
                 monitor.join()
+            # Finish any pending FIFO write before close discards or sends quit.
+            self._emergencies.join()
             try:
                 if self.session is not None:
                     self.session.close(release=self._release)
@@ -875,7 +835,7 @@ class SessionBackend:
                 outcome = "failed"
                 self._log(self.failure, "error")
             finally:
-                self._emergencies.put(False)
+                self._emergencies.put(None)
                 self._threads[1].join()
                 if self._reselected and outcome == "done":
                     outcome = "reselect"
@@ -936,25 +896,27 @@ class SessionBackend:
         self._estop = True
         self._estop_ns = 0
         self._estop_confirmed = False
-        self._cancel.set()
+        self._emergencies.put(("estop", self._cancel))
         self._log("ESTOP requested; awaiting send and follower confirmation", "error")
-        self._emergencies.put(True)
 
     def _emergency_loop(self) -> None:
-        while self._emergencies.get():
-            while not self._ready.wait(0.1):
-                if self._stop.is_set():
-                    return
-            if self.session is None:
-                return
+        while (pending := self._emergencies.get()) is not None:
+            request, cancelled = pending
+            self._ready.wait()
             try:
-                # FIFO writes are atomic. Bypass normal queue, wait, and log inspection.
-                sent_ns = time.monotonic_ns()
-                self.session.client.send("estop", attempts=1)
-                self._estop_ns = sent_ns
-                self._log("ESTOP sent; follower stop is not yet confirmed", "error")
+                # Bypass the operation queue and follower status confirmation.
+                if request == "estop" and self.session is not None:
+                    sent_ns = time.monotonic_ns()
+                    self.session.client.send("estop", attempts=1)
+                    self._estop_ns = sent_ns
+                    self._log(ESTOP_SENT, "error")
             except Exception as exc:  # noqa: BLE001 - report failures while preserving lifecycle cleanup
                 self._log(f"ESTOP SEND FAILED: {exc}", "error")
+            finally:
+                # Cancelling an operation may discard its episode.
+                cancelled.set()
+                self._emergencies.task_done()
+        self._emergencies.task_done()
 
     def request_close(self, choice: str) -> None:
         with self._lock:
@@ -963,7 +925,10 @@ class SessionBackend:
             self._release = choice == "release"
             self._reselected = choice == "reselect"
             self._closing = True
-            self._cancel.set()
+            if self._estop:
+                self._emergencies.put(("cancel", self._cancel))
+            else:
+                self._cancel.set()
 
     def shutdown(self) -> None:
         self.request_close("hold")
