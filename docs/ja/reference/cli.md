@@ -175,7 +175,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
-| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`quit`・Ctrl-C・EOFで行入力を終える．標準入力がTTYでdeviceの確認が必要な場合は，`quit` の送信前に通電状態と脱力について確認する．<span class="status status--mock">模擬のみ</span> |
+| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．`quit`・Ctrl-C・EOFで行入力を終える．標準入力がTTYでdeviceの確認が必要な場合は，`quit` の送信前に通電状態と脱力について確認する．<span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
 ```bash

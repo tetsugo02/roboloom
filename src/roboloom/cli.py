@@ -1087,6 +1087,7 @@ def send_session(fifo: Path, line: str) -> None:
 def _plain_loop(session: Session) -> None:
     """Line input for plain runs. The caller closes the session after the loop."""
     from .runtime.node import COMMANDS, parse_command
+    from .runtime.session import SessionError
     from .ui.render import describe_report
 
     usages = {"start": "<task>", "save": "[success|failure]", "home": "[pose]"}
@@ -1129,7 +1130,15 @@ def _plain_loop(session: Session) -> None:
                 continue
         try:
             ident = None
-            if command == "save":
+            if command == "start":
+                task = request["task"]
+                try:
+                    session.start(task)
+                except (SessionError, ValueError) as exc:
+                    print(f"error: {exc}", flush=True)
+                else:
+                    print(f"recording '{task}'", flush=True)
+            elif command == "save":
                 extra = {
                     key: request[key] for key in ("label", "note") if key in request
                 }

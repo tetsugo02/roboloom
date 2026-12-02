@@ -175,7 +175,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to start |
-| `--plain` | flag | off | Use line input and skip the launcher. `quit`, Ctrl-C, or EOF ends line input. On a TTY, when the devices require confirmation, the session prompts about torque and release before sending `quit`. <span class="status status--mock">Mock only</span> |
+| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. `quit`, Ctrl-C, or EOF ends line input. On a TTY, when the devices require confirmation, the session prompts about torque and release before sending `quit`. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
 
 ```bash

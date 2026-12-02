@@ -16,7 +16,7 @@ from unittest.mock import Mock
 import numpy as np
 import pyarrow.parquet as pq
 import pytest
-from conftest import mock_project
+from conftest import mock_project, run_session_node
 from test_video_codec import (
     CAMERA,
     COLOURS,
@@ -300,7 +300,7 @@ def _node(monkeypatch, cfg, run):
     thread = threading.Thread(target=loop)
     thread.start()
     try:
-        run(command, receive)
+        return run(command, receive)
     finally:
         command("quit")
         thread.join(25)
@@ -501,19 +501,19 @@ def test_recorder_checks_dataset_disk_before_start(tmp_path, monkeypatch, min_fr
     def disk_usage(path):
         usage = real_usage(path)
         if path == Path(cfg.output):
-            return usage._replace(free=3_141_000_000)
+            return usage._replace(free=9_980_000_000)
         return usage
 
     monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    expected = (
+        "only 9.9 GB free on the dataset's disk (min_free_gb 10); "
+        "free space, then retry start"
+    )
 
     def run(command, receive):
         status = receive("status", state="idle")
-        assert status["fields"]["free_gb"] == 3.1
+        assert status["fields"]["free_gb"] == 9.98
         assert status["fields"]["min_free_gb"] == min_free_gb
-        expected = (
-            "only 3.1 GB free on the dataset's disk (min_free_gb 10); "
-            "free space, then retry start"
-        )
         warning = runtime.start_warning(cfg, {"recorder": {**status, "t_ns": S}}, S)
         assert warning == (expected if min_free_gb else None)
         command("start", task="next", id=1)
@@ -525,8 +525,32 @@ def test_recorder_checks_dataset_disk_before_start(tmp_path, monkeypatch, min_fr
             assert report["ok"]
             command("discard", id=2)
             assert receive("report", command="discard", id=2)["ok"]
+        return status
 
-    _node(monkeypatch, cfg, run)
+    status = _node(monkeypatch, cfg, run)
+    if min_free_gb:
+        publisher = Publisher("recorder")
+        script = iter(
+            [
+                ("recorder_status", "status", status),
+                (None, None, None),
+                ("report", "report", {"command": "quit"}),
+            ]
+        )
+
+        def events(node, now):
+            name, kind, payload = next(script)
+            return name, publisher.make(kind, payload, now) if name else None
+
+        sent, reports, _, _, _ = run_session_node(
+            tmp_path,
+            monkeypatch,
+            [b"", b"start pick\n", b"quit\n"],
+            cfg=cfg,
+            events=events,
+        )
+        assert sent == [{"command": "quit", "task": ""}]
+        assert reports == [{"command": "start", "task": "pick", "warning": expected}]
 
 
 def test_failed_startup_imports_do_not_block_start(tmp_path, monkeypatch):
@@ -978,8 +1002,6 @@ def test_session_close_waits_for_the_recorder_to_finish(fake_session):
 
 
 def test_coordinator_assigns_ids_to_external_saves(tmp_path, monkeypatch):
-    from conftest import run_session_node
-
     sent, _, _, _, _ = run_session_node(
         tmp_path,
         monkeypatch,
@@ -1001,8 +1023,6 @@ def test_coordinator_assigns_ids_to_external_saves(tmp_path, monkeypatch):
 def test_coordinator_uses_save_reports_before_next_recorder_status(
     tmp_path, monkeypatch
 ):
-    from conftest import run_session_node
-
     cfg = _cfg(tmp_path)
     publisher = Publisher("recorder")
     script = iter(

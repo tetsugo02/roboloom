@@ -1,6 +1,6 @@
 import json
 import time
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 from conftest import make_fake_session
@@ -12,7 +12,7 @@ from roboloom.controllers.joint import JointController
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.core.status import StatusReporter
 from roboloom.runtime.node import COMMANDS
-from roboloom.runtime.session import EpisodeResult, Session
+from roboloom.runtime.session import EpisodeResult, Session, SessionError
 from roboloom.ui.client import SessionClient
 from roboloom.ui.live import LineEditor
 from roboloom.ui.models import NodeSnapshot
@@ -42,6 +42,37 @@ def test_plain_loop_leaves_shutdown_to_session(end, monkeypatch, capsys):
         "home": "home [pose]",
     }
     assert help_line.split(", ") == [usages.get(cmd, cmd) for cmd in COMMANDS]
+
+
+@pytest.mark.parametrize(
+    ("line", "task", "error"),
+    [
+        ("start pick", "pick", SessionError("start: disk full")),
+        ("start", "", ValueError("task is required")),
+    ],
+)
+def test_plain_loop_routes_start_through_session(
+    line, task, error, monkeypatch, capsys
+):
+    session = Mock(spec=Session)
+    session.alive = True
+    session.client = Mock(spec=SessionClient)
+    session.reports.return_value = []
+    session.start.side_effect = [error, None]
+    monkeypatch.setattr(
+        "builtins.input", Mock(side_effect=[line, "start place object", "quit"])
+    )
+
+    _plain_loop(session)
+
+    assert session.start.call_args_list == [call(task), call("place object")]
+    session.client.send.assert_not_called()
+    output = capsys.readouterr()
+    assert output.out.splitlines()[1:] == [
+        f"error: {error}",
+        "recording 'place object'",
+    ]
+    assert output.err == ""
 
 
 def test_plain_record_prints_initial_and_per_episode_wait_reasons(
@@ -282,6 +313,15 @@ def test_viewer_presentation_values(link_fields, link_values):
     assert description.state == "viewing"
     assert description.explanation.plain == "streams=2  drawn=8  errors=0"
     assert description.values == (("target", target), *link_values)
+
+
+def test_recorder_presentation_rounds_disk_space_down():
+    node = NodeSnapshot(
+        "recorder", "recorder", fields={"free_gb": 9.98, "min_free_gb": 10}
+    )
+
+    assert present(node).values == (("free_gb", "9.9"), ("min_free_gb", "10"))
+    assert node.fields["free_gb"] == 9.98
 
 
 def styles_of(text) -> dict[str, str]:

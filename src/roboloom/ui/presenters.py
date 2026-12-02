@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from rich.text import Text
 
+from roboloom.core.status import format_free_gb
+
 from .models import NodeSnapshot
 from .render import RENDERERS, viewer
 
@@ -52,7 +54,17 @@ def present(node: NodeSnapshot) -> Presentation:
     presenter = KINDS.get(node.kind) or ROLES.get(node.role)
     if presenter is not None:
         return presenter(node)
-    values = tuple((key, str(value)) for key, value in node.fields.items())
+    values = tuple(
+        (
+            key,
+            format_free_gb(value)
+            if node.role == "recorder"
+            and key == "free_gb"
+            and isinstance(value, (int, float))
+            else str(value),
+        )
+        for key, value in node.fields.items()
+    )
     renderer = RENDERERS.get(node.role)
     if renderer is None:
         return Presentation(

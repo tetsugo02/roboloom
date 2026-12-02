@@ -23,7 +23,7 @@ from roboloom.controllers.policy import PolicyController
 from roboloom.controllers.teleop import teleop_mode
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.core.source import Source
-from roboloom.core.status import GcPauses, StatusReporter
+from roboloom.core.status import GcPauses, StatusReporter, format_free_gb
 from roboloom.errors import ConfigError
 from roboloom.estimators.base import Estimate, Estimator
 from roboloom.hooks import EndReason
@@ -81,7 +81,7 @@ QUIT_AFTER_NS = 300_000_000
 def _disk_space_warning(free_gb: float, min_free_gb: float) -> str | None:
     if min_free_gb > 0 and free_gb < min_free_gb:
         return (
-            f"only {free_gb:.1f} GB free on the dataset's disk "
+            f"only {format_free_gb(free_gb)} GB free on the dataset's disk "
             f"(min_free_gb {min_free_gb:g}); free space, then retry start"
         )
     return None
@@ -1346,7 +1346,7 @@ def _recorder(node, cfg: RobotConfig):
                     else "idle"
                 )
                 try:
-                    available = round(free_gb(), 1)
+                    available = free_gb()
                 except OSError:
                     available = None
                 fields = {
