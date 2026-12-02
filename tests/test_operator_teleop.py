@@ -115,7 +115,9 @@ def test_operator_teleop_needs_readiness_and_no_active_episode(tmp_path):
     assert "not at the leader" in teleop_warning(cfg, "teleop", behind, now)
     latched = _latest(now)
     latched["follower"] = _status(now, mode="ESTOP")
-    assert "ESTOP" in teleop_warning(cfg, "teleop", latched, now)
+    assert teleop_warning(cfg, "teleop", latched, now) == (
+        "follower latched ESTOP: restart required"
+    )
     homing = _latest(now)
     homing["follower"] = _status(now, mode="HOMING", home_state="moving")
     assert "moving home" in teleop_warning(cfg, "teleop", homing, now)

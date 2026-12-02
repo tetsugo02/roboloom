@@ -45,7 +45,7 @@ uv run roboloom record piper-mock --task "pick" --seconds 15 --episodes 5 --home
 uv run roboloom check-dataset piper-mock
 ```
 
-`--home` は毎回，腕を開始の姿勢へ動かしてから始めます．
+`--home` は毎回，腕を開始の姿勢へ動かしてから始めます．初回の確認では Enter で移動し，`skip` で現在の姿勢から始めます．以降の移動は自動です（[`record --home`](../../reference/cli.md#record)）． <span class="status status--mock">Mock only</span>
 
 ## 4. LeRobotで学習する
 

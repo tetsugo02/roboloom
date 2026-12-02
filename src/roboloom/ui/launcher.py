@@ -83,6 +83,7 @@ class LaunchPlan:
     video_codec: str | None = None  # None: the recorder YAML (recording.video)
     confirm: bool = False
     home_pose: str | None = None
+    policy_before_infer: bool | None = None
 
     def problem(self) -> str:
         """Why it cannot start, or ''."""
@@ -107,6 +108,7 @@ def load_last(config: Path, options: dict[str, Option]) -> LaunchPlan | None:
     try:
         data = yaml.safe_load(last_path(config).read_text()) or {}
         raw_pose = data.get("home_pose")
+        raw_policy_choice = data.get("policy_before_infer")
         plan = LaunchPlan(
             mode=str(data.get("mode", "run")),
             sensors=data.get("sensors"),
@@ -121,6 +123,9 @@ def load_last(config: Path, options: dict[str, Option]) -> LaunchPlan | None:
             confirm=bool(data.get("confirm", False)),
             home_pose=str(raw_pose)
             if isinstance(raw_pose, str) and raw_pose.strip()
+            else None,
+            policy_before_infer=raw_policy_choice
+            if isinstance(raw_policy_choice, bool)
             else None,
         )
         check_options(options, plan.options)
@@ -480,6 +485,9 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         self.yaml_mock = raw.get("mode") == "mock"  # runs mock even when not ticked
         self.plan = initial
         self.chosen = set(initial.options)
+        self._policy_before_infer = (
+            bool(initial.policy_before_infer) if initial.mode == "infer" else None
+        )
 
         observation_defaults: list[str]
         try:
@@ -687,6 +695,7 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
             home=self.query_one("#home", Checkbox).value,
             confirm=self.query_one("#confirm", Checkbox).value,
             home_pose=self._home_pose,
+            policy_before_infer=self._policy_before_infer,
         )
 
     def _refresh_observation_defaults(self) -> None:
@@ -724,7 +733,9 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
             self._refresh_observation_defaults()
             for name in self.options:
                 on = name in self.chosen
-                self.query_one(f"#opt-{name}", Checkbox).value = on
+                checkbox = self.query_one(f"#opt-{name}", Checkbox)
+                with checkbox.prevent(Checkbox.Changed):
+                    checkbox.value = on
                 reason = conflict_reason(self.options, self.chosen, name)
                 card = self.query_one(f"#card-{name}")
                 card.set_class(on, "on")
@@ -868,6 +879,8 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         ]
         if self._launch_error:
             lines.insert(0, f"last launch failed: {self._launch_error}")
+        if INFER_OPTION in plan.options:
+            lines.append("Policy drives the robot when an episode starts")
         if plan.mode in ("record", "infer") and plan.home:
             valid, invalid, default = self._homes(plan)
             if valid or invalid:
@@ -932,12 +945,17 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         if self._syncing:
             return
         self._launch_error = ""
-        if (
-            event.radio_set.id == "mode"
-            and self._read().mode == "infer"
-            and INFER_OPTION in self.options
-        ):
-            self.chosen = toggle_option(self.options, self.chosen, INFER_OPTION, True)
+        if event.radio_set.id == "mode" and INFER_OPTION in self.options:
+            if event.pressed.id == "mode-infer":
+                self._policy_before_infer = INFER_OPTION in self.chosen
+                self.chosen = toggle_option(
+                    self.options, self.chosen, INFER_OPTION, True
+                )
+            elif self._policy_before_infer is not None:
+                self.chosen = toggle_option(
+                    self.options, self.chosen, INFER_OPTION, self._policy_before_infer
+                )
+                self._policy_before_infer = None
         self._sync()
 
     def on_input_changed(self, _: Input.Changed) -> None:

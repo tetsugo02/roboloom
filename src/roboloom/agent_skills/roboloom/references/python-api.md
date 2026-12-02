@@ -36,6 +36,10 @@ def launch(  # Session.launch
   the operator (if any) to support the arms, stops the dataflow. The leader goes limp;
   the follower keeps torque unless release was chosen. From a script decide explicitly:
   `s.close(release=True)` or `s.close(release=False)`.
+- `s.abort()` sends ESTOP directly to the FIFO, discards any open episode, sends
+  `quit` with follower torque on, and waits for queued saves without an operator
+  prompt. A `KeyboardInterrupt` escaping the `with` block calls `abort()` and
+  propagates (Mock only).
 - `screen` reads no keys: `print()` and `input()` work in your script.
 
 ## Record
@@ -60,7 +64,8 @@ ends the wait immediately with `SessionError`. Low disk space can clear while wa
   starts, records, stops, and saves unless
   `keep(result)` returns `False`. A kept episode returns a pending result by default
   with [background saving](recording.md#background-saving) (mock only).
-  Exception or Ctrl-C during recording discards the episode.
+  A recording error discards the episode. Ctrl-C during an episode sends ESTOP
+  before discarding and raises `KeyboardInterrupt` (Mock only).
 - Raises `EpisodeFailed` (a `SessionError`) and discards the episode when a controller
   fails during it (the policy raised) or a follower latches FAULT/ESTOP. The policy is
   ready for the next `record` without a restart.

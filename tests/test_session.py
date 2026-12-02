@@ -1,5 +1,6 @@
 """The dataflow end to end (dora run, mock devices), driven through `Session` and the CLI."""
 
+import json
 import os
 import subprocess
 import sys
@@ -422,6 +423,139 @@ def test_closing_releases_the_follower_unless_the_operator_says_hold(
         assert s.held == ["follower"]
     assert "Enter ends with the torque off" in operator.log[-1]
     assert sent == (["release", "quit"] if released else ["quit"])
+
+
+@pytest.mark.parametrize("episode", [None, "open episode"])
+def test_abort_sends_estop_before_discard_and_quit(tmp_path, episode):
+    operator = Mock()
+    session = make_fake_session(tmp_path, operator=operator, _episode=episode)
+    session.wait_report = Mock(return_value={})
+
+    session.abort()
+    session.close()
+    session.abort()
+
+    sent = [c.args[0] for c in session.client.send.call_args_list]
+    assert json.loads(sent[0])["command"] == "estop"
+    if episode:
+        assert json.loads(sent[1])["command"] == "discard"
+    assert sent[1 + bool(episode) :] == ["quit"]
+    assert session._episode is None
+    operator.prompt.assert_not_called()
+    session.process.wait.assert_called_once()
+
+
+def test_abort_after_dataflow_exits(tmp_path):
+    session = make_fake_session(tmp_path, operator=Mock())
+    session.process.poll.return_value = 0
+    session.abort()
+    session.client.send.assert_not_called()
+    session.operator.prompt.assert_not_called()
+    session._workdir.cleanup.assert_called_once()
+
+
+def test_interrupt_while_closing_an_open_episode_latches_and_skips_prompt(tmp_path):
+    session = make_fake_session(tmp_path, operator=Mock(), _episode="open episode")
+    session.wait_report = Mock(side_effect=[KeyboardInterrupt, {}])
+
+    with pytest.raises(KeyboardInterrupt):
+        session.close()
+
+    sent = [c.args[0] for c in session.client.send.call_args_list]
+    assert [json.loads(line)["command"] for line in sent[:-1]] == [
+        "discard",
+        "estop",
+        "discard",
+    ]
+    assert sent[-1] == "quit"
+    session.operator.prompt.assert_not_called()
+    session.process.wait.assert_called_once()
+
+
+def test_second_interrupt_during_abort_still_drains_saves(tmp_path):
+    session = make_fake_session(tmp_path)
+    session._wait_on_close = Mock(side_effect=[KeyboardInterrupt, None])
+
+    with pytest.raises(KeyboardInterrupt):
+        session.abort()
+
+    estop, quit_command = [c.args[0] for c in session.client.send.call_args_list]
+    assert json.loads(estop)["command"] == "estop"
+    assert quit_command == "quit"
+    assert session._wait_on_close.call_count == 2
+    session.process.wait.assert_called_once()
+
+
+def test_session_context_aborts_on_keyboard_interrupt(tmp_path):
+    session = make_fake_session(tmp_path, operator=Mock())
+    with pytest.raises(KeyboardInterrupt), session:
+        raise KeyboardInterrupt
+
+    estop, quit_command = [c.args[0] for c in session.client.send.call_args_list]
+    assert json.loads(estop)["command"] == "estop"
+    assert quit_command == "quit"
+    session.operator.prompt.assert_not_called()
+
+
+def test_launch_aborts_on_keyboard_interrupt(tmp_path, monkeypatch):
+    operator = Mock()
+    process = Mock()
+    process.poll.return_value = None
+    client = Mock()
+    client.new_reports.return_value = []
+    client.status.return_value = {"nodes": {}}
+    monkeypatch.setattr(session_runtime, "_dora", Mock(return_value="mock dora"))
+    monkeypatch.setattr(
+        session_runtime, "validate_flow", Mock(return_value=tmp_path / "flow.yml")
+    )
+    monkeypatch.setattr(
+        session_runtime,
+        "subprocess",
+        Mock(wraps=subprocess, Popen=Mock(return_value=process)),
+    )
+    monkeypatch.setattr(session_runtime, "SessionClient", Mock(return_value=client))
+    monkeypatch.setattr(Session, "_wait_nodes", Mock(side_effect=KeyboardInterrupt))
+
+    project = mock_project(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        Session.launch(project / "config.yaml", operator=operator, screen=False)
+
+    estop, quit_command = [c.args[0] for c in client.send.call_args_list]
+    assert json.loads(estop)["command"] == "estop"
+    assert quit_command == "quit"
+    assert not session_runtime.fifo_for(load_config(project / "config.yaml")).exists()
+    operator.prompt.assert_not_called()
+    process.wait.assert_called_once()
+
+
+@pytest.mark.parametrize("during", ["start", "recording", "keep", "label"])
+def test_record_interrupt_sends_estop_before_discard(tmp_path, during):
+    session = make_fake_session(tmp_path, operator=Mock())
+    session.wait_ready = Mock()
+    session.wait_report = Mock(return_value={})
+    interrupt = Mock(side_effect=KeyboardInterrupt)
+    if during == "start":
+        session.wait_report.side_effect = [KeyboardInterrupt, {}]
+
+    with pytest.raises(KeyboardInterrupt), session:
+        session.record(
+            "task",
+            0 if during in ("keep", "label") else 5,
+            on_tick=interrupt if during == "recording" else None,
+            keep=interrupt if during == "keep" else None,
+            label=interrupt if during == "label" else None,
+        )
+
+    sent = [c.args[0] for c in session.client.send.call_args_list]
+    commands = [json.loads(line)["command"] for line in sent[:-1]]
+    assert commands == [
+        "start",
+        *(["stop"] if during in ("keep", "label") else []),
+        "estop",
+        "discard",
+    ]
+    assert sent[-1] == "quit"
+    session.operator.prompt.assert_not_called()
 
 
 @pytest.mark.e2e

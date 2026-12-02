@@ -90,7 +90,7 @@ uv run roboloom tune-gravity leader right_arm --with gravity
 4. Following the table in section 4, change gain and hold with the keys. Values take effect immediately.
 5. Press `0` to turn off gravity compensation for that joint only, so you can compare with the uncompensated feel. Press it again to restore.
 6. Focus the joint list with Ctrl-N and move to the next joint with ↓ (or use `joint <name>` in Ctrl-L input). Joints with `gain 0` on which gravity has little effect (such as twist joints) are left as they are; move on to the next.
-7. Save with the menu or `save` (`calibration/gravity_tuning_right.yaml`). Quit with `quit` or Ctrl-Q and choose Save, Discard, or Cancel (initial selection). Changes made during saving remain unsaved.
+7. Save with the menu or `save` (`calibration/gravity_tuning_right.yaml`). In `tune-gravity`, `quit`, Ctrl-Q, and Ctrl-C open the Save / Discard dialog with Cancel selected. Changes made during saving remain unsaved.
 8. Tune the left arm the same way with `left_arm`.
 
 The tuned values are used as-is by a launch with the option `gravity` enabled (`roboloom run --with gravity`, or `gravity` chosen in the launcher).

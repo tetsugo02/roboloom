@@ -410,6 +410,43 @@ async def test_launcher_loads_new_policy_observation_defaults(tmp_path, via):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("chosen_before_infer", [False, True])
+async def test_launcher_restores_policy_selection_when_leaving_infer(
+    tmp_path, chosen_before_infer
+):
+    path = mock_project(tmp_path) / "config.yaml"
+    app = LauncherApp(path, LaunchPlan(mode="record", task="pick", seconds=3))
+    async with app.run_test(size=(100, 50)) as pilot:
+        policy = app.query_one("#opt-policy", Checkbox)
+        summary = app.query_one("#summary", Static)
+        if chosen_before_infer:
+            policy.value = True
+            await pilot.pause()
+        app.query_one("#mode-infer").value = True
+        await pilot.pause()
+        assert policy.value and "policy" in app._read().options
+        assert "Policy drives the robot when an episode starts" in str(summary.render())
+        save_last(path, app._read())
+
+        app.query_one("#mode-record").value = True
+        await pilot.pause()
+        assert app._read().mode == "record"
+        assert policy.value == chosen_before_infer
+        assert ("policy" in app._read().options) == chosen_before_infer
+        assert (
+            "Policy drives the robot when an episode starts" in str(summary.render())
+        ) == chosen_before_infer
+
+    saved = load_last(path, app.options)
+    assert saved is not None and saved.mode == "infer"
+    reopened = LauncherApp(path, saved)
+    async with reopened.run_test(size=(100, 50)) as pilot:
+        reopened.query_one("#mode-record").value = True
+        await pilot.pause()
+        assert ("policy" in reopened._read().options) == chosen_before_infer
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("explicit", ["initial_empty", "initial_other", "edited"])
 async def test_launcher_preserves_explicit_observations(tmp_path, explicit):
     project = mock_project(tmp_path)

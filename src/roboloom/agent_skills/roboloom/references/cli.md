@@ -72,6 +72,9 @@ uv run roboloom session start handover          # from another terminal
   (still hardware unless `--mock`). With `--confirm`, plain mode requires a TTY on
   stdin. Reply `save`, `save success`, `save failure` or `discard` (`s` and `d`
   also work). `tune-gravity` refuses non-TTY.
+- With `--home [NAME]` in plain mode on a TTY, the first move shows the planned pose,
+  worst joint, distance, and ETA. Press Enter to move or type `skip` to start in place.
+  Later moves are automatic. With non-TTY stdin, all moves are automatic (Mock only).
 - When readiness takes at least 1 second, plain `record` and `infer` print
   `waiting: <reason>` to stdout. The latest changed reason appears at most once
   every 5 seconds after that.
@@ -82,9 +85,13 @@ uv run roboloom session start handover          # from another terminal
 - `run --plain` uses line input. `start <task>` waits for the result and prints
   `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after
   `start` was broadcast, the session sends `stop` (Mock only).
-  `quit`, Ctrl-C, or EOF hands shutdown to `Session.close()`.
+  `quit` or EOF hands shutdown to `Session.close()`.
   On a TTY, when the devices require confirmation, the session asks about torque and
   release before sending `quit`.
+- Ctrl-C calls `Session.abort()` in a plain session. It sends ESTOP first, discards
+  any open episode, quits with the followers holding, and drains queued saves.
+  It skips the release prompt, reports the interruption on stderr, and exits with
+  status 130 (Mock only).
 
 Use `roboloom session [robot] home [NAME]` to move to the named pose. Omit `NAME`
 to use the configured defaults.
@@ -94,20 +101,31 @@ to use the configured defaults.
 Operations include `start <task>`, `stop` (no torque change), `save`, `discard`, `home [NAME]`,
 `release` (support confirmation), `estop`, `quit` (Cancel / follower hold / choose options
 again / supported release; Cancel selected first). Keys: Ctrl-L command input, Tab
-completion, ↑↓ history, Ctrl-N/Ctrl-P panes, **Ctrl-G emergency stop**, Ctrl-C/Ctrl-Q exit
-dialog. `FAULT`, `ESTOP`, `RELEASED` latch and never recover automatically.
+completion, ↑↓ history, Ctrl-N/Ctrl-P panes, **Ctrl-G emergency stop**, and Ctrl-Q for
+the exit dialog. Ctrl-C sends ESTOP immediately and quits with the followers holding,
+even in a dialog or command input (Mock only). In `tune-gravity`, Ctrl-C opens the
+Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
 
+- Submitting a command returns focus to the primary action. Esc closes completion
+  first, then returns focus to the primary action while keeping the draft (Mock only).
 - Space activates the focused button. The primary action starts in hold or teleop and
   stops while recording.
 - `t` toggles `TELEOP: OFF ⇄ ON` outside an episode, or `DRIVER: POLICY ⇄ LEADER`
   during a policy episode with `teleop:`. The button shows the current state.
 - `h` opens Move home. Select an available pose with Enter, cancel with Esc, or
-  press `e` for ESTOP.
+  press `e` for ESTOP. The first planned move after launch opens this dialog with
+  the configured pose selected. Esc skips the first move; later ones are automatic
+  (Mock only).
+- Discard opens a confirmation from the button, `d`, or the typed command. Cancel
+  is selected first. The task and row count appear when available. An active
+  recording continues while the dialog is open (Mock only).
 - `r` opens Release confirmation. In `tune-gravity`, `r` resumes instead.
 
 The launcher validates with `load_config` before enabling Launch. A launch error
 returns to the launcher with selections intact. For `record` and `infer` with a
 configured `home:`, choose the pose for pre-episode moves in the launcher.
+Switching to `infer` enables the declared `policy` option. Leaving `infer` restores
+its previous selection. The summary identifies policy-driven runs (Mock only).
 
 With `--confirm` (mock only), use Save, `Save success`, `Save failure`, or Discard
 while stopped. Discard also works while an episode

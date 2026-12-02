@@ -45,13 +45,18 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `estop` | Emergency stop |
 | `quit` | Open the exit confirmation: Cancel, follower hold, choose options again, or supported release |
 
-Textual shows state-specific action buttons and explains refusals. Ctrl-L opens the editable command input; Ctrl-G requests emergency stop. Ctrl-C and Ctrl-Q open the same exit dialog, initially selecting Cancel. See [Operator screen](operator-screen.md) for keys, panes, confirmations, fixed-duration modes, and extension contracts.
+Textual shows state-specific action buttons and explains refusals. Ctrl-L opens the editable command input. Ctrl-G requests emergency stop. Ctrl-Q opens the exit dialog with Cancel selected. Ctrl-C sends ESTOP and quits with the followers holding. <span class="status status--mock">Mock only</span> See [Operator screen](operator-screen.md#exit-confirmation) for exit behavior, including `tune-gravity`.
 
 `run --plain` retains line input; `record --plain` and `infer --plain` start episodes automatically. Non-TTY invocation follows the same path. The `--confirm` prompt requires a TTY on stdin. `tune-gravity` requires a TTY before device open. Python API Rich displays and prompts retain their existing behavior.
 
 When readiness takes at least 1 second, plain `record` and `infer` print `waiting: <reason>` to stdout. They then show the latest changed reason at most once every 5 seconds. <span class="status status--mock">Mock only</span>
 
 Plain mode prints session notes to stderr as `[level] note`. It waits for queued saves on exit, including after an interruption. If any queued saves fail, it prints a summary to stderr and exits with a non-zero status. Failed background saves show the retained spool path when available. <span class="status status--mock">Mock only</span>
+
+| Plain session exit | Behavior |
+| --- | --- |
+| Ctrl-C | Immediately sends ESTOP, discards any open episode, and quits with follower torque on and no prompt. Prints `interrupted: followers hold (ESTOP); restart to continue` to stderr and exits with status `130`, including when queued saves fail. <span class="status status--mock">Mock only</span> |
+| EOF or `quit` | Closes the session. On a TTY, asks about torque and release when the devices require confirmation. |
 
 `stop` does not turn off torque. `FAULT` / `ESTOP` / `RELEASED` do not recover automatically. The start and shutdown procedure on hardware is in [Rakuda2: teleoperated collection](../tutorials/rakuda2/collect.md).
 
@@ -175,7 +180,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to start |
-| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. `quit`, Ctrl-C, or EOF ends line input. On a TTY, when the devices require confirmation, the session prompts about torque and release before sending `quit`. <span class="status status--mock">Mock only</span> |
+| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. See the plain session exit table above. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
 
 ```bash
@@ -199,8 +204,8 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--task TEXT` | str | required (or `task:` in the experiment file) | Task text stored with every frame |
 | `--seconds N` | float | required (or `seconds:` in the experiment file) | Length of an episode, in seconds |
 | `--episodes N` | int | 1 | Number of episodes |
-| `--home [NAME]` | flag or pose name | off | Move to the controllers' default poses or the named pose before every episode |
-| `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work). Discard repeats the episode number. EOF or Ctrl-C discards it and ends the run. <span class="status status--mock">Mock only</span> |
+| `--home [NAME]` | flag or pose name | off | Move to the controllers' default poses or the named pose before every episode. In the operator screen, confirm or skip the first move in [Move home](operator-screen.md#move-home). Plain mode with a TTY on stdin waits for readiness, then prints the pose and the estimate (worst joint, distance, and ETA) when available. Press Enter to move or type `skip` to begin in place. Later moves are automatic <span class="status status--mock">Mock only</span> |
+| `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work). Discard repeats the episode number. EOF discards the episode and closes the session. Ctrl-C sends ESTOP before discarding and quits with the followers holding. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen |
 | Common options | — | — | [Common options](#common-options) |
 
@@ -224,7 +229,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--seconds N` | float | this or `--steps` is required (or the experiment file) | Length of an episode, in seconds |
 | `--steps N` | int | — | End each episode after this many actions of the policy (at least 1; not together with `--seconds`) |
 | `--episodes N` | int | 1 | Number of episodes |
-| `--home [NAME]` | flag or pose name | off | Move to the policy's default poses or the named pose before every episode ([policy home](../policy/run.md#home)) |
+| `--home [NAME]` | flag or pose name | off | Move to the policy's default poses or the named pose before every episode ([policy home](../policy/run.md#home)). On a TTY the first move uses the same confirmation as [`record --home`](#record) <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | the YAML's `factory` | The callable returning the policy |
 | `--policy-kwargs JSON` | JSON | the YAML's `kwargs` | Its arguments |
 | `--task TEXT` | str | — | Task given to the policy; with it, runs are saved |

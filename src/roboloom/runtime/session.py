@@ -306,7 +306,8 @@ class Session:
     task), so a slow or stopped script never delays a control loop. Create one with
     `Session.launch` and use it as a context manager: leaving the `with` block discards
     an unfinished episode, asks the operator to support the arms (when `operator` is
-    set) and stops the dataflow (`close`).
+    set) and stops the dataflow (`close`). A KeyboardInterrupt ends it with the
+    followers holding in ESTOP (`abort`).
     """
 
     def __init__(
@@ -323,6 +324,7 @@ class Session:
         self.log_path = log_dir / "dora.log"
         self._ids = itertools.count(1)
         self._closed = False
+        self._interrupt_estop_sent = False
         self._cancel_local = threading.local()
         self._reports: list[dict] = []
         self._failed_log: _NodeFailureLog | None = None
@@ -457,7 +459,7 @@ class Session:
             command += ["--env", f"{key}={value}"]
         try:
             with open(logs / "dora.log", "w") as out:
-                # own process group: Ctrl-C reaches only this process, which sends `quit`
+                # Ctrl-C reaches this process, which stops the dataflow via the FIFO.
                 process = subprocess.Popen(
                     [*command, str(flow)],
                     stdout=out,
@@ -472,12 +474,12 @@ class Session:
         session = cls(
             cfg, process, SessionClient(fifo, report, status), logs, workdir, fifo
         )
-        if operator == "auto":
-            from ..operator import TerminalOperator
-
-            operator = TerminalOperator() if sys.stdin.isatty() else None
-        session.operator = operator if not isinstance(operator, str) else None
         try:
+            if operator == "auto":
+                from ..operator import TerminalOperator
+
+                operator = TerminalOperator() if sys.stdin.isatty() else None
+            session.operator = operator if not isinstance(operator, str) else None
             startup = _startup.get()
             if startup is not None:
                 session._cancel_local.event = startup.cancelled
@@ -489,6 +491,9 @@ class Session:
                 session.screen.start()
             session._wait_nodes(timeout)
             session._attach()
+        except KeyboardInterrupt:
+            session.abort()
+            raise
         except BaseException:
             session.close()
             raise
@@ -567,33 +572,41 @@ class Session:
         if self._closed:
             return
         self._closed = True
+        interrupted = False
         try:
             if self.alive:
-                try:
-                    if self._episode is not None:
-                        self.discard()
-                except (OSError, RoboloomError):
-                    pass
-                if self.screen is not None:
-                    self.screen.stop()
-                if self.operator is not None and release is None:
-                    release = self._ask_close()
-                try:
-                    if release and (self.torqued or self.actuated):
-                        self.client.send("release")
-                    self.client.send("quit")
-                except OSError:
-                    quit_sent = False
-                else:
-                    quit_sent = True
+                quit_sent = False
                 with self._cancellable(None):
-                    while True:
-                        if quit_sent:
-                            with contextlib.suppress(SessionError):
-                                self._wait_on_close()
+                    while self.alive:
                         try:
+                            if self._episode is not None:
+                                with contextlib.suppress(OSError, RoboloomError):
+                                    self.discard()
+                            if self.screen is not None:
+                                self.screen.stop()
+                            if self.operator is not None and release is None:
+                                release = self._ask_close()
+                            with contextlib.suppress(OSError):
+                                if release and (self.torqued or self.actuated):
+                                    self.client.send("release")
+                                self.client.send("quit")
+                                quit_sent = True
+                        except KeyboardInterrupt:
+                            self._hold_on_interrupt()
+                            release = False
+                            interrupted = True
+                        else:
+                            break
+                    while True:
+                        try:
+                            if quit_sent:
+                                with contextlib.suppress(SessionError):
+                                    self._wait_on_close()
                             self.process.wait(timeout=timeout)
                             break
+                        except KeyboardInterrupt:
+                            self._hold_on_interrupt()
+                            interrupted = True
                         except subprocess.TimeoutExpired:
                             # A raw FIFO command may have queued work just before quit.
                             self.poll()
@@ -621,12 +634,27 @@ class Session:
                 self._lifeline = None
             self.fifo.unlink(missing_ok=True)
             self._workdir.cleanup()
+        if interrupted:
+            raise KeyboardInterrupt
+
+    def abort(self) -> None:
+        """Send ESTOP via the FIFO, then discard any open episode and quit.
+
+        Leave follower torque on, skip the operator prompt, and wait for queued
+        saves as in `close()`. Safe to call after the session has ended.
+        """
+        if not self._closed:
+            self._hold_on_interrupt()
+        self.close(release=False)
 
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_) -> None:
-        self.close()
+    def __exit__(self, exc_type: type[BaseException] | None, *_) -> None:
+        if exc_type is not None and issubclass(exc_type, KeyboardInterrupt):
+            self.abort()
+        else:
+            self.close()
 
     # -- state ------------------------------------------------------------------
 
@@ -986,6 +1014,10 @@ class Session:
         ident = self.send("start", task)
         try:
             self.wait_report(ident)
+        except (KeyboardInterrupt, Cancelled):
+            # The recorder may already have started while we waited for its reply.
+            self._episode = self._episode or task
+            raise
         except SessionError as exc:
             # A warning means the session node sent `start` to nobody. Otherwise some
             # nodes took it and the recorder did not (or did not answer): the followers
@@ -1166,7 +1198,7 @@ class Session:
                 f"Enter ends with the torque off ({self.release_note()}); 'hold' ends "
                 f"{keep}" + (f" ({ending_note(limp)})" if limp else "") + ": "
             )
-        except (KeyboardInterrupt, EOFError):
+        except EOFError:
             return False  # nobody confirmed supporting the arms
         return answer.strip().lower() != "hold"
 
@@ -1304,6 +1336,12 @@ class Session:
         command = {"id": next(self._ids), "command": "estop", "task": ""}
         self.client.send(json.dumps(command), attempts=3)
 
+    def _hold_on_interrupt(self) -> None:
+        if self.alive and not self._interrupt_estop_sent:
+            with contextlib.suppress(OSError):
+                self.estop()
+                self._interrupt_estop_sent = True
+
     def release(self, *, confirm: bool = False) -> None:
         """Torque off the actuated inputs and the followers after stopping; first do what
         `release_note()` says (support what falls, empty what lets go)."""
@@ -1357,9 +1395,9 @@ class Session:
         `seconds` is then the longest the episode may take (`steps_timeout`).
 
         `task` is a string or a function of `EpisodeInfo`. `on_tick(status)` is called
-        every `tick_s` while recording. An exception or Ctrl-C discards the episode, and
-        so does a controller that fails or a follower that latches FAULT or ESTOP while
-        it runs (EpisodeFailed): an episode that broke off is not saved.
+        every `tick_s` while recording. Ctrl-C sends ESTOP before discarding the
+        episode and raises KeyboardInterrupt. A recording error, controller failure,
+        or follower latch also causes the episode to be discarded.
         home=True first moves to the configured default poses. A pose name moves
         each homing pair to that pose before the episode starts.
         `label` is the verdict saved with the episode ("success" / "failure"), or a
@@ -1372,8 +1410,10 @@ class Session:
         if home:
             self.home(pose=home if isinstance(home, str) else None)
         self.wait_ready(ready_timeout, on_wait=on_wait)
-        self.start(name)
+        discard_on_error = False
         try:
+            self.start(name)
+            discard_on_error = True
             end = time.monotonic() + seconds
             while time.monotonic() < end:
                 self._check_running()
@@ -1385,22 +1425,30 @@ class Session:
                 time.sleep(min(tick_s, max(0.0, end - time.monotonic())))
             stopped = self.stop()
             self._check_alive()  # a stop reply can outlast a node in the episode
-        except BaseException:
-            if self.alive:
-                with self._cancellable(None):
+            if keep is not None:
+                # The decision callback owns cleanup for its ordinary errors.
+                discard_on_error = False
+                if not keep(stopped):
                     self.discard()
-            raise
-        if keep is not None and not keep(stopped):
-            self.discard()
-            return stopped
-        try:
+                    return stopped
+                discard_on_error = True
             verdict = check_label(label(stopped) if callable(label) else label)
-        except BaseException:  # nothing decided: the stopped episode is not left over
-            if self.alive:
+            discard_on_error = False
+            return self.save(label=verdict, note=note)
+        except KeyboardInterrupt:
+            self._hold_on_interrupt()
+            if self.alive and self._episode is not None:
+                with (
+                    self._cancellable(None),
+                    contextlib.suppress(OSError, RoboloomError),
+                ):
+                    self.discard()
+            raise
+        except BaseException:
+            if discard_on_error and self.alive:
                 with self._cancellable(None):
                     self.discard()
             raise
-        return self.save(label=verdict, note=note)
 
 
 def _node_ids(cfg: RobotConfig) -> list[dict]:

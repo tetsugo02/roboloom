@@ -262,6 +262,28 @@ def test_start_requires_recent_following_status(mock_cfg, latest):
     assert runtime.start_warning(mock_cfg, latest, S) is not None
 
 
+def test_start_reports_latched_follower_before_the_controller_state(mock_cfg):
+    latest = {
+        "controller": {"t_ns": S, "fields": {"state": "follower_fault"}},
+        "follower": {"t_ns": S, "fields": {"mode": "FAULT", "reason": "joint limit"}},
+    }
+    assert runtime.start_warning(mock_cfg, latest, S) == (
+        "follower latched FAULT (joint limit): restart required"
+    )
+
+
+def test_start_waits_for_a_silent_follower_without_a_latch(mock_cfg):
+    latest = {
+        "controller": {
+            "t_ns": S,
+            "fields": {"state": "follower_fault", "stopped_by": "follower silent"},
+        },
+    }
+    assert runtime.start_warning(mock_cfg, latest, S) == (
+        "controller: no recent follower status; wait and retry start"
+    )
+
+
 def test_every_start_checks_the_follower_is_at_the_leader(mock_cfg):
     fields = {"state": "following", "tolerance": 100, "worst_joint": "head_yaw"}
     latest = {"controller": {"t_ns": S, "fields": {**fields, "worst_diff": 140.0}}}

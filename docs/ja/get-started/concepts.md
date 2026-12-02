@@ -102,11 +102,16 @@ stateDiagram-v2
   waiting_input --> aligning: 差が許容差を超える
   waiting_input --> following: 差が許容差の内
   aligning --> following: 差が許容差の内
-  following --> input_stale: 入力が途絶えた
-  input_stale --> aligning: 入力が戻った
-  following --> follower_fault: FAULT・ESTOP
-  follower_fault --> aligning: 復帰のあと
+  following --> input_stale: 入力が timeout
+  input_stale --> aligning: 入力が戻り，差が許容差を超える
+  input_stale --> following: 入力が戻り，差が許容差の内
+  following --> follower_fault: FAULT・ESTOP・follower の状態通知が timeout
+  follower_fault --> aligning: timeout 後に状態通知と入力が戻り，差が許容差を超える
+  follower_fault --> following: timeout 後に状態通知と入力が戻り，差が許容差の内
+  follower_fault --> [*]: latch 後は session を終了して再起動
 ```
 
 - `aligning` の間は，関節の差（`worst_joint`，`worst_diff`）が画面に出ます．leaderをfollowerに揃えます．
+- <span class="status status--mock">Mock only</span> 入力が `input_timeout_ms` を超えて途切れた場合，次の新しい入力を follower の現在位置と照合してから追従を再開します．
+- <span class="status status--mock">Mock only</span> follower の状態通知が timeout した場合，新しい状態通知と入力が戻ると同じ session 内で復帰できます．[follower が latch した場合](../reference/operator-screen.md#latched-followers)は，追従を再開する前に session を終了して再起動します．
 - 方策のcontrollerは `loading` → `ready` → `running` と進み，`stop` で `ready` に戻ります（[方策が失敗したとき](../policy/custom.md#failures)）．

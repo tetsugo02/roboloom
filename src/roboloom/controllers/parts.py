@@ -172,11 +172,27 @@ class PartsController(Controller):
     def status(self) -> dict:
         states = {name: c.status() for name, c in self.inner.items()}
         each = {name: str(s.get("state", "")) for name, s in states.items()}
-        following = [s for s in each.values() if s == "following"]
-        return {
-            # the operator screen reads `following` as "commanding"
-            "state": "following"
-            if following
-            else ", ".join(f"{name}: {state}" for name, state in each.items()),
-            "parts": each,
-        }
+        if "aligning" in each.values():
+            state = "aligning"
+        elif "following" in each.values():
+            state = "following"
+        else:
+            state = ", ".join(f"{name}: {s}" for name, s in each.items())
+        out = {"state": state, "parts": each}
+        worst = max(
+            (
+                (name, s)
+                for name, s in states.items()
+                if s.get("worst_diff") is not None and s.get("tolerance")
+            ),
+            key=lambda part: part[1]["worst_diff"] / part[1]["tolerance"],
+            default=None,
+        )
+        if worst is not None:
+            name, fields = worst
+            out.update(
+                worst_joint=f"{name}/{fields['worst_joint']}",
+                worst_diff=fields["worst_diff"],
+                tolerance=fields["tolerance"],
+            )
+        return out

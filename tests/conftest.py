@@ -221,6 +221,7 @@ def make_fake_session(
     session._workdir = MagicMock()
     session._ids = itertools.count(1)
     session._closed = False
+    session._interrupt_estop_sent = False
     session._cancel_local = threading.local()
     session._reports = []
     session._failed_log = None

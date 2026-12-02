@@ -90,7 +90,7 @@ uv run roboloom tune-gravity leader right_arm --with gravity
 4. 4 節の表に従って，keyで gain と hold を変えます．値はすぐに反映されます．
 5. `0` を押すと，その関節の重力補償だけを切って，補償なしの感触と比べられます．もう一度押すと戻ります．
 6. Ctrl-Nで関節一覧へ移り，↓で次の関節を選びます（Ctrl-Lの入力欄で `joint <name>` も使えます）．`gain 0` で重力の影響が小さい関節（ねじりの関節など）は，そのままにして次へ進みます．
-7. menuまたは `save` で保存します（`calibration/gravity_tuning_right.yaml`）．`quit` またはCtrl-Qで終了し，保存・破棄・cancel（初期選択）を選びます．保存中の追加変更は未保存として残ります．
+7. menu または `save` で保存します（`calibration/gravity_tuning_right.yaml`）．`tune-gravity` では `quit`・Ctrl-Q・Ctrl-C で保存・破棄の dialog を開きます．初期選択は Cancel です．保存中の追加変更は未保存として残ります．
 8. 左腕も `left_arm` で同じように調整します．
 
 調整した値は，option `gravity` を有効にした起動（`roboloom run --with gravity`，またはlauncherで `gravity` を選ぶ）でそのまま使われます．

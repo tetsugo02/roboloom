@@ -33,7 +33,7 @@ leaderの関節を1台のfollowerの関節へ対応させます．入力は関�
 | `input` | 文字列 | 必須 | — | 入力のnode名 |
 | `alignment_tolerance` | 数値 | 必須 | followerの単位 | 追従を始める前と，episodeを始めるたびに許すleaderとfollowerの差．`joints` の関節ごとにも書ける |
 | `max_speed` | 数値 | 必須 | followerの単位/s | 遠隔操作の目標を1周期に動かせる幅（[単位](index.md#units)） |
-| `input_timeout_ms` | 数値 | 必須 | ms | 入力がこれより古くなると指令を止める |
+| `input_timeout_ms` | 数値 | 必須 | ms | 入力がこれより古くなると指令を止める．入力がこの時間を超えて途切れた場合は，位置を合わせ直してから追従を再開する <span class="status status--mock">Mock only</span> |
 | `unit` | 文字列 | — | — | 書くなら入力とfollowerの単位．全関節に `scale` があれば入力の単位は違ってよい |
 | `joints` | リスト | 同じ名前の関節どうし | — | 関節の対応（[下記](#joint-map)） |
 | `couplings` | リスト | `[]` | — | 他の関節の変位を目標に足す（[下記](#couplings)） |
@@ -87,7 +87,7 @@ followerは自分の部分に名前を付けます（[followerの `parts`](follo
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `parts` | pathのリスト | 必須 | — | 内側のcontrollerのfile．このfileのdirectoryが基準．名前はfile名（拡張子なし） |
-| `input_timeout_ms` | 数値 | `150` | ms | 入力がこれより古くなると指令を止める |
+| `input_timeout_ms` | 数値 | `150` | ms | どの入力もこの時間を超えて届かないと，全体の状態に `input_stale` を表示する．各入力の timeout は内側の controller が判定する |
 
 ```yaml
 # nodes/controller.yaml
@@ -113,7 +113,7 @@ input_timeout_ms: 150
 - followerへの指令は全関節の1本なので，ある入力の指令には，ほかの部分の目標も入ります．入れるのは，その部分の目標がまだ有効な間だけです（指令してから内側のcontrollerの `command_deadline_ms` 以内で，そのcontrollerがそのあと指令を止めていないこと）．入力が止まった部分，手を離した部分，IKが届かなかった部分には，followerが保持している目標を入れます．古い目標へ動き続けることはありません．
 - followerが `FAULT` か `ESTOP` になると，すべての部分が揃え直してから指令を再開します．
 - 内側のcontrollerには，まだ `home` と `feedback` を書けません．partsのcontrollerを方策の `teleop:` に使うこともできません．
-- controllerの行は，どれかの部分が指令を送っていれば `following` です．`parts` に内側のcontrollerごとの状態が出ます．
+- いずれかの部分が `aligning` なら，controller 全体も `aligning` です．`aligning` の部分がなく，いずれかが `following` なら，全体は `following` です．それ以外の場合は各部分の状態を並べて表示します．`parts` には内側の controller ごとの状態が出ます．開始と teleop の判定には，`worst_diff / tolerance` が最大の部分の `worst_joint`（`<part>/<joint>`），`worst_diff`，`tolerance` を使います．
 
 ## pose_ik <span class="status status--dev">開発中</span> { #pose-ik }
 

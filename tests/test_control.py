@@ -148,6 +148,95 @@ def test_write_failure_and_health_latch_fault():
     assert ctl.mode == "FAULT"
 
 
+@pytest.mark.parametrize("problem", ["temperature", "current"])
+def test_health_fault_holds_present_position_and_keeps_monitoring(monkeypatch, problem):
+    ctl, bus = safety(
+        health={
+            "every_ticks": 1,
+            "max_temperature_c": 70,
+            "max_current_mA": [100],
+            "over_current_s": 0.05,
+        }
+    )
+    t = time.monotonic_ns() - 1_000_000_000
+    ctl.accept(command(0, [2070], t))
+    ctl.tick(t)
+    assert bus.values == [2070]
+    if problem == "temperature":
+        bus.health = Health([0], [75.0])
+    else:
+        bus.goal_current = [120.0]
+    ctl.tick(t + 100_000_000)
+    assert ctl.mode == "HOLD"
+    bus.values = [2050.0]  # measured pose differs from the goal that last moved it
+    writes = []
+    write_positions = bus.write_positions
+
+    def write(values: list[float]) -> None:
+        writes.append(values.copy())
+        write_positions(values)
+
+    monkeypatch.setattr(bus, "write_positions", write)
+    ctl.accept(command(1, [2100], t + 200_000_000))
+    state, action = ctl.tick(t + 200_000_000)
+    reason = state.payload["reason"]
+    assert ctl.mode == "FAULT" and bus.enabled and not action.payload["valid"]
+    assert writes == [[2050.0]]
+    assert ctl.hold_target == bus.values == state.payload["target"] == [2050.0]
+    assert problem in reason and state.payload["health"] == reason
+
+    state, _ = ctl.tick(t + 300_000_000)
+    assert state.payload["health"] == reason
+
+    def fail_health(name: str) -> list[int]:
+        raise OSError("health read failed")
+
+    with monkeypatch.context() as m:
+        m.setattr(bus, "read_health_field", fail_health)
+        state, _ = ctl.tick(t + 400_000_000)
+        assert state.payload["health"] == "bus: health read failed"
+        assert state.payload["mode"] == "FAULT" and state.payload["reason"] == reason
+
+    bus.health = Health([0], [30.0])
+    bus.goal_current = [0.0]
+    state, _ = ctl.tick(t + 500_000_000)
+    assert state.payload["health"] == ""
+    assert state.payload["mode"] == "FAULT" and state.payload["reason"] == reason
+    assert writes == [[2050.0]] and bus.enabled
+
+
+@pytest.mark.parametrize("failing_call", ["read_positions", "write_positions"])
+def test_health_fault_keeps_original_reason_if_holding_fails(monkeypatch, failing_call):
+    ctl, bus = safety(health={"every_ticks": 1})
+    bus.health = Health(watchdog_fired=True)
+
+    def fail(*args):
+        raise OSError("hold failed")
+
+    monkeypatch.setattr(bus, failing_call, fail)
+    state, action = ctl.tick()
+    assert state.payload["mode"] == "FAULT" and not action.payload["valid"]
+    assert state.payload["reason"] == "bus watchdog fired; bus: hold failed"
+    assert state.payload["health"] == "bus watchdog fired"
+    assert bus.enabled
+
+
+@pytest.mark.parametrize("mode", ["ESTOP", "RELEASED"])
+def test_health_is_sampled_on_cadence_in_other_latched_modes(mode):
+    ctl, bus = safety(health={"every_ticks": 2})
+    ctl.stop(estop=mode == "ESTOP")
+    if mode == "RELEASED":
+        ctl.release()
+    reason = ctl.reason
+    bus.health = Health(watchdog_fired=True)
+    state, _ = ctl.tick()
+    assert state.payload["health"] == ""
+    state, _ = ctl.tick()
+    assert state.payload["health"] == "bus watchdog fired"
+    assert state.payload["mode"] == mode and state.payload["reason"] == reason
+    assert bus.enabled == (mode == "ESTOP")
+
+
 def test_torque_false_records_state_only():
     ctl, bus = safety(torque=False)
     ctl.accept(command(0, [2070], time.monotonic_ns()))
@@ -407,6 +496,43 @@ def _intent(seq: int, positions: list[float], now: int) -> Envelope:
     return Envelope(
         "joint_intent", "knob", "boot", seq, now, now, {"positions": positions}
     )
+
+
+@pytest.mark.parametrize("difference", [1000.0, 100.0])
+def test_controller_realigns_on_fresh_input_after_a_gap(difference):
+    ctl = _gripper_arm()
+    t = time.monotonic_ns() - 1_000_000_000
+    original = [2048.0, 2048.0]
+    assert ctl.step(_intent(0, original, t), original, t) is not None
+    assert ctl.state == "following"
+
+    t += 120_000_000
+    assert ctl.step(_intent(0, original, t), original, t) is None  # duplicate
+    t += 80_000_000
+    current = [2000.0, 2000.0]
+    leader = [current[0] + difference, current[1]]
+    resumed = ctl.step(_intent(1, leader, t), current, t)
+
+    if difference > ctl.cfg["alignment_tolerance"]:
+        assert resumed is None and ctl.state == "aligning"
+    else:
+        assert resumed is not None and ctl.state == "following"
+        # Re-alignment resets the rate limiter to the current follower position.
+        assert resumed.payload["positions"] == pytest.approx(
+            [current[0] + ctl.cfg["max_speed"] * 1e-6, current[1]]
+        )
+
+
+def test_controller_caps_the_step_during_a_gap_shorter_than_the_input_timeout():
+    ctl = _gripper_arm()
+    t = time.monotonic_ns() - 1_000_000_000
+    current = [2048.0, 2048.0]
+    assert ctl.step(_intent(0, current, t), current, t) is not None
+    t += 125_000_000
+    resumed = ctl.step(_intent(1, [3000.0, 1000.0], t), current, t)
+    assert resumed is not None and ctl.state == "following"
+    step = ctl.cfg["max_speed"] * 0.1
+    assert resumed.payload["positions"] == pytest.approx([2048.0 + step, 2048.0 - step])
 
 
 def test_a_joint_may_have_its_own_alignment_tolerance():

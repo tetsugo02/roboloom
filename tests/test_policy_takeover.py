@@ -245,7 +245,9 @@ def test_policy_toggle_and_typed_commands_follow_live_status(tmp_path, monkeypat
     assert isinstance(notices[-1], LogEvent)
     assert "no episode running" in notices[-1].text
     backend.submit("stop_teleop")
-    assert backend._queue.get_nowait() == "stop_teleop"
+    command, cancelled = backend._queue.get_nowait()
+    assert command == "stop_teleop"
+    assert not cancelled.is_set()
 
     backend._busy = False
     policy["control"] = "teleop"

@@ -33,7 +33,7 @@ Maps a leader's joints onto one follower's joints. Its input is a joint input (s
 | `input` | text | required | — | Name of the input node |
 | `alignment_tolerance` | number | required | follower unit | Leader-follower difference allowed before following starts and at every episode start; a joint of `joints` may set its own |
 | `max_speed` | number | required | follower unit/s | How far a teleoperation target may move per period ([Units](index.md#units)) |
-| `input_timeout_ms` | number | required | ms | Commands stop when the input gets older than this |
+| `input_timeout_ms` | number | required | ms | Commands stop when the input is older than this. After a gap longer than this, the controller re-aligns before following again <span class="status status--mock">Mock only</span> |
 | `unit` | text | — | — | If written, the input's and the follower's unit; with a `scale` on every joint the input's unit may differ |
 | `joints` | list | joint to the joint of the same name | — | The joint map ([below](#joint-map)) |
 | `couplings` | list | `[]` | — | Adds another joint's displacement to a target ([below](#couplings)) |
@@ -87,7 +87,7 @@ A follower names its parts ([the follower's `parts`](followers.md#parts)).
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `parts` | list of paths | required | — | Files of the inner controllers, relative to this file's directory; each is named after its file (without extension) |
-| `input_timeout_ms` | number | `150` | ms | Commands stop when an input gets older than this |
+| `input_timeout_ms` | number | `150` | ms | The overall status shows `input_stale` after this long without any input arriving. Each inner controller applies its own input timeout |
 
 ```yaml
 # nodes/controller.yaml
@@ -113,7 +113,7 @@ input_timeout_ms: 150
 - The follower gets one command with all its joints, so a command caused by one input also carries the other parts' targets. It does so only while such a target is valid: within the inner controller's `command_deadline_ms` after it was commanded, and not after that controller has withheld a command. A part whose input stopped, was released or could not be reached by the IK gets the target the follower holds, so it never keeps moving toward an old target.
 - When the follower latches `FAULT` or `ESTOP`, every part re-aligns before it commands again.
 - Inner controllers cannot set `home` or `feedback` yet, and a parts controller cannot be a policy's `teleop:` controller.
-- The controller's row shows `following` once any part commands; `parts` lists each inner controller's state.
+- The controller reports `aligning` if any part is aligning, or `following` if any part is following and none is aligning. In other cases it lists the states together. `parts` lists each inner controller's state. The part with the highest `worst_diff / tolerance` supplies `worst_joint` (`<part>/<joint>`), `worst_diff` and `tolerance` for the start and teleop checks.
 
 ## pose_ik <span class="status status--dev">In development</span> { #pose-ik }
 

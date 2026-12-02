@@ -16,13 +16,16 @@ class CommandInput(Input):
         Binding("down", "history(1)", show=False),
         Binding("tab", "complete(1)", show=False),
         Binding("shift+tab", "complete(-1)", show=False),
-        Binding("escape", "cancel_completion", show=False),
+        Binding("escape", "escape", show=False),
     ]
 
     class Candidates(Message):
         def __init__(self, text: str):
             super().__init__()
             self.text = text
+
+    class Leave(Message):
+        """Return focus to the operations pane."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -37,7 +40,7 @@ class CommandInput(Input):
         self._completion_base = ""
 
     def action_history(self, direction: int) -> None:
-        self.action_cancel_completion()
+        self._cancel_completion()
         if self._history_index == len(self.history):
             self._draft = self.value
         self._history_index = min(
@@ -73,7 +76,13 @@ class CommandInput(Input):
             )
         )
 
-    def action_cancel_completion(self) -> None:
+    def action_escape(self) -> None:
+        if self._candidates:
+            self._cancel_completion()
+        else:
+            self.post_message(self.Leave())
+
+    def _cancel_completion(self) -> None:
         if self._candidates:
             self.value = self._completion_base
             self.cursor_position = len(self.value)

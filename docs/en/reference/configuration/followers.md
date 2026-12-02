@@ -21,6 +21,8 @@ Keys every model reads. The model fixes the joint names and the unit.
 
 Every `every_ticks` periods the faults the model's driver reports are checked, so the follower latches `FAULT` before the motor's own overload shutdown.
 
+<span class="status status--mock">Mock only</span> The same checks run while `FAULT`, `ESTOP` or `RELEASED` is latched. The follower's `health` status shows the latest problem or bus read error and is empty when healthy. The original `reason` remains available, and resuming still requires a restart.
+
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `every_ticks` | integer | `10` | periods | Interval between checks |
@@ -99,8 +101,9 @@ Each follower model and each actuated input model (a leader that runs control la
 
 - "Quit with followers holding" is offered only when some follower has `unattended: holds`. The exit confirmation names the followers that do not hold and says that they go (or may go) limp. When any follower has torque, "support, release and quit" is offered even if nothing holds: a follower left enabled without commands cannot be released by roboloom after the session.
 - The `release` confirmation tells you to support the `falls` devices and to take objects out of the `lets_go` devices; `stays` devices are not named. Release is confirmed for every device.
-- When a follower is `RELEASED`, or latched `FAULT` or `ESTOP` and does not hold unattended, its screen row says what to do; `FAULT` and `ESTOP` stop writing to the follower (the torque stays on, so the arm does not drop). A Dynamixel bus repeats a read that failed once before it latches `FAULT` (writes are never repeated). The follower's row shows how many reads were repeated as `bus reads repeated: N`; if it keeps growing, check the cable and the USB adapter. The state of a period in which the bus could not be read keeps the time it was last read, so the recorder records rows older than `max_age_ms` as missing (`valid` 0).
-- `ESTOP` holds in place and latches, whatever the traits.
+- When a follower is `RELEASED`, or latched `FAULT` or `ESTOP` and does not hold unattended, its screen row says what to do. `FAULT` and `ESTOP` leave torque enabled and stop sending goals once latched. <span class="status status--mock">Mock only</span> For a health fault, the follower reads its present position and sends it once as a hold goal before latching `FAULT`. If that read or write fails, the latch reason includes both the health problem and the bus error. A bus exception on its own latches `FAULT` without a hold write.
+- A Dynamixel bus repeats a read that failed once before it latches `FAULT` (writes are never repeated). The follower's row shows how many reads were repeated as `bus reads repeated: N`. If it keeps growing, check the cable and the USB adapter. The state of a period in which the bus could not be read keeps the time it was last read, so the recorder records rows older than `max_age_ms` as missing (`valid` 0).
+- `ESTOP` latches after writing the last sent target, or the measured position if there is no last sent target. During homing, it latches with the goal already set.
 - Only an `unattended` that the model declares `unknown` may be set in the follower YAML, to a measured value (`unattended: holds` or `torque_off`); `roboloom check-hold` ([CLI](../cli.md)) measures it and writes it after confirmation. A value that contradicts the model's declaration is refused when the configuration loads.
 
 ## Control rate { #control-rate }

@@ -10,6 +10,7 @@ from roboloom.config import load_config
 from roboloom.controllers.base import FollowerView
 from roboloom.core.protocol import Envelope
 from roboloom.runtime.flow import build_flow
+from roboloom.runtime.node import controller_warning, start_warning
 
 JOINT = {
     "type": "joint",
@@ -119,7 +120,68 @@ def test_each_part_follows_its_input_and_the_rest_holds(tmp_path):
         controller.update_from("leader", _leader(t, leader, 2), {"follower": far}, t)
         == {}
     )
-    assert "aligning" in controller.status()["state"]
+    assert controller.status()["state"] == "aligning"
+
+
+def test_parts_report_worst_alignment_and_gate_start_and_teleop(tmp_path):
+    cfg = load_config(
+        _project(
+            tmp_path,
+            {
+                "right": {**JOINT, "followers": ["follower.right_arm"]},
+                "left": {
+                    **JOINT,
+                    "followers": ["follower.left_arm"],
+                    "alignment_tolerance": 600,
+                },
+            },
+        )
+    )
+    controller = cfg.controllers["controller"]
+    follower = cfg.followers["follower"]
+    right, left = (follower.parts()[name][0] for name in ("right_arm", "left_arm"))
+    held = [2048.0] * 17
+    view = {"follower": FollowerView(held, held, None, "HOLD", 0)}
+    leader = held.copy()
+    right_idx, left_idx = (follower.joint_names.index(j) for j in (right, left))
+    leader[right_idx] += 400
+    leader[left_idx] += 500  # larger absolute difference, but a smaller ratio
+    t = 1_000_000_000
+    controller.update_from("leader", _leader(t, leader, 1), view, t)
+    fields = controller.status()
+    assert fields == {
+        "state": "aligning",
+        "parts": {"right": "aligning", "left": "following"},
+        "worst_joint": f"right/{right}",
+        "worst_diff": 400,
+        "tolerance": 300,
+    }
+    latest = {"controller": {"t_ns": t, "fields": fields}}
+    warning = start_warning(cfg, latest, t)
+    assert warning and f"right/{right} differs by 400.0" in warning
+    warning = controller_warning(cfg, latest, t, retry="teleop")
+    assert warning and warning.endswith("retry teleop")
+
+    leader[right_idx] = held[right_idx] + 200
+    t += 10_000_000
+    controller.update_from("leader", _leader(t, leader, 2), view, t)
+    fields = controller.status()
+    assert fields == {
+        "state": "following",
+        "parts": {"right": "following", "left": "following"},
+        "worst_joint": f"left/{left}",
+        "worst_diff": 500,
+        "tolerance": 600,
+    }
+    assert start_warning(cfg, {"controller": {"t_ns": t, "fields": fields}}, t) is None
+
+    leader[right_idx] = held[right_idx] + 400
+    t += 10_000_000
+    controller.update_from("leader", _leader(t, leader, 3), view, t)
+    fields = controller.status()
+    assert fields["state"] == "following"
+    warning = start_warning(cfg, {"controller": {"t_ns": t, "fields": fields}}, t)
+    assert warning and f"right/{right} differs by 400.0" in warning
 
 
 def test_parts_are_checked_at_load(tmp_path):

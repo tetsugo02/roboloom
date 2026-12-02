@@ -28,8 +28,12 @@
 | Asynchronous inference, replaying a recording, a policy in another process (`serve-policy`) | <span class="status status--mock">Mock only</span> |
 | [Background episode saving](../data/recording.md#background-saving) | <span class="status status--mock">Mock only</span> (mock dataflows and synthetic frames) |
 | [Recorder start checks](../data/recording.md#recorder-start-checks) (free space and consecutive failed saves) | <span class="status status--mock">Mock only</span> |
+| [Follower health fault hold and monitoring while latched](configuration/followers.md#health) | <span class="status status--mock">Mock only</span> |
 | [Episode save confirmation and Discard during a recording plan](operator-screen.md#record-and-infer) | <span class="status status--mock">Mock only</span> |
+| [Command focus after submit and Esc](operator-screen.md#command-input), [Discard confirmation](operator-screen.md#operations), and [first home confirmation](operator-screen.md#move-home) | <span class="status status--mock">Mock only</span> |
+| [Latched follower warnings and motion restrictions](operator-screen.md#latched-followers) and [launcher policy selection](operator-screen.md#launcher-screens) | <span class="status status--mock">Mock only</span> |
 | [Stopping, saving, and discarding after a node failure](operator-screen.md#node-failure) | <span class="status status--mock">Mock only</span> |
+| [Ctrl-C ESTOP and hold on exit](operator-screen.md#exit-confirmation) and [Session.abort()](python-api/session.md) | <span class="status status--mock">Mock only</span> |
 | [Quality warnings before saving](operator-screen.md#operations) | <span class="status status--mock">Mock only</span> |
 | [Live view in Rerun](../reference/configuration/viewer.md) (`viewer` node, `viz` extra) | <span class="status status--mock">Mock only</span> |
 | PiPER, Pika (Gripper, Sense, wrist cameras), web camera, audio | <span class="status status--dev">In development</span> |

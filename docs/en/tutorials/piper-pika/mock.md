@@ -45,7 +45,7 @@ uv run roboloom record piper-mock --task "pick" --seconds 15 --episodes 5 --home
 uv run roboloom check-dataset piper-mock
 ```
 
-`--home` moves the arms to the start pose before every episode.
+`--home` moves the arms to the start pose before every episode. At the first prompt, press Enter to move or type `skip` to start in place. Later moves are automatic ([`record --home`](../../reference/cli.md#record)). <span class="status status--mock">Mock only</span>
 
 ## 4. Train with LeRobot
 

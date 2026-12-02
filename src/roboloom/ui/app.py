@@ -19,6 +19,7 @@ from textual.timer import Timer
 from textual.widgets import Button, Footer, OptionList, RichLog, Static, Tabs
 from textual.widgets.option_list import Option
 
+from .backend import ESTOP_SENT
 from .command import CommandInput
 from .models import (
     Backend,
@@ -80,10 +81,13 @@ class HomeModal(ModalScreen[str | None]):
     #home-columns { padding: 0 1; }
     """
 
-    def __init__(self, options: tuple[HomeOption, ...], moves: str):
+    def __init__(
+        self, options: tuple[HomeOption, ...], moves: str, *, preferred: str = ""
+    ):
         super().__init__()
         self.options = options
         self.moves = moves
+        self.preferred = preferred
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -125,10 +129,20 @@ class HomeModal(ModalScreen[str | None]):
     def on_mount(self) -> None:
         poses = self.query_one(OptionList)
         valid = [index for index, option in enumerate(self.options) if option.valid]
-        poses.highlighted = next(
-            (index for index in valid if self.options[index].default),
-            valid[0] if valid else None,
-        )
+        if self.preferred:
+            poses.highlighted = next(
+                (
+                    index
+                    for index in valid
+                    if self.options[index].name == self.preferred
+                ),
+                None,
+            )
+        else:
+            poses.highlighted = next(
+                (index for index in valid if self.options[index].default),
+                valid[0] if valid else None,
+            )
         poses.focus()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -161,7 +175,7 @@ _NEXT_ACTION: dict[OperatorState, str] = {
     "stopped": "Save or discard the episode",
     "homing": "Wait for the home move to finish",
     "estop": "Quit and restart the session",
-    "fault": "Review the fault and quit",
+    "fault": "Review the follower status, then quit and restart",
     "complete": "Start another episode or quit",
 }
 
@@ -239,7 +253,8 @@ class OperatorApp(App[str]):
         Binding("f6", "pane(1)", show=False, priority=True),
         Binding("shift+f6", "pane(-1)", show=False, priority=True),
         Binding("f12", "estop", show=False, priority=True),
-        Binding("ctrl+c,ctrl+q", "request_quit", "Quit", priority=True),
+        Binding("ctrl+c", "interrupt", "ESTOP + quit (hold)", priority=True),
+        Binding("ctrl+c,ctrl+q", "request_quit", "Quit…", priority=True),
         Binding("ctrl+o", "log_end", "Latest log", priority=True),
         Binding("ctrl+end", "log_end", show=False, priority=True),
     ]
@@ -295,7 +310,9 @@ class OperatorApp(App[str]):
         self._commands: tuple[str, ...] = ()
         self._selected = ""
         self._complete_prompted = False
+        self._home_prompted = False
         self._exit_requested = False
+        self._interrupt_requested = False
         self._log_end_requested = False
         self._nodes_ratio = 1 / 3
         self._operations_ratio: float | None = None
@@ -445,6 +462,10 @@ class OperatorApp(App[str]):
         if isinstance(notice, Closed):
             self.exit(notice.outcome)
         elif isinstance(notice, LogEvent):
+            if self._interrupt_requested and notice.text == ESTOP_SENT:
+                notice = LogEvent(
+                    "Ctrl-C: ESTOP sent; followers hold; ending the session", "error"
+                )
             self._pending_logs.append(notice)
             self._flush_logs()
         else:
@@ -455,6 +476,7 @@ class OperatorApp(App[str]):
             self._update_summary()
             self._update_session_actions()
             if gravity_changed:
+                self.refresh_bindings()
                 self._layout()
             nodes = self.query_one("#nodes", OptionList)
             names = tuple(n.name for n in notice.nodes)
@@ -491,16 +513,45 @@ class OperatorApp(App[str]):
             )
             if notice.selected in names:
                 nodes.highlighted = names.index(notice.selected)
-            if notice.phase == "save failed; retry or discard":
+            if (
+                notice.phase == "save failed; retry or discard"
+                and not self._interrupt_requested
+            ):
                 self._exit_requested = False
             self._details()
             if (
+                notice.home_prompt is not None
+                and not self._home_prompted
+                and not self._exit_requested
+                and len(self.screen_stack) == 1
+            ):
+                self._home_prompted = True
+                self._cancel_drag()
+                self.push_screen(
+                    HomeModal(
+                        notice.home_options,
+                        notice.home_moves,
+                        preferred=notice.home_prompt,
+                    ),
+                    self._decide_first_home,
+                )
+            elif (
                 notice.phase == "complete"
                 and not self._complete_prompted
                 and len(self.screen_stack) == 1
             ):
                 self._complete_prompted = True
                 self.action_request_quit()
+
+    def _decide_first_home(self, choice: str | None) -> None:
+        if not self._exit_requested:
+            self.backend.submit(
+                "skip_first_home"
+                if choice is None
+                else f"home {choice}"
+                if choice
+                else "home"
+            )
 
     @property
     def _effective_state(self) -> OperatorState:
@@ -555,6 +606,8 @@ class OperatorApp(App[str]):
             if state == "hold" and notice.pending_saves:
                 saved += f" ({notice.pending_saves} queued)"
             parts = [saved]
+            if notice.home_prompt is not None:
+                parts.append(notice.phase)
         elif state == "stopped":
             label = "STOPPED — save or discard"
             parts = [notice.episode] if notice.episode else []
@@ -563,6 +616,7 @@ class OperatorApp(App[str]):
         elif state == "estop":
             label = "ESTOP — restart required"
         elif state == "fault":
+            label = "FOLLOWER LATCHED"
             parts = [notice.warning] if notice.warning else []
         elif state in ("homing", "launching", "complete"):
             parts = [notice.phase] if notice.phase.upper() != label else []
@@ -677,7 +731,14 @@ class OperatorApp(App[str]):
             if not isinstance(self.focused, CommandInput) and (
                 changed or self.focused is self.query_one("#menu")
             ):
-                self.query_one(f"#{default_id}", Button).focus()
+                self._focus_primary_action()
+
+    def _focus_primary_action(self) -> None:
+        if self.snapshot.capabilities.gravity:
+            self.query_one("#tuning-menu", OptionList).focus()
+        else:
+            button_id = _DEFAULT_ACTION.get(self._effective_state, "act-start")
+            self.query_one(f"#{button_id}", Button).focus()
 
     def _update_action_hint(self) -> None:
         hint = self.query_one("#action-hint", Static)
@@ -793,7 +854,12 @@ class OperatorApp(App[str]):
         self.call_after_refresh(self._layout)
 
     def on_input_submitted(self, event: CommandInput.Submitted) -> None:
-        self._dispatch(event.value.strip())
+        if line := event.value.strip():
+            self._focus_primary_action()
+            self._dispatch(line)
+
+    def on_command_input_leave(self, _: CommandInput.Leave) -> None:
+        self._focus_primary_action()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
@@ -890,6 +956,18 @@ class OperatorApp(App[str]):
                 ),
                 lambda choice: self.backend.submit(line) if choice else None,
             )
+        elif operation.confirmation == "discard":
+            notice = self.snapshot
+            task = f" for task {notice.task!r}" if notice.task else ""
+            rows = f" ({notice.rows} rows)" if notice.rows is not None else ""
+            prompt = f"Discard the episode{task}{rows}? Its recorded data will be lost."
+            if notice.state == "recording":
+                prompt += " Recording continues while this dialog is open."
+            self._cancel_drag()
+            self.push_screen(
+                Confirmation(prompt, (("discard", "Discard the episode"),)),
+                lambda choice: self.backend.submit(line) if choice else None,
+            )
         else:
             self.backend.submit(line)
 
@@ -933,10 +1011,24 @@ class OperatorApp(App[str]):
 
     def action_estop(self) -> None:
         # App-level priority bindings also reach here while the modal is open.
+        self.backend.emergency()
         if isinstance(self.screen, HomeModal):
             self.screen.dismiss(None)
-        self.backend.emergency()
         self._flash("btn-estop", "flash-ok")
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "interrupt":
+            return not self.snapshot.capabilities.gravity
+        return super().check_action(action, parameters)
+
+    def action_interrupt(self) -> None:
+        if self._exit_requested:
+            return
+        self._interrupt_requested = self._exit_requested = True
+        self.backend.emergency()
+        self.backend.request_close("hold")
+        if isinstance(self.screen, ModalScreen):
+            self.screen.dismiss(None)
 
     def action_request_quit(self) -> None:
         if self._exit_requested or len(self.screen_stack) > 1:

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 type Value = str | int | float | bool | None | list["Value"] | dict[str, "Value"]
-Confirmation = Literal["release", "quit", "tuning-quit"]
+Confirmation = Literal["discard", "release", "quit", "tuning-quit"]
 OperatorState = Literal[
     "launching",
     "hold",
@@ -96,6 +96,8 @@ class Snapshot:
     home_options: tuple[HomeOption, ...] = ()
     home_moves: str = ""
     quality: tuple[str, ...] = ()
+    # None when no first move is pending. An empty pose selects configured defaults.
+    home_prompt: str | None = None
 
 
 @dataclass(frozen=True)
