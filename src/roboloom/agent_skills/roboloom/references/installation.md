@@ -7,7 +7,7 @@ roboloom is installed from GitHub into the user's own uv project. Python **3.12+
 ```bash
 uv init --python '>=3.12' my-robot   # new project
 cd my-robot
-uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.2
+uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.3
 uv run roboloom --version
 ```
 
@@ -41,7 +41,7 @@ override-dependencies = [
 | `train` | `lerobot[training]>=0.6.1,<0.8` | `lerobot-train` on roboloom datasets |
 
 ```bash
-uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.2 --extra rakuda2 --extra record --extra hardware --extra digit
+uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.3 --extra rakuda2 --extra record --extra hardware --extra digit
 uv add 'roboloom[rakuda2]'  # after registering the Git source
 uv add 'roboloom[piper,pika]'  # PiPER + Pika Sense/Gripper
 uv add 'roboloom[viz]'      # live view in Rerun (optional viewer node)

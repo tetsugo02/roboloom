@@ -14,7 +14,7 @@ Run commands from your own uv project root, which contains `pyproject.toml` and
 `.roboloom/`. Set `project.requires-python` to `">=3.12"` or higher and add roboloom from GitHub:
 
 ```bash
-uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.2 --extra rakuda2 --extra record --extra hardware --extra digit
+uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.3 --extra rakuda2 --extra record --extra hardware --extra digit
 uv run roboloom --help
 ```
 

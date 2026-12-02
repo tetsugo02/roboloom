@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3](https://github.com/tetsugo02/roboloom/releases/tag/v0.2.3) - 2026-12-02
+
+### Features
+
+- **ui, home**: Issue #72 UI と操作（home pose 選択・状態帯・大型ボタン・teleop toggle・拒否理由・launcher 復帰） ([#97](https://github.com/tetsugo02/roboloom/pull/97)) ([`df987dd`](https://github.com/tetsugo02/roboloom/commit/df987ddcf4de21a50da01f8b58c348902217750a))
+- **controllers, ui**: episode の外での teleop を controller の種類に依らずに使えるようにする ([#71](https://github.com/tetsugo02/roboloom/pull/71)) ([`aa89491`](https://github.com/tetsugo02/roboloom/commit/aa89491a4c7091c84f426fcbb32ed5e2a4456920))
+- **record, infer**: episode の終わりに保存か破棄かを選べるようにする ([#70](https://github.com/tetsugo02/roboloom/pull/70)) ([`d51d064`](https://github.com/tetsugo02/roboloom/commit/d51d064e905f54f679340ad1af9f3d564b8a0cb0))
+- **controllers**: joint controller の関節ごとに alignment_tolerance を書けるようにする ([#69](https://github.com/tetsugo02/roboloom/pull/69)) ([`29ebfe5`](https://github.com/tetsugo02/roboloom/commit/29ebfe53272d5f6826b6f6b00bfc09aed7dcbb05))
+- dependency の version 条件を緩和し Python 3.12+ に対応する ([#65](https://github.com/tetsugo02/roboloom/pull/65)) ([`1194f81`](https://github.com/tetsugo02/roboloom/commit/1194f81344dae1a03a8c441c8f01269231a12487))
+
+### Bug Fixes
+
+- **controllers, safety, ui, cli**: Issue #72 安全と誤操作（入力が途切れたら姿勢合わせをやり直す・parts の姿勢合わせの確認・FAULT で今の位置を保持・Discard と最初の home の確認・latch の表示・Ctrl-C で ESTOP して hold で終える） ([#99](https://github.com/tetsugo02/roboloom/pull/99)) ([`d89bacc`](https://github.com/tetsugo02/roboloom/commit/d89bacc3fbf042fc3aa96dd568102df88b6380fa))
+- **recording, runtime, ui, cli**: Issue #72 データを失う・失敗を見落とす（spool を残す・node が落ちても保存できる・品質の警告を stop で出す・plain の note と終了 code・quit の前に release） ([#98](https://github.com/tetsugo02/roboloom/pull/98)) ([`3717f55`](https://github.com/tetsugo02/roboloom/commit/3717f55aad83c14277ff680f801a7de6f49e5009))
+- **tests**: Rerun がない環境で viewer のテストを失敗させず skip する ([#67](https://github.com/tetsugo02/roboloom/pull/67)) ([`4432eaa`](https://github.com/tetsugo02/roboloom/commit/4432eaaddba977491b668bcf86d24428f02253d9))
+- **viewer, ui**: viewer の URL 表示を上部の帯から Selected node の詳細へ移す ([#64](https://github.com/tetsugo02/roboloom/pull/64)) ([`ea9bd29`](https://github.com/tetsugo02/roboloom/commit/ea9bd297e0bd4c1fae95ef26059e3f0cc7c23d7c))
+
 ## [0.2.2](https://github.com/tetsugo02/roboloom/releases/tag/v0.2.2) - 2026-11-25
 
 ### Bug Fixes
