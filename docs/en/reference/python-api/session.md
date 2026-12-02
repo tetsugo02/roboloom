@@ -66,6 +66,11 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   - The leader trace
   - The location is available as `s.log_dir`.
 
+| Call | Readiness wait |
+| --- | --- |
+| `wait_ready(timeout=30.0, *, on_wait=None)` | Waits until an episode can start. After 1 second of waiting, `on_wait(warning)` receives the current reason. It then receives the latest changed reason at most once every 5 seconds. Reaching the [consecutive save failure limit](../../data/recording.md#recorder-start-checks) raises `SessionError` immediately. Low disk space can clear during the wait. <span class="status status--mock">Mock only</span> |
+| `record(..., ready_timeout=60.0, on_wait=None)` | Passes the timeout and callback to `wait_ready` before each episode. <span class="status status--mock">Mock only</span> |
+
 ## Status screen and exit confirmation { #status-screen }
 
 - `Session.launch(..., screen="auto")` is the default. When stdout is a terminal, a background thread updates the Rich node-status table and messages panel at 10 Hz. Interactive CLI commands instead use the [Textual operator screen](../operator-screen.md).
@@ -120,16 +125,19 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 | --- | --- |
 | `save(timeout=300, *, label=None, note=None, wait=None)` | `wait=None` follows `background_save`. Use `wait=True` for this episode's final result. With `background_save: false`, `save` always waits for the write. |
 | `EpisodeResult.pending` | In background mode, `save()` by default and `record()` for kept episodes return `pending=True`, `saved=False`, and `index=None`. Use a final result for the saved index. |
-| `wait_saves(timeout=None) -> list[EpisodeResult]` | Collects this Session's queued results in submission order, including completed results that have yet to be collected. After those saves finish, raises `SessionError` if any failed, with successes in `report["results"]` and failures in `report["failures"]`. A timeout raises `SessionError` and the results can be collected later. |
+| `wait_saves(timeout=None) -> list[EpisodeResult]` | Collects this Session's queued results in submission order, including completed results that have yet to be collected. After those saves finish, raises `SessionError` if any failed, with successes in `report["results"]` and failures in `report["failures"]`. A failed background save report includes the full `error`, the exception type and message in `cause`, and the retained spool path in `kept`. A timeout raises `SessionError` and the results can be collected later. |
 | `pending_saves` | Latest recorder count of queued and in-progress saves. |
+| `save_failures` | Copy of the failure messages read so far by the Session, including failures when retrying episodes from an earlier run. Messages remain available after `wait_saves()` and `close()`. <span class="status status--mock">Mock only</span> |
 
 - Inspecting state:
   - `status()`: latest status of each node.
   - `reports()`: unread reports, such as robot mode changes.
+  - `failed_nodes() -> list[str]` returns unique node IDs from complete lines in `dora.log`, in first failure order. It reads appended bytes and starts over if the log shrinks or is replaced. <span class="status status--mock">Mock only</span>
 - When a command is rejected (e.g. the leader is not aligned), a `SessionError` is raised.
-  - `start` is rejected while recording, while an episode awaits `save` or `discard`, during a synchronous save, or when the background queue is full. If the followers and policy received a `start` the recorder could not take, they are stopped too.
+  - `start` is rejected while recording, while an episode awaits `save` or `discard`, during a synchronous save, or when a [recorder start check](../../data/recording.md#recorder-start-checks) fails. If the followers and policy received a `start` the recorder could not take, they are stopped too.
 - `record` discards the episode and raises `EpisodeFailed` (a `SessionError`) when a controller fails during it (for example the policy raised) or a follower latches FAULT or ESTOP. The policy can be used for the next episode as it is.
-- `estop()` goes out even after a node has failed (other commands raise `SessionError` once they see a failed node).
+- While the dataflow is alive after a node failure, `send()` accepts `stop`, `discard`, `save`, `release`, and `quit`. `stop`, `discard`, and `save` require a live recorder. Other commands sent through `send()` raise `SessionError` with the failed node names, log path, and recent error lines. Pass the ID returned by `send()` directly to `wait_report()` to apply the same failure rules while waiting. `estop()` uses the FIFO directly. <span class="status status--mock">Mock only</span>
+- When a node exits during `record()`, the method discards the episode if the recorder is alive and raises `SessionError`. `close()` can still discard an open episode and send release and quit as requested. <span class="status status--mock">Mock only</span>
 - When the process that called `Session.launch` ends, however it ends (killed, an exception, its terminal closed), the dataflow discards the episode in progress, lets the followers hold and ends. A robot never keeps following a policy after its script is gone, with or without `close()`. Child processes made with `multiprocessing` and the like count as the process still being there.
 - `home(timeout=None, *, pose=None)`: move to each configured default or pass a pose name to select it. Wait for arrival using `timeout` in seconds or the configured timeout. Raises `SessionError` on refusal or failure to arrive. <span class="status status--mock">Mock only</span>
 - `begin_home(pose=None) -> tuple[int, float]`: send the move and return the monotonic send time in ns and the largest configured timeout in s. Use `home_waiting(sent_ns)` to check for nodes still moving.

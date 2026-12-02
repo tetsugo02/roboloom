@@ -230,6 +230,8 @@ Live observations remain HWC uint8 RGB, and LeRobot dataset reads return CHW flo
 
 ### Video codec
 
+`min_free_gb` in `nodes/recorder.yaml` is a finite number ≥ 0 (default `10`, GB of 10⁹ bytes). The dora recorder checks free space on the dataset's filesystem at `start`. `0` disables the limit. **Mock only.** See [recording.md](recording.md#background-saving) for the save and start checks.
+
 `video_codec` in `nodes/recorder.yaml` chooses the MP4 codec of `storage: video` images for every robot: `h264` (the default; plays almost everywhere) or `av1` (alias `libsvtav1`, LeRobot's own default, smaller files). Not set: H.264 for a new dataset; when appending, the codec and settings of the saved videos. Per launch: `load_config(..., video_codec=...)`, `Session.launch(..., video_codec=...)` (a loaded `RobotConfig` plus `video_codec` is an error, as with `sensors`/`observe`), `--video-codec av1` on the CLI, or the launcher's "Video codec" choice (saved with the last launch). None keeps the YAML's choice. The dora nodes reload the same choice.
 
 roboloom passes LeRobot's `RGBEncoderConfig(vcodec=...)` to `LeRobotDataset.create/resume`; CRF, GOP and preset stay at LeRobot's defaults and are not settings. An encoder missing from the local FFmpeg/PyAV is refused at launch and `validate` (no silent fallback). An explicit codec that differs from the saved videos is refused before writing with `video_codec: 'av1' (saved videos) -> 'h264' (requested)`: set another `repo_id` and `output`; nothing is converted or moved. `storage: image`, audio and joints are unaffected.

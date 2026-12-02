@@ -48,6 +48,7 @@ from ..recording.episodes import check_label
 from ..recording.metrics import assess
 from ..recording.video import check_video_encoding
 from ..ui.client import SessionClient
+from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
 from .flow import write_flow
 
@@ -82,9 +83,22 @@ class SessionError(RoboloomError):
         self.report = report or {}
 
 
+class _NodeFailed(SessionError):
+    def __init__(self, reason: str, log_path: Path, lines: list[str]):
+        message = f"{reason}; log {log_path}"
+        if lines:
+            message += ":\n  " + "\n  ".join(lines)
+        super().__init__(message)
+        self.reason = reason
+
+
 class EpisodeFailed(SessionError):
     """The episode could not go on (a controller failed, a follower latched FAULT or
     ESTOP); it was discarded. A failed policy is ready again for the next episode."""
+
+
+class QueuedSaveError(SessionError):
+    """One or more queued saves finished with an error."""
 
 
 @dataclass
@@ -138,9 +152,30 @@ class EpisodeResult:
 @dataclass
 class _QueuedSave:
     task: str
+    number: int
     accepted: bool = False
     report: dict | None = None
     result: EpisodeResult | None = None
+
+
+@dataclass
+class _NodeFailureLog:
+    identity: tuple[int, int]
+    offset: int = 0
+    partial: bytes = b""
+    nodes: dict[str, None] = field(default_factory=dict)
+    failed: bool = False
+
+
+class _CommandId(int):
+    """A numeric wire ID that also carries its command for local waits."""
+
+    command: str
+
+    def __new__(cls, ident: int, command: str = "") -> Self:
+        value = super().__new__(cls, ident)
+        value.command = command
+        return value
 
 
 Task = str | Callable[[EpisodeInfo], str]
@@ -149,7 +184,12 @@ Label = str | Callable[[EpisodeResult], str | None] | None
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 FAILED = ("exited with code", "exited with error")  # dora's node-failure lines
+NODE_ID = re.compile(r"\bnode_id=([^\s,]+)")
+AFTER_NODE_FAILURE = ("stop", "discard", "save", "release", "quit")
+RECORDER_COMMANDS = ("stop", "discard", "save")
 ERROR_LINE = re.compile(r"^[A-Za-z_.]*(Error|Exception): ")  # a traceback's last line
+WAIT_WARNING_DELAY_S = 1.0
+WAIT_WARNING_INTERVAL_S = 5.0
 
 
 def log_dir_for(cfg: RobotConfig) -> Path:
@@ -285,10 +325,13 @@ class Session:
         self._closed = False
         self._cancel_local = threading.local()
         self._reports: list[dict] = []
+        self._failed_log: _NodeFailureLog | None = None
         self._recorded: list[str] = []
         self._episode: str | None = None  # task of the episode in progress
         self._saved = 0  # dataset episodes after this session's last save
         self._queued_saves: dict[int, _QueuedSave] = {}
+        self._save_numbers = itertools.count(1)
+        self._save_failures: list[str] = []
         self._save_progress: dict = {}
         self._recorder_closed = False
         self._lock = threading.RLock()  # the screen thread reads reports too
@@ -557,6 +600,7 @@ class Session:
                             if (
                                 quit_sent
                                 and not self._recorder_closed
+                                and "recorder" not in self.failed_nodes()
                                 and self._remaining_saves()
                             ):
                                 continue
@@ -567,7 +611,7 @@ class Session:
                                 os.killpg(self.process.pid, signal.SIGKILL)
                                 self.process.wait()
                             break
-                    self.poll()
+            self.poll()
         finally:
             if self.screen is not None:
                 self.screen.stop()
@@ -624,22 +668,36 @@ class Session:
         """Call `listener` with reports and session notes, including save failures."""
         self._listeners.append(listener)
 
+    @property
+    def save_failures(self) -> list[str]:
+        """A copy of the queued save failure messages observed by this session."""
+        with self._lock:
+            return self._save_failures.copy()
+
     def poll(self) -> None:
         """Read new reports from the dataflow; safe from any thread."""
         with self._lock:
             new = self.client.new_reports()
             self._reports += new
-            notifications = [(report, self._track_save(report)) for report in new]
+            notifications = []
+            for report in new:
+                result = self._track_save(report)
+                if report.get("command") == "saved" and "error" in report:
+                    message = self._save_failure_message(report)
+                    self._save_failures.append(message)
+                    report = {"note": message, "level": "error"}
+                notifications.append((report, result))
         for report, result in notifications:
-            if report.get("command") == "saved" and "error" in report:
-                self.note(
-                    f"episode {report.get('task')!r} was not saved: {report['error']}",
-                    "error",
-                )
-            else:
-                self._tell(report)
+            self._tell(report)
             if result is not None:
                 self._quality_notes(result)
+
+    def _save_failure_message(self, report: dict) -> str:
+        ident = report.get("save_id")
+        ticket = self._queued_saves.get(ident) if isinstance(ident, int) else None
+        if ticket is None:
+            return save_failure_message(report)
+        return save_failure_message(report, number=ticket.number, task=ticket.task)
 
     def _track_save(self, report: dict) -> EpisodeResult | None:
         if "recorder_t_ns" in report:
@@ -678,6 +736,7 @@ class Session:
             raise SessionError(
                 f"the recorder stopped with saves still pending; log {self.log_path}"
             )
+        self._check_alive("save")
 
     def _remaining_saves(self) -> int:
         with self._lock:
@@ -719,6 +778,43 @@ class Session:
             or ERROR_LINE.match(line.strip())
         ][-6:]
 
+    def failed_nodes(self) -> list[str]:
+        """Node IDs from dora.log failure lines, in first failure order."""
+        nodes, _ = self._node_failures()
+        return list(nodes)
+
+    def _node_failures(self) -> tuple[tuple[str, ...], bool]:
+        with self._lock:
+            try:
+                with self.log_path.open("rb") as stream:
+                    stat = os.fstat(stream.fileno())
+                    identity = stat.st_dev, stat.st_ino
+                    log = self._failed_log
+                    if (
+                        log is None
+                        or log.identity != identity
+                        or stat.st_size < log.offset
+                    ):
+                        log = _NodeFailureLog(identity)
+                    if stat.st_size == log.offset:
+                        self._failed_log = log
+                        return tuple(log.nodes), log.failed
+                    stream.seek(log.offset)
+                    added = stream.read(stat.st_size - log.offset)
+            except OSError:
+                return (), False
+            lines = (log.partial + added).split(b"\n")
+            log.partial = lines.pop()
+            log.offset += len(added)
+            for raw in lines:
+                line = ANSI.sub("", raw.decode(errors="ignore"))
+                if any(marker in line for marker in FAILED):
+                    log.failed = True
+                    if match := NODE_ID.search(line):
+                        log.nodes[match[1]] = None
+            self._failed_log = log
+            return tuple(log.nodes), log.failed
+
     @contextmanager
     def _cancellable(self, cancelled: threading.Event | None) -> Iterator[None]:
         """Internal UI hook; default Python API waits remain unchanged."""
@@ -734,21 +830,26 @@ class Session:
         if cancelled is not None and cancelled.is_set():
             raise Cancelled("operation cancelled")
 
-    def _check_alive(self) -> None:
+    def _check_alive(self, command: str = "") -> None:
         self._check_cancelled()
         if not self.alive:
             tail = self.log_path.read_text()[-2000:] if self.log_path.exists() else ""
             raise SessionError(
                 f"the dataflow exited ({self.process.returncode}); log {self.log_path}:\n{tail}"
             )
-        errors = self.node_errors()
-        if errors:
-            raise SessionError(
-                "a node failed; log "
-                + str(self.log_path)
-                + ":\n  "
-                + "\n  ".join(errors)
-            )
+        if command in AFTER_NODE_FAILURE and command not in RECORDER_COMMANDS:
+            return
+        nodes, failed = self._node_failures()
+        if command in RECORDER_COMMANDS:
+            if "recorder" not in nodes:
+                return
+            reason = "the recorder failed: restart required"
+        elif failed:
+            names = ", ".join(nodes) or "a node"
+            reason = f"{names} failed: restart required"
+        else:
+            return
+        raise _NodeFailed(reason, self.log_path, self.node_errors())
 
     def _wait_nodes(self, timeout: float) -> None:
         expected = {n["id"] for n in _node_ids(self.cfg)} - {
@@ -764,18 +865,36 @@ class Session:
                 )
             time.sleep(0.1)
 
-    def wait_ready(self, timeout: float = 30.0) -> None:
-        """Until every controller may start an episode (e.g. the leader is aligned)."""
-        from .node import start_warning
+    def wait_ready(
+        self, timeout: float = 30.0, *, on_wait: Callable[[str], None] | None = None
+    ) -> None:
+        """Wait until an episode may start. Repeated save failures raise immediately.
 
-        deadline = time.monotonic() + timeout
+        After one second of waiting, `on_wait(warning)` receives the current reason.
+        It then receives the latest changed reason at most once every five seconds.
+        A wait that ends within the delay does not call it.
+        """
+        from .node import _save_failure_warning, start_warning
+
+        started = time.monotonic()
+        deadline = started + timeout
+        next_notice = started + WAIT_WARNING_DELAY_S
         failed_since: float | None = None
+        shown: str | None = None
         while True:
             self._check_alive()
             status = self.status()
+            recorder = status.get("recorder", {}).get("fields", {})
+            if refusal := _save_failure_warning(
+                recorder.get("failed_saves", 0),
+                recorder.get("last_save_error", ""),
+                self.cfg.recorder.get("background_save", True),
+            ):
+                raise SessionError(refusal)
             warning = start_warning(self.cfg, status, time.monotonic_ns())
             if warning is None:
                 return
+            now = time.monotonic()
             failed = any(
                 status.get(name, {}).get("fields", {}).get("state") == "failed"
                 for name in self.cfg.controllers
@@ -783,26 +902,35 @@ class Session:
             # A policy that failed in the last episode is ready again once that
             # episode was stopped or discarded (its status follows within a moment);
             # one that did not load stays failed, and waiting does not help.
-            failed_since = (failed_since or time.monotonic()) if failed else None
-            if failed_since is not None and time.monotonic() - failed_since > 1.5:
+            if not failed:
+                failed_since = None
+            elif failed_since is None:
+                failed_since = now
+            elif now - failed_since > 1.5:
                 raise SessionError(warning)
-            if time.monotonic() > deadline:
+            if now > deadline:
                 raise SessionError(f"not ready after {timeout:g} s: {warning}")
+            if on_wait is not None and warning != shown and now >= next_notice:
+                shown = warning
+                next_notice = now + WAIT_WARNING_INTERVAL_S
+                on_wait(warning)
             time.sleep(0.1)
 
     # -- commands ---------------------------------------------------------------
 
     def send(self, command: str, task: str = "", **extra: str) -> int:
         """Send one command to every node; returns its id (echoed in the reports).
+        Pass the returned id to `wait_report` so it knows which command was sent.
         `extra`: what else the command carries (`save`: label, note)."""
-        self._check_alive()
+        self._check_alive(command)
         ident = next(self._ids)
         request = {"id": ident, "command": command, "task": task, **extra}
         self.client.send(json.dumps(request))
-        return ident
+        return _CommandId(ident, command) if command in AFTER_NODE_FAILURE else ident
 
     def wait_report(self, ident: int, timeout: float = 10.0) -> dict:
         """The report answering command `ident`; raises SessionError if it failed."""
+        command = ident.command if isinstance(ident, _CommandId) else ""
         deadline = time.monotonic() + timeout
         while True:
             self._check_cancelled()
@@ -819,7 +947,7 @@ class Session:
                         found,
                     )
                 return found
-            self._check_alive()
+            self._check_alive(command)
             if time.monotonic() > deadline:
                 raise SessionError(f"no answer to command {ident} within {timeout:g} s")
             time.sleep(0.05)
@@ -886,6 +1014,15 @@ class Session:
             warnings=assess(metrics, self.cfg.quality),
         )
 
+    def _send_save(self, **extra: str) -> int:
+        """Send a save command and register its ticket before a poll can read it."""
+        with self._lock:
+            ident = self.send("save", **extra)
+            self._queued_saves[ident] = _QueuedSave(
+                self._episode or "", next(self._save_numbers)
+            )
+        return ident
+
     def save(
         self,
         timeout: float = 300.0,
@@ -911,9 +1048,7 @@ class Session:
             extra["note"] = note
         background = self.cfg.recorder.get("background_save", True)
         deadline = time.monotonic() + timeout
-        with self._lock:
-            ident = self.send("save", **extra)
-            self._queued_saves[ident] = _QueuedSave(task)
+        ident = self._send_save(**extra)
         try:
             report = self.wait_report(ident, timeout)
         except BaseException as exc:
@@ -963,7 +1098,7 @@ class Session:
             self.note(f"episode {result.index} quality: {warning}", "warn")
 
     def wait_saves(self, timeout: float | None = None) -> list[EpisodeResult]:
-        """Collect queued saves in submission order. Report drops after all finish."""
+        """Collect queued saves in submission order. Report failures after all finish."""
         self.poll()
         with self._lock:
             ids = list(self._queued_saves)
@@ -1000,7 +1135,7 @@ class Session:
                 for ticket in tickets
                 if ticket.report is not None and "error" in ticket.report
             ]
-            raise SessionError(
+            raise QueuedSaveError(
                 "queued saves failed: " + ", ".join(messages),
                 {**failures[0], "results": results, "failures": failures},
             )
@@ -1165,8 +1300,7 @@ class Session:
 
     def estop(self) -> None:
         """Latch the follower in ESTOP (stays until the dataflow restarts). Written
-        straight to the FIFO: it must also go out when a node has failed, which every
-        other command refuses."""
+        straight to the FIFO, so it can go out independently of other commands."""
         command = {"id": next(self._ids), "command": "estop", "task": ""}
         self.client.send(json.dumps(command), attempts=3)
 
@@ -1207,6 +1341,7 @@ class Session:
         on_tick: Callable[[dict], None] | None = None,
         tick_s: float = 0.2,
         ready_timeout: float = 60.0,
+        on_wait: Callable[[str], None] | None = None,
         home: bool | str = False,
         label: Label = None,
         note: str | None = None,
@@ -1217,6 +1352,7 @@ class Session:
         rejects the stopped episode (default: keep every one; quality warnings are in the
         result either way).
 
+        `on_wait` is passed to `wait_ready` before starting the episode.
         `steps`: end as soon as the policy has executed this many actions (`steps_done`);
         `seconds` is then the longest the episode may take (`steps_timeout`).
 
@@ -1235,9 +1371,7 @@ class Session:
         name = task(self.next_info()) if callable(task) else task
         if home:
             self.home(pose=home if isinstance(home, str) else None)
-        self.wait_ready(
-            ready_timeout
-        )  # every episode starts aligned, not only the first
+        self.wait_ready(ready_timeout, on_wait=on_wait)
         self.start(name)
         try:
             end = time.monotonic() + seconds
@@ -1250,6 +1384,7 @@ class Session:
                     break
                 time.sleep(min(tick_s, max(0.0, end - time.monotonic())))
             stopped = self.stop()
+            self._check_alive()  # a stop reply can outlast a node in the episode
         except BaseException:
             if self.alive:
                 with self._cancellable(None):

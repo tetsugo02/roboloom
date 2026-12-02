@@ -172,8 +172,9 @@ def test_a_failed_save_drops_the_episode_and_recording_goes_on(tmp_path, monkeyp
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(writer.DatasetWriter, "_save_episode_video", full)
-    with pytest.raises(SaveFailed, match="dropped.*No space left.*intact"):
+    with pytest.raises(SaveFailed, match="dropped.*No space left.*intact") as error:
         _record(recorder, 11_000_000_000)
+    assert error.value.cause == "OSError: [Errno 28] No space left on device"
     assert not recorder.active and not recorder.stopped and recorder.episodes == 1
     monkeypatch.setattr(writer.DatasetWriter, "_save_episode_video", real)
     recorder.discard()  # what a Session sends after a failure: still fine

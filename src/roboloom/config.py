@@ -60,6 +60,7 @@ RECORDER_KEYS = (
     "streaming_encoding",
     "background_save",
     "max_pending_saves",
+    "min_free_gb",
     "queue_s",
     "video_codec",
     "quality",
@@ -1137,10 +1138,13 @@ def parse_config(tree: dict) -> RobotConfig:
     where = recorder.get("__file__", tree["path"])
     background_save = recorder.get("background_save", True)
     pending = recorder.get("max_pending_saves", 2)
+    min_free_gb = recorder.get("min_free_gb", 10)
     if not isinstance(background_save, bool):
         raise ConfigError(f"{where}: background_save must be a bool")
     if type(pending) is not int or pending < 1:
         raise ConfigError(f"{where}: max_pending_saves must be an integer >= 1")
+    if not finite(min_free_gb) or min_free_gb < 0:
+        raise ConfigError(f"{where}: min_free_gb must be a finite number >= 0")
     if background_save and recorder.get("streaming_encoding", False):
         raise ConfigError(
             f"{where}: set background_save or streaming_encoding to false"
@@ -1176,6 +1180,7 @@ def parse_config(tree: dict) -> RobotConfig:
         | {
             "background_save": background_save,
             "max_pending_saves": pending,
+            "min_free_gb": min_free_gb,
             "video_codec": normalize_video_codec(
                 tree["recorder"].get("video_codec"), "recorder.video_codec"
             ),

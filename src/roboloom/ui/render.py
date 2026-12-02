@@ -378,6 +378,48 @@ def render(
     )
 
 
+def is_save_failure(report: dict) -> bool:
+    """A failed write, including synchronous saves that dropped the episode."""
+    command = report.get("command")
+    return "error" in report and (
+        command == "saved"
+        or (command == "save" and bool(report.get("cause") or report.get("dropped")))
+    )
+
+
+def save_failure_message(
+    report: dict, *, number: int | None = None, task: str = ""
+) -> str:
+    task = report.get("task") or task
+    if number is not None:
+        episode = f"episode #{number} {task!r}"
+    elif report.get("command") == "save":
+        episode = "the episode"
+    elif report.get("save_id") is None:
+        episode = f"an episode left from an earlier run ({task!r})"
+    else:
+        episode = f"episode {task!r}"
+
+    cause = report.get("cause")
+    if cause:
+        message = f"{episode} was not saved ({cause})"
+    else:
+        error = str(report["error"])
+        if error.startswith("the episode was not saved"):
+            message = episode + error.removeprefix("the episode")
+        elif "was not saved" in error:
+            message = f"{episode}: {error}"
+        else:
+            message = f"{episode} was not saved: {error}"
+
+    if kept := report.get("kept"):
+        if cause or f"kept in {kept}" not in message:
+            message += f"; kept in {kept}, retried the next time the dataset is opened for recording"
+    elif cause and report.get("dropped"):
+        message += "; dropped"
+    return message
+
+
 def describe_report(report: dict) -> Text:
     """One message line for a recorder report, session warning or Session note."""
     if "note" in report:
@@ -390,6 +432,8 @@ def describe_report(report: dict) -> Text:
         )
     if report.get("command") == "recorder_closed":
         return Text("the recorder stopped", style="bold red")
+    if is_save_failure(report):
+        return Text(save_failure_message(report), style="bold red")
     if "error" in report:
         return Text(
             f"{report.get('command', '')} failed: {report['error']}", style="bold red"

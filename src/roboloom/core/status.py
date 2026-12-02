@@ -8,11 +8,17 @@ only has to add fields (and may register a renderer in `roboloom.ui.render`).
 
 from __future__ import annotations
 
+import math
 import time
 
 from .protocol import Envelope, Publisher
 
 LEVELS = ("ok", "warn", "error")
+
+
+def format_free_gb(free_gb: float) -> str:
+    """Show disk space to one decimal place without rounding it up."""
+    return f"{math.floor(free_gb * 10) / 10:.1f}"
 
 
 class StatusReporter:

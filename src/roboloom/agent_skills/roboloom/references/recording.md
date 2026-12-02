@@ -53,11 +53,13 @@ explicit one is refused ([configuration](configuration.md#video-codec)).
 ## Background saving
 
 **Mock only.** In the dora dataflow (`roboloom run`, `roboloom record`, `Session`),
-these keys go in `nodes/recorder.yaml` and ship in the Rakuda2 and PiPER templates.
+these keys go in `nodes/recorder.yaml`. The Rakuda2 and PiPER templates set
+`background_save` and `max_pending_saves`.
 
 ```yaml
 background_save: true
 max_pending_saves: 2
+min_free_gb: 10
 streaming_encoding: false
 ```
 
@@ -69,24 +71,39 @@ streaming_encoding: false
   as PNG (2D or 3-/4-channel `uint8`) or `.npy` (other arrays). `stop` writes the other
   features to `rows.npz`. `save` publishes `episode.json` with `ready: true` and returns
   once queued. One saver thread imports episodes in order using the save journal and
-  removes their spool directories.
+  removes their spool directories after commit.
 - `max_pending_saves` is an integer ≥ 1 (default `2`) and counts the active save too.
   Below the limit, `start` can follow a queued `save` as soon as ready. At the limit
   `start` reports `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start`.
   The recorder status includes `pending_saves` and `max_pending_saves`. The screen
   shows `saving N queued` and logs acceptance and completion separately.
-- On a write failure the dataset returns to the preceding saved state and the failed
-  episode is dropped. The error arrives later and subsequent saves continue.
+- The dora recorder refuses `start` below `min_free_gb` (default `10` GB, `0`
+  disables the limit). Its status shows `free_gb` and `min_free_gb`.
+- Two consecutive failed saves accepted during this run block `start`. The status
+  shows `failed_saves` and `last_save_error`. The streak covers synchronous saves
+  and background saves with a `save_id`. A successful save in the streak clears
+  it. Startup retries report their results separately.
+- On a write failure the dataset returns to the preceding saved state. A failed
+  background episode stays ready in the spool, and its error report includes the
+  path in `kept`. The recorder attempts to append each error and UTC time to
+  `episode.json` under `failures`. A failed synchronous write drops its episode.
+  Background errors arrive later and subsequent queued saves continue.
+  An error after the commit receipt is written appears as a warning on the saved
+  episode's completion report.
   `quit` and `Session.close()` wait for the queue. `roboloom record --plain` prints
   the final results after waiting. In the operator screen, read the results in Logs.
-- If the recorder process dies, reopen the same dataset for recording. The recorder
+- After fixing a save failure or after the recorder process dies, reopen the same
+  dataset for recording. The recorder
   rolls back an interrupted write, removes unfinished spool episodes, and imports
-  accepted episodes that had yet to commit. A warning gives the count for import.
+  accepted episodes that had yet to commit. A warning gives the count for import
+  and how many failed before.
   Startup recovery also runs with `background_save: false`.
 - Before upload or training, finish the session and check `roboloom check-dataset`
   for the `episode spool:` note. If ready or unfinished episodes remain, reopen for
   recording, allow the recorder to finish, and recheck. `--recover` rolls back an
-  interrupted dataset write; reopening for recording processes the spool.
+  interrupted dataset write. The failed-episode note gives the count and most
+  recent recorded error. To drop an individual retained episode, end the session
+  and remove its `roboloom_spool/<seq>` directory.
 
 ## What a completed save guarantees
 

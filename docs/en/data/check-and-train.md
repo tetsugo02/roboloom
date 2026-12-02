@@ -16,6 +16,7 @@ uv run roboloom check-dataset --with policy
 | `problems` | What is broken: unreadable files, counts that disagree between `info.json` and the episode metadata, episode indices with gaps, missing videos and videos that do not match their rows, a half-written episode |
 | `notes` | What to know before training: the share of rows that are 0, per `*.valid` column; the share of rows whose `action` is all zeros (recorded before rows without a command kept the held target) |
 | `episode spool:` (in `notes`) | Counts ready and unfinished episodes still in the [spool](recording.md#background-saving) <span class="status status--mock">Mock only</span> |
+| `episodes failed to save and are kept in roboloom_spool` (in `notes`) | Counts retained episodes with recorded save failures and shows the latest error. Reopen the dataset for recording to retry. To drop one, end the recording session and delete its `roboloom_spool/<seq>` directory <span class="status status--mock">Mock only</span> |
 
 - With `problems`, the command exits with code 1.
 - If a dataset write was interrupted, `--recover` rolls it back before checking. Reopening the dataset for recording also rolls it back and processes any remaining spool episodes ([What happens to a saved episode](recording.md#saved-episodes)).

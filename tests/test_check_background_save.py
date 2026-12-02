@@ -81,7 +81,7 @@ def test_mock_checks(
     assert report["episodes"] and all(entry["metrics"] for entry in report["episodes"])
     if command == "crash":
         assert any(
-            "episodes left from an interrupted run are being saved" in item["event"]
+            "episodes left from an earlier run are being saved" in item["event"]
             for item in report["timeline"]
         )
         assert (

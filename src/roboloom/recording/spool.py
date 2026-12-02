@@ -35,18 +35,30 @@ def metadata(path: Path) -> dict:
     return json.loads((path / METADATA).read_text())
 
 
-def _ready(path: Path) -> bool:
+def _ready_metadata(path: Path) -> dict | None:
     if (path / COMMITTED).exists():
-        return False
+        return None
     try:
         entry = metadata(path)
     except (OSError, ValueError):
-        return False
-    return isinstance(entry, dict) and entry.get("ready") is True
+        return None
+    return entry if isinstance(entry, dict) and entry.get("ready") is True else None
+
+
+def _ready(path: Path) -> bool:
+    return _ready_metadata(path) is not None
 
 
 def ready(root: Path) -> list[Path]:
     return [path for path in _directories(root) if _ready(path)]
+
+
+def failed(root: Path) -> list[Path]:
+    return [
+        path
+        for path in _directories(root)
+        if (_ready_metadata(path) or {}).get("failures")
+    ]
 
 
 def counts(root: Path) -> tuple[int, int]:

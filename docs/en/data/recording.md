@@ -58,16 +58,28 @@ sequenceDiagram
 | Step | What happens |
 | --- | --- |
 | `start` → `stop` | The recorder stages the episode under `<dataset root>/roboloom_spool/<seq>/`. During recording it writes PNGs for 2D `uint8` images and `uint8` images with 3 or 4 channels, and `.npy` for other image arrays. `stop` finishes the image writes and writes the buffered non-image features to `rows.npz`. |
-| `save` | Publishes `episode.json` with `ready: true` and returns once queued. One saver thread imports episodes in order using the save journal and removes each episode's spool directory after processing it. |
-| Next `start` | Can follow immediately if the recorder and controllers are ready and `pending_saves < max_pending_saves`. The count includes the active save. At the limit the message is `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start`. |
-| Save failure | The dataset returns to its pre-save state and only that episode is dropped. The error arrives later in the log or as a `Session` error note, possibly during the next recording. Later queued episodes continue saving. |
+| `save` | Publishes `episode.json` with `ready: true` and returns once queued. One saver thread imports episodes in order using the save journal and removes each episode's spool directory after committing it. |
+| Next `start` | Can follow immediately when the recorder and controllers are ready and the [start checks](#recorder-start-checks) pass. |
+| Save failure | The dataset returns to its pre-save state and the episode stays ready in the spool. The recorder attempts to append the error and its UTC time to `episode.json` under `failures`. The error may arrive during the next recording. Later queued episodes continue saving. |
 | `quit` / `Session.close()` | Discards the unfinished episode and waits for queued saves to finish. `Session.close()` reports `saving N queued episodes ...` when it finds saves still pending. |
 
-After a recorder process dies, reopen the same dataset for recording. The recorder rolls back any interrupted dataset write, removes unfinished spool episodes (including stopped episodes that were never queued), and queues the accepted episodes for import. The warning `N episodes left from an interrupted run are being saved` gives the number queued for recovery. An episode that committed before the process died is kept once, even if spool cleanup was interrupted. This recovery also runs with `background_save: false`.
+Reopen the same dataset for recording to retry failed saves or recover after a recorder process dies. The recorder rolls back any interrupted dataset write, removes unfinished spool episodes (including stopped episodes that were never queued), and queues the accepted episodes for import. The startup warning gives the number queued and how many failed before. An episode that committed before the process died is kept once, even if spool cleanup was interrupted. This recovery also runs with `background_save: false`.
+
+If a step fails after the commit receipt is written, the recorder reports the episode as saved and includes a warning about the error.
 
 Before uploading or training, finish the session and check `roboloom check-dataset` for an `episode spool:` note. If there are ready or unfinished episodes, reopen the dataset for recording and quit to finish recovery, then check again. `--recover` repairs an interrupted dataset write only. See [Checking a dataset](check-and-train.md#check-dataset).
 
 To save synchronously, set `background_save: false` in [nodes/recorder.yaml](../reference/configuration/recorder.md#recorder). This setting is also required with `streaming_encoding: true`.
+
+### Recorder start checks { #recorder-start-checks }
+
+<span class="status status--mock">Mock only</span> The dora recorder checks these limits before starting an episode.
+
+| Start is refused when | How to proceed |
+| --- | --- |
+| The dataset's filesystem has less than `min_free_gb` free (default `10` GB) | Free space on that filesystem. `wait_ready()` can continue as soon as the recorder reports enough space. After a direct `start` refusal, retry `start`. Set `min_free_gb: 0` to disable this limit. |
+| `pending_saves` reaches `max_pending_saves`, including the active background save | Wait for a save to finish and retry `start`. |
+| Two or more consecutive saves accepted during this run failed | `wait_ready()` raises immediately when it sees this limit. Fix the cause and restart recording into the same dataset to retry kept episodes. The count covers synchronous saves and background saves with a `save_id`. A successful save in this count clears it. Startup retries report their results separately. |
 
 ### Checking on hardware { #checking-on-hardware }
 
@@ -110,7 +122,7 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 - With `max_pending_saves` queued, try Start and check for `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start`.
 - Check that `saved episode N '...'` appears in the log after a queued save completes.
 - Quit with a queued save and confirm that saving finishes before the screen closes. Check the test dataset after exit.
-- If a save fails, check that the screen reports `episode '...' was not saved: ...` as an error.
+- If a save fails, check that the screen reports `episode #<n> '...' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` as an error.
 
 ## Resuming { #resuming }
 
@@ -120,7 +132,7 @@ You can append further episodes to the same dataset. On resume, FPS and feature 
 
 - A completed save closes the episode's files. Once reported as saved, the episode stays readable even if the process is killed afterwards.
 - So the rows, the episode metadata and each video are one file per episode (the layout LeRobot produces when `resume` is called for every episode). To merge the files before uploading to the Hub, use LeRobot's aggregation tools.
-- When a save fails (for example the disk is full), that episode is dropped and the dataset is put back as it was before the save. The earlier episodes stay, and the next episode can be recorded.
+- When a save fails (for example the disk is full), the dataset is put back as it was before the save. [Background saving](#background-saving) keeps the failed episode in the spool. A failed synchronous write drops the episode.
 - When a process stops during a dataset write, the save journal rolls back the partial write when recording resumes or with `check-dataset --recover`. [Background saving](#background-saving) reimports accepted spool episodes when recording resumes.
 - A video that is not as long as the episode's rows (for example a frame could not be written) counts as a failed save.
 - This covers a process that dies. It does not cover a power loss (LeRobot does not sync its files to the disk).

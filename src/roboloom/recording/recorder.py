@@ -30,6 +30,7 @@ import contextlib
 import json
 import math
 import time
+from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -63,7 +64,11 @@ def action_stream(follower: str) -> str:
 
 
 class SaveFailed(RuntimeError):
-    """The episode could not be saved and is gone; the dataset is as before the save."""
+    """The episode could not be saved; the dataset is as before the save."""
+
+    def __init__(self, *args: object, cause: str | None = None) -> None:
+        super().__init__(*args)
+        self.cause = cause
 
 
 class EpisodeRecorder:
@@ -78,12 +83,14 @@ class EpisodeRecorder:
         video_codec: str | None = None,
         background_save: bool = True,
         max_pending_saves: int = 2,
+        min_free_gb: float = 10,
     ):  # queue_s: dora input queues, see runtime.flow; video_codec: recording.video
         if background_save and streaming_encoding:
             raise ConfigError("set background_save or streaming_encoding to false")
         self.cfg = cfg
         self.background_save = background_save
         self.max_pending_saves = max_pending_saves
+        self.min_free_gb = min_free_gb
         self.spool: spool.EpisodeSpool | None = None
         self._spool_seq = 0
         self._spool_threads = image_writer_threads
@@ -346,7 +353,19 @@ class EpisodeRecorder:
             self.open_dataset()
             for row in spool.rows(path, entry):
                 self.dataset.add_frame(row)
-            self._save_closed(root, receipt=receipt)
+            next_count = self.episodes + 1
+            warning = {}
+            try:
+                self._save_closed(root, receipt=receipt)
+            except Exception as exc:
+                if not receipt.exists():
+                    raise
+                self.episodes = next_count
+                warning = {
+                    "note": f"episode {task!r} was saved, but a post-commit step failed "
+                    f"({type(exc).__name__}: {exc})",
+                    "level": "warn",
+                }
             index = self.episodes - 1
             with contextlib.suppress(Exception):  # a note; the episode is saved
                 episodes.saved(
@@ -366,32 +385,35 @@ class EpisodeRecorder:
                 "metrics": metrics,
                 "label": label,
                 "task": task,
+                **warning,
             }
-        except SaveFailed:
-            raise
         except Exception as exc:
-            if self.dataset is not None:
+            if not receipt.exists() and self.dataset is not None:
                 # An import can fail partway through a row, before has_pending_frames().
                 # Abandon joins LeRobot's image writer before reopening cleans staging.
                 with contextlib.suppress(Exception):
                     self.dataset.clear_episode_buffer(delete_images=False)
                 self._drop(root, reset_recording=False)
+            error = f"{type(exc).__name__}: {exc}"
+            if not receipt.exists():
+                with contextlib.suppress(Exception):  # leave the ready spool retryable
+                    entry = spool.metadata(path)
+                    entry.setdefault("failures", []).append(
+                        {"error": error, "at": datetime.now(UTC).isoformat()}
+                    )
+                    journal.atomic_replace(
+                        path / spool.METADATA, json.dumps(entry).encode()
+                    )
             raise SaveFailed(
-                f"the episode was not saved and is dropped ({type(exc).__name__}: "
-                f"{exc}); the episodes saved before it are intact"
+                f"the episode was not saved ({error}); it is kept in {path} and retried "
+                "the next time the dataset is opened for recording; "
+                "the episodes saved before it are intact",
+                cause=error,
             ) from exc
         finally:
             if receipt.exists():
                 with contextlib.suppress(OSError):  # a later startup can prune it
                     spool.remove(path)
-            else:
-                try:
-                    spool.remove(path)
-                except OSError:
-                    # must not mask the save failure; without its metadata the
-                    # episode is not re-imported as ready at the next startup
-                    with contextlib.suppress(OSError):
-                        (path / spool.METADATA).unlink(missing_ok=True)
 
     def save(
         self,
@@ -446,12 +468,16 @@ class EpisodeRecorder:
             if not closed:  # another LeRobot: its own way to close the files
                 self.dataset.finalize()
         except BaseException as exc:
+            if receipt is not None and isinstance(exc, Exception):
+                raise  # save_spooled rolls back failures in both import and save
             self._drop(root, reset_recording=receipt is None)
             if not isinstance(exc, Exception):  # Ctrl-C, exit: as they are
                 raise
+            cause = f"{type(exc).__name__}: {exc}"
             raise SaveFailed(
-                f"the episode was not saved and is dropped ({type(exc).__name__}: "
-                f"{exc}); the episodes saved before it are intact"
+                f"the episode was not saved and is dropped ({cause}); "
+                "the episodes saved before it are intact",
+                cause=cause,
             ) from exc
         if receipt is None:
             journal.commit(root)

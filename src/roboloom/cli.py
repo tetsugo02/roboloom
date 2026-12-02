@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -33,6 +32,7 @@ from .runtime.flow import build_flow
 from .version import version
 
 if TYPE_CHECKING:
+    from .runtime.session import Session
     from .ui.launcher import LaunchPlan
 
 # Subcommands whose first word may name the configuration (a robot under .roboloom/ or a
@@ -956,7 +956,8 @@ def _start(
     live: bool,
     reselect: bool,
 ) -> str:
-    from .runtime.session import Session
+    from .runtime.session import QueuedSaveError, Session, SessionError
+    from .ui.render import is_save_failure, save_failure_message
 
     policy = getattr(args, "policy", None)
     policy_kwargs = getattr(args, "policy_kwargs", None)
@@ -1002,6 +1003,17 @@ def _start(
     session = Session.launch(
         cfg, policy=policy, policy_kwargs=policy_kwargs, screen=False
     )
+
+    def print_note(item: dict) -> None:
+        if "note" in item:
+            print(
+                f"[{item.get('level', 'info')}] {item['note']}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    session.listen(print_note)
+    error: BaseException | None = None
     try:
         if plan.mode == "record":
             from .ui.record import record
@@ -1029,7 +1041,16 @@ def _start(
                 confirm=plan.confirm,
             )
         else:
-            _plain_loop(session.client, session.process, session.release_note())
+            _plain_loop(session)
+    except BaseException as exc:
+        error = exc
+        if (
+            isinstance(exc, SessionError)
+            and not isinstance(exc, QueuedSaveError)
+            and is_save_failure(exc.report)
+        ):
+            raise SessionError(save_failure_message(exc.report), exc.report) from None
+        raise
     finally:
         session.close()
         if session.process.returncode:
@@ -1038,6 +1059,15 @@ def _start(
                 f"{session.log_path.read_text()[-4000:]}"
             )
         print(f"logs: {session.log_dir}")
+        if failures := session.save_failures:
+            summary = f"{len(failures)} episodes were not saved:\n  " + "\n  ".join(
+                failures
+            )
+            if error is None or isinstance(
+                error, (QueuedSaveError, Cancelled, KeyboardInterrupt)
+            ):
+                raise SessionError(summary) from None
+            print(summary, file=sys.stderr, flush=True)
     return "done"
 
 
@@ -1054,53 +1084,83 @@ def send_session(fifo: Path, line: str) -> None:
         os.close(fd)
 
 
-def _plain_loop(client, process: subprocess.Popen, release_note: str) -> None:
-    """Line input for pipes and non-terminal use; reports are printed as they arrive.
-    `release_note`: what to do before release (Session.release_note)."""
+def _plain_loop(session: Session) -> None:
+    """Line input for plain runs. The caller closes the session after the loop."""
+    from .runtime.node import COMMANDS, parse_command
+    from .runtime.session import SessionError
     from .ui.render import describe_report
 
+    usages = {"start": "<task>", "save": "[success|failure]", "home": "[pose]"}
     print(
-        "Commands: start <task>, stop, save [success|failure], discard, estop, "
-        "home [name], release, quit"
+        "Commands: "
+        + ", ".join(f"{c} {usages[c]}" if c in usages else c for c in COMMANDS)
     )
-    while process.poll() is None:
+
+    def show_reports() -> list[dict]:
+        reports = session.reports()
+        for report in reports:
+            # The session listener prints recorder notes and queued save failures.
+            if "note" not in report and not (
+                report.get("command") == "saved" and "error" in report
+            ):
+                print(describe_report(report).plain, flush=True)
+        return reports
+
+    while session.alive:
         try:
             line = input("roboloom> ").strip()
         except (KeyboardInterrupt, EOFError):
-            line = "quit"
-        for item in client.new_reports():
-            print(describe_report(item).plain, flush=True)
+            break
+        show_reports()
         if not line:
             continue
-        if (
-            line == "release"
-            and input(f"Before release: {release_note}. Type yes to release: ").strip()
-            != "yes"
-        ):
-            print("release cancelled")
-            continue
+        request = parse_command(line)
+        command = request["command"]
+        if command == "quit":
+            break
+        if command == "release":
+            try:
+                answer = input(
+                    f"Before release: {session.release_note()}. Type yes to release: "
+                )
+            except (KeyboardInterrupt, EOFError):
+                break
+            if answer.strip() != "yes":
+                print("release cancelled")
+                continue
         try:
-            client.send(line)
+            ident = None
+            if command == "start":
+                task = request["task"]
+                try:
+                    session.start(task)
+                except (SessionError, ValueError) as exc:
+                    print(f"error: {exc}", flush=True)
+                else:
+                    print(f"recording '{task}'", flush=True)
+            elif command == "save":
+                extra = {
+                    key: request[key] for key in ("label", "note") if key in request
+                }
+                ident = session._send_save(**extra)
+            else:
+                session.client.send(line)
         except OSError:
-            if process.poll() is not None:
+            if not session.alive:
                 break
             raise
-        if line.split(" ", 1)[0] == "save":
+        if ident is not None:
             deadline = time.monotonic() + 120
-            while process.poll() is None and time.monotonic() < deadline:
-                items = client.new_reports()
-                for item in items:
-                    print(describe_report(item).plain, flush=True)
+            while session.alive and time.monotonic() < deadline:
                 if any(
-                    "saved_frames" in x or x.get("command") == "save" for x in items
+                    report.get("command") == "save" and report.get("id") == ident
+                    for report in show_reports()
                 ):
                     break
                 time.sleep(0.1)
             else:
-                if process.poll() is None:
+                if session.alive:
                     print("Save did not complete within 120 seconds", flush=True)
-        if line == "quit":
-            break
 
 
 if __name__ == "__main__":

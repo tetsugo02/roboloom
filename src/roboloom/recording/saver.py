@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import spool
-from .recorder import EpisodeRecorder
+from .recorder import EpisodeRecorder, SaveFailed
 
 
 class BackgroundSaver:
@@ -73,8 +73,15 @@ class BackgroundSaver:
                 task = spool.metadata(path)["task"]
             try:
                 report.update(self._writer.save_spooled(path))
-            except Exception as exc:  # noqa: BLE001 - report the drop and continue saving
-                report.update(task=task, error=str(exc), dropped=True)
+            except Exception as exc:  # noqa: BLE001 - report the failure and continue saving
+                report.update(task=task, error=str(exc), kept=str(path))
+                cause = (
+                    exc.cause
+                    if isinstance(exc, SaveFailed)
+                    else f"{type(exc).__name__}: {exc}"
+                )
+                if cause is not None:
+                    report["cause"] = cause
             with self._condition:
                 self._on_report(report)
                 self._episodes = self._writer.episodes

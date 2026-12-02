@@ -12,6 +12,7 @@ Keys of the node YAML files that `recorder:` and `session:` of `config.yaml` poi
 | `streaming_encoding` | boolean | `false` | — | LeRobot's streaming encoder holds one episode at a time. `true` with `background_save: true` raises `ConfigError` |
 | `background_save` | boolean | `true` | — | Queue saves in the dora recorder. `false` waits for the write before returning from `save`. Included in the PiPER and Rakuda2 templates. [Background saving](../../data/recording.md#background-saving) <span class="status status--mock">Mock only</span> |
 | `max_pending_saves` | integer ≥ 1 | `2` | episodes | Refuse `start` at this many pending saves, including the save in progress. Included in the PiPER and Rakuda2 templates <span class="status status--mock">Mock only</span> |
+| `min_free_gb` | finite number ≥ 0 | `10` | GB (10⁹ bytes) | The dora recorder refuses `start` below this much free space on the dataset's filesystem. `0` disables the limit <span class="status status--mock">Mock only</span> |
 | `queue_s` | number | `0.5` | s | How much each recorder input queue holds before dropping its oldest samples |
 | `video_codec` | text | — | — | Codec of `storage: video` images ([below](#video-codec)) |
 | `quality` | mapping | `{}` | — | Thresholds of the quality warnings ([below](#quality)) |
@@ -29,6 +30,7 @@ image_writer_threads: 4
 streaming_encoding: false
 background_save: true
 max_pending_saves: 2
+min_free_gb: 10
 queue_s: 0.5
 quality:
   max_missing_rate: 0.05

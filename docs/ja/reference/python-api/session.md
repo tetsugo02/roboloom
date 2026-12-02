@@ -66,6 +66,11 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   - leader のtrace
   - 場所は `s.log_dir` で分かります．
 
+| 呼び出し | 開始条件の待機 |
+| --- | --- |
+| `wait_ready(timeout=30.0, *, on_wait=None)` | episodeを開始できるまで待つ．待機が1秒に達すると，その時点の理由を `on_wait(warning)` に渡す．以降，理由が変わった場合は最新の内容を最大5秒に1回渡す．[連続保存失敗の上限](../../data/recording.md#recorder-start-checks) に達すると直ちに `SessionError` になる．diskの空き容量は待機中に確保できる．<span class="status status--mock">模擬のみ</span> |
+| `record(..., ready_timeout=60.0, on_wait=None)` | episodeごとに，開始前の `wait_ready` にtimeoutとcallbackを渡す．<span class="status status--mock">模擬のみ</span> |
+
 ## 状態画面と終了時の確認 { #status-screen }
 
 - `Session.launch(..., screen="auto")` が既定です．標準出力が端末なら，Richのnode状態表とmessage欄を別threadで10 Hzで更新します．対話CLIは別の [Textual操作画面](../operator-screen.md) を使います．
@@ -120,16 +125,19 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 | --- | --- |
 | `save(timeout=300, *, label=None, note=None, wait=None)` | `wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
 | `EpisodeResult.pending` | background保存では既定の `save()` と，保持するepisodeに対する `record()` が `pending=True`，`saved=False`，`index=None` の結果を返す．保存済みepisodeの番号は確定した結果から取得する． |
-| `wait_saves(timeout=None) -> list[EpisodeResult]` | このSessionで保存待ちに入れたepisodeの結果を，未回収の完了分も含めて受け付け順に集める．対象の保存がすべて終わってから，失敗があれば `SessionError` を上げる．`report["results"]` に成功分，`report["failures"]` に失敗分が入る．timeoutは `SessionError` になり，結果は後から取得できる． |
+| `wait_saves(timeout=None) -> list[EpisodeResult]` | このSessionで保存待ちに入れたepisodeの結果を，未回収の完了分も含めて受け付け順に集める．対象の保存がすべて終わってから，失敗があれば `SessionError` を上げる．`report["results"]` に成功分，`report["failures"]` に失敗分が入る．background保存の失敗報告では，`error` に全文，`cause` に例外の型とmessage，`kept` に保持したspoolのpathが入る．timeoutは `SessionError` になり，結果は後から取得できる． |
 | `pending_saves` | 保存中と保存待ちを合わせたrecorderの最新報告値． |
+| `save_failures` | Sessionが読み取った保存失敗messageのコピー．以前の実行から残ったepisodeの再保存失敗も含む．`wait_saves()` や `close()` の後も確認できる．<span class="status status--mock">模擬のみ</span> |
 
 - 状態を見る：
   - `status()`：各nodeの最新の状態．
   - `reports()`：未読の報告．robot のmodeの変化など．
+  - `failed_nodes() -> list[str]` は `dora.log` の改行まで揃った行から，異常終了した node ID を発生順に重複なく返します．追記した byte を読み，log が短くなったときや置き換わったときは先頭から読みます． <span class="status status--mock">模擬のみ</span>
 - commandが拒否されたとき（leader が揃っていないなど）は，`SessionError` になります．
-  - `start` は，記録中，`save`・`discard` を待つ停止中，同期保存中，またはbackground保存が上限に達したときに拒否されます．recorderが受けられなかった `start` がfollowerと方策に届いた場合は，それらも止めます．
+  - `start` は，記録中，`save`・`discard` を待つ停止中，同期保存中，または[記録開始の条件](../../data/recording.md#recorder-start-checks)を満たさないときに拒否されます．recorderが受けられなかった `start` がfollowerと方策に届いた場合は，それらも止めます．
 - `record` は，episodeの途中でcontrollerが失敗したとき（方策の例外など）と，followerがFAULT・ESTOPになったとき，そのepisodeを破棄して `EpisodeFailed`（`SessionError` の一種）を上げます．方策は次のepisodeでそのまま使えます．
-- `estop()` は，nodeが落ちたあとでも送れます（ほかのcommandは，nodeの障害を見つけると `SessionError` になります）．
+- node が異常終了しても dataflow が稼働中なら，`send()` で `stop`・`discard`・`save`・`release`・`quit` を送れます．`stop`・`discard`・`save` には稼働中の recorder が必要です．`send()` で送るほかの command は，node 名，log の path，直近の error 行を含む `SessionError` になります．`send()` が返した ID をそのまま `wait_report()` に渡すと，応答待ちにも同じ障害時の条件を適用します．`estop()` は FIFO に直接送ります． <span class="status status--mock">模擬のみ</span>
+- `record()` の途中で node が異常終了すると，recorder が稼働中なら episode を破棄し，`SessionError` を上げます．`close()` では未処理の episode を破棄し，指定に従って release と quit を送れます． <span class="status status--mock">模擬のみ</span>
 - `Session.launch` を呼んだprocessが終わると，どう終わった場合でも（強制終了，例外，端末を閉じた），dataflowは記録中のepisodeを破棄し，followerを保持させて終わります．`close()` を呼ばずに放置しても，robotが方策で動き続けることはありません．`multiprocessing` などで作った子processが残っている間は，終わったと見なされません．
 - `home(timeout=None, *, pose=None)` は各設定の既定姿勢へ動かします．`pose` に名前を渡すとその姿勢を選びます．`timeout`（秒）または設定の timeout まで到着を待ち，拒否時や未到着時は `SessionError` になります． <span class="status status--mock">模擬のみ</span>
 - `begin_home(pose=None) -> tuple[int, float]` は移動を指示し，monotonic clock の送信時刻（ns）と設定中の最大 timeout（s）を返します．`home_waiting(sent_ns)` で到着待ちの node を確認できます．

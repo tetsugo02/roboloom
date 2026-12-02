@@ -21,6 +21,7 @@ from test_policy_observation import Recorder, _controller, _run
 
 from roboloom.config import load_config
 from roboloom.core.protocol import Envelope, Publisher
+from roboloom.errors import Cancelled
 from roboloom.runtime import node as runtime
 from roboloom.runtime.session import (
     EpisodeFailed,
@@ -329,7 +330,7 @@ def test_start_is_refused_while_the_last_episode_is_neither_saved_nor_discarded(
 # -- ESTOP ----------------------------------------------------------------------------
 
 
-def test_estop_goes_out_when_a_node_has_failed(tmp_path):
+def test_recovery_commands_go_out_when_a_node_has_failed(tmp_path):
     fifo = tmp_path / "config.fifo"
     os.mkfifo(fifo)
     reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
@@ -337,14 +338,114 @@ def test_estop_goes_out_when_a_node_has_failed(tmp_path):
         tmp_path,
         client=SessionClient(fifo, tmp_path / "report", tmp_path / "status"),
     )
-    session.log_path.write_text("node exited with error: ExitCode(1) node_id=policy\n")
+    session.log_path.write_text("node exited with error: ExitCode(1) node_id=leader\n")
     try:
-        with pytest.raises(SessionError, match="a node failed"):
-            session.send("stop")  # every other command refuses
+        for command in ("start", "home", "teleop", "policy", "stop_teleop"):
+            with pytest.raises(
+                SessionError, match="leader failed: restart required; log"
+            ):
+                session.send(command)
+        for command in ("stop", "discard", "save", "release", "quit"):
+            ident = session.send(command)
+            assert json.loads(os.read(reader, 4096)) == {
+                "command": command,
+                "id": ident,
+                "task": "",
+            }
         session.estop()
         assert json.loads(os.read(reader, 4096))["command"] == "estop"
     finally:
         os.close(reader)
+
+
+@pytest.mark.parametrize("command", ["stop", "discard", "save"])
+def test_wait_for_a_recovery_response_after_a_node_fails(tmp_path, command):
+    session = make_fake_session(tmp_path)
+    ident = session.send(command)
+    session.log_path.write_text("node exited with error: ExitCode(1) node_id=leader\n")
+    report = {"id": ident, "command": command, "ok": True}
+    session.client.new_reports.side_effect = [[], [report]]
+    assert session.wait_report(ident) == report
+
+
+def test_repeated_release_does_not_track_pending_commands(tmp_path):
+    session = make_fake_session(tmp_path)
+    session.log_path.write_text("node exited with error: ExitCode(1) node_id=leader\n")
+    for _ in range(20):
+        session.release(confirm=True)
+    assert session.client.send.call_count == 20
+    assert not getattr(session, "_recovery_commands", None)
+
+
+def test_recorder_failure_refuses_commands_that_need_it(tmp_path):
+    session = make_fake_session(tmp_path)
+    ident = session.send("stop")
+    session.log_path.write_text(
+        "node exited with error: ExitCode(1) node_id=recorder\n"
+    )
+    message = "the recorder failed: restart required; log"
+    with pytest.raises(SessionError, match=message):
+        session.wait_report(ident)
+    for command in ("stop", "discard", "save"):
+        with pytest.raises(SessionError, match=message):
+            session.send(command)
+    session.send("release")
+    session.send("quit")
+    cancelled = threading.Event()
+    cancelled.set()
+    with session._cancellable(cancelled), pytest.raises(Cancelled):
+        session.send("release")
+    session.process.poll.return_value = 1
+    with pytest.raises(SessionError, match="the dataflow exited"):
+        session.send("quit")
+
+
+@pytest.mark.parametrize("during_stop", [False, True])
+def test_record_discards_and_close_releases_after_a_node_failure(
+    tmp_path, monkeypatch, during_stop
+):
+    session = make_fake_session(tmp_path)
+    monkeypatch.setattr(session, "wait_ready", lambda timeout, *, on_wait=None: None)
+    reports = []
+    sent = []
+
+    def fail():
+        session.log_path.write_text(
+            "node exited with error: ExitCode(1) node_id=leader\n"
+        )
+
+    def send(line):
+        if line.startswith("{"):
+            request = json.loads(line)
+            sent.append(request["command"])
+            if during_stop and request["command"] == "stop":
+                fail()
+            reports.append({**request, "ok": True})
+        else:
+            sent.append(line)
+
+    def new_reports():
+        batch = reports.copy()
+        reports.clear()
+        return batch
+
+    session.client.send.side_effect = send
+    session.client.new_reports.side_effect = new_reports
+    with pytest.raises(SessionError, match="leader failed: restart required"):
+        session.record(
+            "task",
+            0.0 if during_stop else 1.0,
+            on_tick=None if during_stop else lambda _: fail(),
+            tick_s=0,
+        )
+    expected = ["start", "stop", "discard"] if during_stop else ["start", "discard"]
+    assert sent == expected
+    assert session._episode is None
+
+    session._episode = "unfinished"  # close also cleans up an open episode
+    session.close(release=True)
+    assert sent == [*expected, "discard", "release", "quit"]
+    assert session._episode is None
 
 
 def test_a_start_the_recorder_refuses_stops_what_already_started(tmp_path):

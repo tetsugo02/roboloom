@@ -323,6 +323,7 @@ class OperatorApp(App[str]):
             with Container(id="menu"):
                 with Vertical(id="session-actions"):
                     yield Static(id="action-hint")
+                    yield Static(id="action-reason")
                     with Horizontal(id="primary-actions"):
                         yield Static(
                             "ESTOP — restart required", id="estop-notice", markup=False
@@ -332,7 +333,6 @@ class OperatorApp(App[str]):
                                 yield ActionButton(
                                     label, id=button_id, variant="primary"
                                 )
-                    yield Static(id="action-reason")
                     with Horizontal(id="secondary-actions"):
                         for button_id, (_, label) in _ACTIONS.items():
                             if button_id.startswith("sec-"):
@@ -570,6 +570,8 @@ class OperatorApp(App[str]):
         state_line.append(label, style="bold")
         if parts:
             state_line.append("  " + "  ".join(parts))
+        if state == "stopped" and notice.quality:
+            state_line.append("  Quality: " + "; ".join(notice.quality), style=WATCH)
         self.query_one("#summary-state", Static).update(state_line)
 
         detail = _line()
@@ -661,7 +663,11 @@ class OperatorApp(App[str]):
             if operation is not None and not operation.enabled
             else ""
         )
-        self.query_one("#action-reason", Static).update(_line(reason))
+        self.query_one("#action-reason", Static).update(
+            _line("Quality: " + "; ".join(notice.quality), WATCH)
+            if state == "stopped" and notice.quality
+            else _line(reason)
+        )
         changed = state != self._last_ui_state
         if changed:
             self._refusal = ""

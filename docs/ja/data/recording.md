@@ -58,16 +58,28 @@ sequenceDiagram
 | 手順 | 動作 |
 | --- | --- |
 | `start` → `stop` | recorderは `<dataset root>/roboloom_spool/<seq>/` にepisodeを一時保存します．記録中に，2次元または3・4 channelの `uint8` 画像をPNGで，それ以外の画像配列を `.npy` で書きます．`stop` は画像の書き込み完了を待ち，保持していた画像以外のfeatureを `rows.npz` に書きます． |
-| `save` | `ready: true` を含む `episode.json` を書き，保存待ちに入れた時点で戻ります．1本の保存threadが順にepisodeを取り込み，保存journalを使って書き込みます．処理後に各episodeのspool directoryを取り除きます． |
-| 次の `start` | recorderとcontrollerの準備ができており，`pending_saves < max_pending_saves` ならすぐ開始できます．保存中の1件も数えます．上限に達すると `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start` が出ます． |
-| 保存の失敗 | datasetを保存前の状態に戻し，そのepisodeだけを破棄します．errorは後からlogや `Session` のerror通知に出ます．その時点で次のepisodeを記録中の場合もあります．後続の保存は続きます． |
+| `save` | `ready: true` を含む `episode.json` を書き，保存待ちに入れた時点で戻ります．1本の保存threadが順にepisodeを取り込み，保存journalを使って書き込みます．保存が確定したepisodeのspool directoryを取り除きます． |
+| 次の `start` | recorderとcontrollerの準備ができており，[記録開始の条件](#recorder-start-checks)を満たせばすぐ開始できます． |
+| 保存の失敗 | datasetを保存前の状態に戻し，episodeは再試行できる状態でspoolに残します．recorderはerrorとUTCの時刻を `episode.json` の `failures` に追記しようとします．次のepisodeを記録中にerrorが届く場合があります．後続の保存は続きます． |
 | `quit` / `Session.close()` | 未確定のepisodeを破棄し，保存待ちの処理が終わるまで待ちます．`Session.close()` は保存待ちがあれば `saving N queued episodes ...` と通知します． |
 
-recorderのprocessが異常終了したら，同じdatasetを記録用に開き直します．recorderは途中の書き込みを戻し，未確定のspool内のepisode（停止したまま保存を指示しなかったものを含む）を取り除き，受け付け済みのepisodeを再び保存待ちに入れます．警告 `N episodes left from an interrupted run are being saved` に復旧対象の数が出ます．書き込みの確定後にspoolの削除が中断しても，保存済みのepisodeは1件だけ残ります．`background_save: false` でもこの復旧処理は動きます．
+保存に失敗した場合やrecorderのprocessが異常終了した場合は，同じdatasetを記録用に開き直します．recorderは途中の書き込みを戻し，未確定のspool内のepisode（停止したまま保存を指示しなかったものを含む）を取り除き，受け付け済みのepisodeを再び保存待ちに入れます．起動時の警告に保存待ちの件数と，そのうち過去に失敗した件数が出ます．書き込みの確定後にspoolの削除が中断しても，保存済みのepisodeは1件だけ残ります．`background_save: false` でもこの復旧処理は動きます．
+
+commit receiptを書いた後の処理でerrorが発生した場合，recorderはepisodeを保存済みとして報告し，errorの内容を警告に含めます．
 
 uploadや学習の前にsessionを終了し，`roboloom check-dataset` に `episode spool:` の通知がないか確認します．保存待ち・未確定のepisodeが残っていたら，同じdatasetを記録用に開き直して `quit` で復旧を完了し，再検査します．`--recover` が修復するのは途中のdataset書き込みです．[datasetの検査](check-and-train.md#check-dataset) を参照してください．
 
 同期保存にするには，[nodes/recorder.yaml](../reference/configuration/recorder.md#recorder) に `background_save: false` を指定します．`streaming_encoding: true` を使う場合もこの指定が必要です．
+
+### 記録開始の条件 { #recorder-start-checks }
+
+<span class="status status--mock">模擬のみ</span> doraのrecorderはepisodeの開始前に次の条件を確認します．
+
+| `start` を拒否する条件 | 対応 |
+| --- | --- |
+| datasetのあるfilesystemの空き容量が `min_free_gb`（既定は `10` GB）未満 | そのfilesystemに空き容量を確保します．recorderが十分な空き容量を報告すると `wait_ready()` を続行できます．直接呼んだ `start` が拒否された場合は再試行します．`min_free_gb: 0` でこの制限を無効にします． |
+| `pending_saves` が `max_pending_saves` に達した（background保存中の1件を含む） | 保存が1件終わってから `start` を再試行します． |
+| 今回の実行中に受け付けた保存が2回以上連続で失敗した | `wait_ready()` がこの上限に達したことを検知すると，直ちに `SessionError` になります．原因を解消し，同じdatasetで記録を再起動すると残ったepisodeを再試行します．同期保存と `save_id` があるbackground保存を数えます．集計対象の保存に成功すると連続失敗数は0に戻ります．起動時の再試行の結果は別途報告されます． |
 
 ### 実機での確かめ方 { #checking-on-hardware }
 
@@ -110,7 +122,7 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 - 保存待ちが `max_pending_saves` 件の状態でStartし，`N episodes are waiting to be saved (max_pending_saves M); wait, then retry start` が出ることを確かめます．
 - 保存待ちの処理が終わるとlogに `saved episode N '...'` が出ることを確かめます．
 - 保存待ちがある間に終了し，保存が終わってから操作画面が閉じることを確かめます．終了後に検査用datasetを調べます．
-- 保存に失敗した場合は，操作画面に `episode '...' was not saved: ...` がerrorとして出ることを確かめます．
+- 保存に失敗した場合は，操作画面に `episode #<n> '...' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` がerrorとして出ることを確かめます．
 
 ## 再開 { #resuming }
 
@@ -120,7 +132,7 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 - 保存が完了すると，そのepisodeのfileを閉じます．保存済みと報告されたepisodeは，そのあとprocessが強制終了されても読めます．
 - そのため，data・episodeのmetadata・動画は1 episodeにつき1 fileです（LeRobotで `resume` を繰り返したときと同じ配置）．Hubに上げる前にfileをまとめたい場合は，LeRobotの集約toolを使います．
-- 保存が失敗した場合（diskの空きがないなど）は，そのepisodeを破棄し，datasetを保存前の状態に戻します．それまでのepisodeは残り，次のepisodeを記録できます．
+- 保存が失敗した場合（diskの空きがないなど）は，datasetを保存前の状態に戻します．[background保存](#background-saving) に失敗したepisodeはspoolに残ります．同期書き込みに失敗したepisodeは破棄します．
 - datasetへの書き込みの途中でprocessが止まった場合は，記録再開時または `check-dataset --recover` で保存journalを使って途中の書き込みを戻します．[background保存](#background-saving) で受け付け済みのepisodeは，記録再開時にspoolから取り込み直します．
 - 動画の長さがepisodeの行数と合わない場合（画像を書けなかったなど）は，保存の失敗として扱います．
 - 対象はprocessの異常終了です．電源断までは保証しません（LeRobotがfileをdiskへ同期しないため）．

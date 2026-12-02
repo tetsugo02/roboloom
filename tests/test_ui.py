@@ -1,20 +1,110 @@
 import json
 import time
+from unittest.mock import Mock, call
 
 import pytest
+from conftest import make_fake_session
 from rich.console import Console
 
+from roboloom.cli import _plain_loop
 from roboloom.config import load_config
 from roboloom.controllers.joint import JointController
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.core.status import StatusReporter
+from roboloom.runtime.node import COMMANDS
+from roboloom.runtime.session import EpisodeResult, Session, SessionError
 from roboloom.ui.client import SessionClient
 from roboloom.ui.live import LineEditor
 from roboloom.ui.models import NodeSnapshot
 from roboloom.ui.presenters import present
+from roboloom.ui.record import record
 from roboloom.ui.render import RENDERERS, describe_report, render
 
 S = 1_000_000_000
+
+
+@pytest.mark.parametrize("end", ["quit", EOFError, KeyboardInterrupt])
+def test_plain_loop_leaves_shutdown_to_session(end, monkeypatch, capsys):
+    session = Mock(spec=Session)
+    session.alive = True
+    session.client = Mock(spec=SessionClient)
+    session.reports.return_value = []
+    read = Mock(return_value=end) if isinstance(end, str) else Mock(side_effect=end)
+    monkeypatch.setattr("builtins.input", read)
+
+    _plain_loop(session)
+
+    session.client.send.assert_not_called()
+    help_line = capsys.readouterr().out.strip().removeprefix("Commands: ")
+    usages = {
+        "start": "start <task>",
+        "save": "save [success|failure]",
+        "home": "home [pose]",
+    }
+    assert help_line.split(", ") == [usages.get(cmd, cmd) for cmd in COMMANDS]
+
+
+@pytest.mark.parametrize(
+    ("line", "task", "error"),
+    [
+        ("start pick", "pick", SessionError("start: disk full")),
+        ("start", "", ValueError("task is required")),
+    ],
+)
+def test_plain_loop_routes_start_through_session(
+    line, task, error, monkeypatch, capsys
+):
+    session = Mock(spec=Session)
+    session.alive = True
+    session.client = Mock(spec=SessionClient)
+    session.reports.return_value = []
+    session.start.side_effect = [error, None]
+    monkeypatch.setattr(
+        "builtins.input", Mock(side_effect=[line, "start place object", "quit"])
+    )
+
+    _plain_loop(session)
+
+    assert session.start.call_args_list == [call(task), call("place object")]
+    session.client.send.assert_not_called()
+    output = capsys.readouterr()
+    assert output.out.splitlines()[1:] == [
+        f"error: {error}",
+        "recording 'place object'",
+    ]
+    assert output.err == ""
+
+
+def test_plain_record_prints_initial_and_per_episode_wait_reasons(
+    tmp_path, monkeypatch, capsys
+):
+    session = make_fake_session(tmp_path)
+    reasons = [
+        "free space on the dataset's disk",
+        "align the leader",
+        "wait for a save",
+    ]
+    pending_reasons = iter(reasons)
+
+    def wait_ready(timeout, *, on_wait):
+        on_wait(next(pending_reasons))
+
+    monkeypatch.setattr(session, "wait_ready", wait_ready)
+    monkeypatch.setattr(session, "start", Mock())
+    monkeypatch.setattr(
+        session, "stop", Mock(return_value=EpisodeResult("task", False, 1))
+    )
+    monkeypatch.setattr(
+        session, "save", Mock(return_value=EpisodeResult("task", True, 1, 0))
+    )
+
+    record(session, "task", 0, episodes=2)
+
+    output = capsys.readouterr()
+    assert [
+        line for line in output.out.splitlines() if line.startswith("waiting:")
+    ] == [f"waiting: {reason}" for reason in reasons]
+    assert output.err == ""
 
 
 def text_of(renderable) -> str:
@@ -149,6 +239,24 @@ def test_report_lines():
     )
 
 
+def test_raw_background_save_failure_renders_the_cause_and_kept_path_once():
+    line = describe_report(
+        {
+            "command": "saved",
+            "save_id": -1,
+            "task": "pick",
+            "error": "the episode was not saved (OSError: disk full); it is kept in spool/1",
+            "cause": "OSError: disk full",
+            "kept": "spool/1",
+        }
+    )
+    assert line.style == "bold red"
+    assert line.plain == (
+        "episode 'pick' was not saved (OSError: disk full); kept in spool/1, "
+        "retried the next time the dataset is opened for recording"
+    )
+
+
 def test_line_editor_and_client_files(tmp_path):
     editor = LineEditor()
     assert [editor.feed(c) for c in "stoq\x7fp"] == [None] * 6 and editor.feed(
@@ -205,6 +313,15 @@ def test_viewer_presentation_values(link_fields, link_values):
     assert description.state == "viewing"
     assert description.explanation.plain == "streams=2  drawn=8  errors=0"
     assert description.values == (("target", target), *link_values)
+
+
+def test_recorder_presentation_rounds_disk_space_down():
+    node = NodeSnapshot(
+        "recorder", "recorder", fields={"free_gb": 9.98, "min_free_gb": 10}
+    )
+
+    assert present(node).values == (("free_gb", "9.9"), ("min_free_gb", "10"))
+    assert node.fields["free_gb"] == 9.98
 
 
 def styles_of(text) -> dict[str, str]:

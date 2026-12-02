@@ -12,6 +12,7 @@
 | `streaming_encoding` | 真偽値 | `false` | — | LeRobotのstreaming encoderは一度に1 episodeを扱う．`true` と `background_save: true` の併用は `ConfigError` |
 | `background_save` | 真偽値 | `true` | — | dora recorderでepisodeを保存待ちに入れる．`false` では書き込みが終わるまで `save` は戻らない．PiPERとRakuda2のtemplateに設定済み．[background保存](../../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> |
 | `max_pending_saves` | 1以上の整数 | `2` | episode | 保存中の1件を含め，この件数に達すると `start` を拒否する．PiPERとRakuda2のtemplateに設定済み <span class="status status--mock">模擬のみ</span> |
+| `min_free_gb` | 0以上の有限な数値 | `10` | GB (10⁹ bytes) | datasetのあるfilesystemの空き容量がこの値を下回ると，doraのrecorderが `start` を拒否する．`0` で制限を無効にする <span class="status status--mock">模擬のみ</span> |
 | `queue_s` | 数値 | `0.5` | s | recorderの入力queueに溜める時間（streamごと）．超えると古いsampleから捨てる |
 | `video_codec` | 文字列 | — | — | `storage: video` の画像のcodec（[下記](#video-codec)） |
 | `quality` | mapping | `{}` | — | 品質の警告の閾値（[下記](#quality)） |
@@ -29,6 +30,7 @@ image_writer_threads: 4
 streaming_encoding: false
 background_save: true
 max_pending_saves: 2
+min_free_gb: 10
 queue_s: 0.5
 quality:
   max_missing_rate: 0.05

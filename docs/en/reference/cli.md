@@ -48,6 +48,11 @@ A running `run` takes these operations from the operator screen or from [`robolo
 Textual shows state-specific action buttons and explains refusals. Ctrl-L opens the editable command input; Ctrl-G requests emergency stop. Ctrl-C and Ctrl-Q open the same exit dialog, initially selecting Cancel. See [Operator screen](operator-screen.md) for keys, panes, confirmations, fixed-duration modes, and extension contracts.
 
 `run --plain` retains line input; `record --plain` and `infer --plain` start episodes automatically. Non-TTY invocation follows the same path. The `--confirm` prompt requires a TTY on stdin. `tune-gravity` requires a TTY before device open. Python API Rich displays and prompts retain their existing behavior.
+
+When readiness takes at least 1 second, plain `record` and `infer` print `waiting: <reason>` to stdout. They then show the latest changed reason at most once every 5 seconds. <span class="status status--mock">Mock only</span>
+
+Plain mode prints session notes to stderr as `[level] note`. It waits for queued saves on exit, including after an interruption. If any queued saves fail, it prints a summary to stderr and exits with a non-zero status. Failed background saves show the retained spool path when available. <span class="status status--mock">Mock only</span>
+
 `stop` does not turn off torque. `FAULT` / `ESTOP` / `RELEASED` do not recover automatically. The start and shutdown procedure on hardware is in [Rakuda2: teleoperated collection](../tutorials/rakuda2/collect.md).
 
 ## Sensor selection { #sensor-selection }
@@ -170,7 +175,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to start |
-| `--plain` | flag | off | A line-by-line prompt instead of the fixed screen (no launcher either) |
+| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. `quit`, Ctrl-C, or EOF ends line input. On a TTY, when the devices require confirmation, the session prompts about torque and release before sending `quit`. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
 
 ```bash

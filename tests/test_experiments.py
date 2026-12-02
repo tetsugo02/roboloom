@@ -180,6 +180,7 @@ def test_home_name_reaches_plain_recording(
     assert load_experiment(file).home == "stow"
     session = Mock()
     session.process.returncode = 0
+    session.save_failures = []
     monkeypatch.setattr(Session, "launch", Mock(return_value=session))
     runner = Mock()
     monkeypatch.setattr(record, "record", runner)
@@ -201,6 +202,7 @@ def test_named_home_reaches_the_live_backend_without_the_launcher(
     backend = run_backend.call_args.args[0]
     assert backend.recording.home == "ready"
     session = Mock()
+    session.failed_nodes.return_value = []
     backend._prepare(session)
     backend._execute(session, "home stow")
     assert [call.kwargs for call in session.home.call_args_list] == [

@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import json
 import queue
+import shutil
 import subprocess
 import tempfile
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
 import pyarrow.parquet as pq
 import pytest
-from conftest import mock_project
+from conftest import mock_project, run_session_node
 from test_video_codec import (
     CAMERA,
     COLOURS,
@@ -26,6 +28,7 @@ from test_video_codec import (
     _streams,
 )
 
+from roboloom import cli
 from roboloom.config import load_config
 from roboloom.core.protocol import Publisher
 from roboloom.errors import Cancelled, ConfigError
@@ -36,6 +39,15 @@ from roboloom.runtime import node as runtime
 from roboloom.runtime.session import Session, SessionError
 
 S = 1_000_000_000
+FAILURE_CAUSE = (
+    "PermissionError: [Errno 13] Permission denied: 'meta/roboloom_saving.json.tmp'"
+)
+KEPT_PATH = "roboloom_spool/000001"
+RETRY = "retried the next time the dataset is opened for recording"
+FAILURE_ERROR = (
+    f"the episode was not saved ({FAILURE_CAUSE}); it is kept in {KEPT_PATH} and "
+    f"{RETRY}; the episodes saved before it are intact"
+)
 
 
 def _writer(tmp_path) -> EpisodeRecorder:
@@ -129,13 +141,17 @@ def test_queue_order_and_episode_records(tmp_path):
 
 
 @pytest.mark.parametrize("where", ["import", "save"])
-def test_dropped_episode_does_not_contaminate_the_next_save(
+def test_failed_episode_is_kept_and_does_not_contaminate_the_next_save(
     tmp_path, monkeypatch, where
 ):
     writer = _writer(tmp_path)
-    _stopped(writer, S, "broken")
+    _stopped(writer, S, "already saved")
+    (previous,) = _save(writer, writer.enqueue())
+    assert previous["index"] == 0
+    writer = _writer(tmp_path)
+    _stopped(writer, 2 * S, "broken")
     first = writer.enqueue()
-    _stopped(writer, 2 * S, "next")
+    _stopped(writer, 3 * S, "next")
     second = writer.enqueue()
 
     if where == "import":
@@ -149,12 +165,29 @@ def test_dropped_episode_does_not_contaminate_the_next_save(
         monkeypatch.setattr(writer.dataset.writer, "_save_episode_video", fail_video)
 
     broken, saved = _save(writer, first, second)
-    assert broken["task"] == "broken" and broken["dropped"] and broken["error"]
-    assert saved["task"] == "next" and saved["index"] == 0
+    assert broken["task"] == "broken" and broken["kept"] == str(first)
+    assert saved["task"] == "next" and saved["index"] == 1
     root = Path(writer.cfg.output)
-    assert _streams(root) == [("h264", len(COLOURS))]
-    assert check_dataset(root).ok and episodes.read(root)[0]["task"] == "next"
-    assert not first.exists() and not second.exists()
+    assert _streams(root) == [("h264", len(COLOURS))] * 2
+    assert [entry["task"] for entry in episodes.read(root).values()] == [
+        "already saved",
+        "next",
+    ]
+    assert spool.ready(root) == spool.failed(root) == [first]
+    (failure,) = spool.metadata(first)["failures"]
+    assert broken["cause"] == failure["error"]
+    assert broken["error"] == (
+        f"the episode was not saved ({failure['error']}); it is kept in {first} and "
+        f"{RETRY}; the episodes saved before it are intact"
+    )
+    assert datetime.fromisoformat(failure["at"]).tzinfo == UTC
+    checked = check_dataset(root)
+    assert checked.ok and checked.episodes == 2 and not second.exists()
+    assert (
+        f"1 episodes failed to save and are kept in roboloom_spool "
+        f"(last error: {failure['error']}); recording into the dataset again retries "
+        "them; delete roboloom_spool/<seq> to drop one"
+    ) in checked.notes
 
 
 def test_discard_and_label_validation(tmp_path):
@@ -198,6 +231,10 @@ def test_spool_surfaces_image_write_failure_at_close(tmp_path, monkeypatch):
         ("max_pending_saves: 0", "max_pending_saves must be an integer"),
         ("max_pending_saves: true", "max_pending_saves must be an integer"),
         ("max_pending_saves: 2.5", "max_pending_saves must be an integer"),
+        ("min_free_gb: -1", "min_free_gb must be a finite number"),
+        ("min_free_gb: true", "min_free_gb must be a finite number"),
+        ("min_free_gb: .inf", "min_free_gb must be a finite number"),
+        ("min_free_gb: '2'", "min_free_gb must be a finite number"),
         ("background_save: nope", "background_save must be a bool"),
     ],
 )
@@ -238,8 +275,9 @@ def _node(monkeypatch, cfg, run):
         deadline = time.monotonic() + 20
         while (left := deadline - time.monotonic()) > 0:
             name, report = outputs.get(timeout=left)
+            values = report["fields"] if name == "status" else report
             if name == output and all(
-                report.get(key) == value for key, value in fields.items()
+                values.get(key) == value for key, value in fields.items()
             ):
                 return report
         pytest.fail(f"no {output} with {fields}")
@@ -262,7 +300,7 @@ def _node(monkeypatch, cfg, run):
     thread = threading.Thread(target=loop)
     thread.start()
     try:
-        run(command, receive)
+        return run(command, receive)
     finally:
         command("quit")
         thread.join(25)
@@ -278,6 +316,16 @@ def test_recorder_recovers_prunes_and_drains_while_taking_events(tmp_path, monke
     _stopped(writer, 2 * S, "never accepted")
     assert writer.spool is not None
     unfinished = writer.spool.path
+
+    def fail_import(*_):
+        raise OSError("temporary read failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spool, "rows", fail_import)
+        for attempt in range(2):
+            with pytest.raises(SaveFailed, match="temporary read failure"):
+                writer.save_spooled(ready)
+            assert len(spool.metadata(ready)["failures"]) == attempt + 1
     writer.close()  # process exit leaves both directories behind
     checked = check_dataset(Path(writer.cfg.output))
     assert checked.ok and any(
@@ -305,7 +353,10 @@ def test_recorder_recovers_prunes_and_drains_while_taking_events(tmp_path, monke
     def run(command, receive):
         try:
             note = receive("report", level="warn")["note"]
-            assert "1 episodes left from an interrupted run" in note
+            assert (
+                note
+                == "1 episodes left from an earlier run are being saved (1 failed before)"
+            )
             assert saving.wait(10) and not unfinished.exists()
             command("start", task="during save", id=1)
             assert receive("report", command="start", id=1)["ok"]
@@ -322,6 +373,7 @@ def test_recorder_recovers_prunes_and_drains_while_taking_events(tmp_path, monke
 
     _node(monkeypatch, writer.cfg, run)
     assert not ready.exists() and not journal.recover(Path(writer.cfg.output))
+    assert spool.failed(Path(writer.cfg.output)) == []
     assert episodes.read(Path(writer.cfg.output))[0]["task"] == "interrupted"
 
 
@@ -338,6 +390,33 @@ def test_commit_receipt_prevents_reimport_if_cleanup_is_interrupted(
     assert spool.ready(Path(writer.cfg.output)) == []
     spool.prune(Path(writer.cfg.output))
     assert not path.exists() and check_dataset(Path(writer.cfg.output)).episodes == 1
+
+
+def test_error_after_commit_reports_saved_episode_and_removes_spool(
+    tmp_path, monkeypatch
+):
+    writer = _writer(tmp_path)
+    _stopped(writer, S)
+    path = writer.enqueue()
+    commit = journal.commit
+
+    def commit_then_fail(root, receipt):
+        commit(root, receipt)
+        assert receipt.is_file()
+        raise OSError("post-commit bookkeeping failed")
+
+    monkeypatch.setattr(journal, "commit", commit_then_fail)
+    (report,) = _save(writer, path)
+
+    assert report["index"] == 0 and report["episodes"] == 1
+    assert report["saved_frames"] == len(COLOURS)
+    assert report["level"] == "warn"
+    assert "episode 'colours' was saved" in report["note"]
+    assert "OSError: post-commit bookkeeping failed" in report["note"]
+    assert "error" not in report and "kept" not in report
+    assert not path.exists()
+    checked = check_dataset(writer.cfg.output)
+    assert checked.ok and checked.episodes == 1
 
 
 def test_stop_spool_close_failure_drops_the_episode(tmp_path, monkeypatch):
@@ -364,21 +443,30 @@ def test_stop_spool_close_failure_drops_the_episode(tmp_path, monkeypatch):
     _node(monkeypatch, cfg, run)
 
 
-def test_failed_save_is_not_masked_by_a_spool_remove_failure(tmp_path, monkeypatch):
+def test_failed_save_is_not_masked_by_a_spool_metadata_write_failure(
+    tmp_path, monkeypatch
+):
     writer = _writer(tmp_path)
     try:
         _stopped(writer, S, "broken")
         path = writer.enqueue()
         (path / CAMERA / "frame-000001.png").unlink()  # the import fails mid-row
 
-        def fail_remove(_):
-            raise OSError("read-only file system")
+        metadata = (path / spool.METADATA).read_bytes()
+        replace = journal.atomic_replace
 
-        monkeypatch.setattr(spool, "remove", fail_remove)
-        with pytest.raises(SaveFailed, match="not saved and is dropped"):
+        def fail_rewrite(target, data):
+            if target == path / spool.METADATA:
+                raise OSError("read-only file system")
+            replace(target, data)
+
+        monkeypatch.setattr(journal, "atomic_replace", fail_rewrite)
+        monkeypatch.setattr(spool, "remove", Mock(side_effect=AssertionError))
+        with pytest.raises(SaveFailed, match="FileNotFoundError.*it is kept in"):
             writer.save_spooled(path)
-        assert not (path / spool.METADATA).exists()
-        assert spool.ready(Path(writer.cfg.output)) == []
+        assert (path / spool.METADATA).read_bytes() == metadata
+        assert spool.ready(Path(writer.cfg.output)) == [path]
+        assert spool.failed(Path(writer.cfg.output)) == []
     finally:
         writer.close()
 
@@ -402,6 +490,197 @@ def test_start_limit_and_queued_state(tmp_path):
     assert runtime.next_episode_index({"episodes": 3}) == 3
     assert runtime.next_episode_index({"episodes": 3, "pending_saves": 2}) == 5
     assert runtime.next_episode_index({"pending_saves": 1}) is None
+
+
+@pytest.mark.parametrize("min_free_gb", [10, 0])
+def test_recorder_checks_dataset_disk_before_start(tmp_path, monkeypatch, min_free_gb):
+    cfg = _cfg(tmp_path)
+    cfg.recorder["min_free_gb"] = min_free_gb
+    real_usage = shutil.disk_usage
+
+    def disk_usage(path):
+        usage = real_usage(path)
+        if path == Path(cfg.output):
+            return usage._replace(free=9_980_000_000)
+        return usage
+
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    expected = (
+        "only 9.9 GB free on the dataset's disk (min_free_gb 10); "
+        "free space, then retry start"
+    )
+
+    def run(command, receive):
+        status = receive("status", state="idle")
+        assert status["fields"]["free_gb"] == 9.98
+        assert status["fields"]["min_free_gb"] == min_free_gb
+        warning = runtime.start_warning(cfg, {"recorder": {**status, "t_ns": S}}, S)
+        assert warning == (expected if min_free_gb else None)
+        command("start", task="next", id=1)
+        report = receive("report", command="start", id=1)
+        if min_free_gb:
+            assert report["error"] == expected
+            receive("status", state="idle")
+        else:
+            assert report["ok"]
+            command("discard", id=2)
+            assert receive("report", command="discard", id=2)["ok"]
+        return status
+
+    status = _node(monkeypatch, cfg, run)
+    if min_free_gb:
+        publisher = Publisher("recorder")
+        script = iter(
+            [
+                ("recorder_status", "status", status),
+                (None, None, None),
+                ("report", "report", {"command": "quit"}),
+            ]
+        )
+
+        def events(node, now):
+            name, kind, payload = next(script)
+            return name, publisher.make(kind, payload, now) if name else None
+
+        sent, reports, _, _, _ = run_session_node(
+            tmp_path,
+            monkeypatch,
+            [b"", b"start pick\n", b"quit\n"],
+            cfg=cfg,
+            events=events,
+        )
+        assert sent == [{"command": "quit", "task": ""}]
+        assert reports == [{"command": "start", "task": "pick", "warning": expected}]
+
+
+def test_failed_startup_imports_do_not_block_start(tmp_path, monkeypatch):
+    writer = _writer(tmp_path)
+    paths = []
+    for i, task in enumerate(("first", "second"), 1):
+        _stopped(writer, i * S, task)
+        path = writer.enqueue()
+        (path / CAMERA / "frame-000001.png").unlink()
+        paths.append(path)
+    writer.close()
+
+    def run(command, receive):
+        for task, path in zip(("first", "second"), paths, strict=True):
+            report = receive("report", command="saved", task=task)
+            assert report["save_id"] is None and report["kept"] == str(path)
+            assert "FileNotFoundError" in report["error"]
+        status = receive("status", state="idle", pending_saves=0)
+        assert status["fields"]["failed_saves"] == 0
+        assert status["fields"]["last_save_error"] == ""
+        assert (
+            runtime.start_warning(writer.cfg, {"recorder": {**status, "t_ns": S}}, S)
+            is None
+        )
+        command("start", task="new", id=1)
+        assert receive("report", command="start", id=1)["ok"]
+
+    _node(monkeypatch, writer.cfg, run)
+    assert spool.failed(Path(writer.cfg.output)) == paths
+    checked = check_dataset(writer.cfg.output)
+    assert checked.ok and any(
+        "2 episodes failed to save" in note for note in checked.notes
+    )
+
+
+def test_background_save_failures_block_start_until_a_queued_save_succeeds(
+    tmp_path, monkeypatch
+):
+    cfg = _cfg(tmp_path)
+    cfg.recorder["background_save"] = True
+    fail_second = threading.Event()
+    finish = threading.Event()
+    rows = spool.rows
+
+    def fail_or_wait(path, entry):
+        if entry["task"] == "second":
+            assert fail_second.wait(15)
+        if entry["task"] != "good":
+            raise OSError(f"cannot read {entry['task']}")
+        assert finish.wait(15)
+        return rows(path, entry)
+
+    monkeypatch.setattr(spool, "rows", fail_or_wait)
+
+    def run(command, receive):
+        def submit(task, ident):
+            command("start", task=task, id=ident)
+            assert receive("report", command="start", id=ident)["ok"]
+            command("stop", id=ident)
+            assert receive("report", command="stop", id=ident)["ok"]
+            command("save", id=ident)
+            assert receive("report", command="save", id=ident)["queued"]
+
+        try:
+            submit("first", 1)
+            assert receive("report", command="saved", task="first")["save_id"] == 1
+            submit("second", 2)
+            submit("good", 3)
+            fail_second.set()
+            second = receive("report", command="saved", task="second")
+            status = receive("status", failed_saves=2)
+            assert status["fields"]["last_save_error"] == second["cause"]
+            expected = (
+                f"the last 2 saves failed ({second['cause']}); the episodes are kept "
+                "in the spool: fix the cause (e.g. disk space) and restart to retry them"
+            )
+            assert (
+                runtime.start_warning(cfg, {"recorder": {**status, "t_ns": S}}, S)
+                == expected
+            )
+            command("start", task="blocked", id=4)
+            assert receive("report", command="start", id=4)["error"] == expected
+        finally:
+            fail_second.set()
+            finish.set()
+        assert receive("report", command="saved", task="good")["index"] == 0
+        status = receive("status", failed_saves=0, episodes=1)
+        assert status["fields"]["last_save_error"] == ""
+        assert (
+            runtime.start_warning(cfg, {"recorder": {**status, "t_ns": S}}, S) is None
+        )
+        command("start", task="next", id=5)
+        assert receive("report", command="start", id=5)["ok"]
+
+    _node(monkeypatch, cfg, run)
+
+
+def test_synchronous_save_failures_also_block_start(tmp_path, monkeypatch):
+    error = (
+        f"the episode was not saved and is dropped ({FAILURE_CAUSE}); "
+        "the episodes saved before it are intact"
+    )
+
+    def save(writer, *_):
+        writer.discard()
+        raise SaveFailed(error, cause=FAILURE_CAUSE)
+
+    monkeypatch.setattr(EpisodeRecorder, "save", save)
+
+    def run(command, receive):
+        for streak in (1, 2):
+            command("start", task="broken", id=streak)
+            assert receive("report", command="start", id=streak)["ok"]
+            command("stop")
+            assert receive("report", command="stop")["ok"]
+            command("save")
+            report = receive("report", command="save")
+            assert report["dropped"] and report["error"] == error
+            assert report["cause"] == FAILURE_CAUSE
+            status = receive("status", failed_saves=streak, state="idle")
+        warning = runtime.start_warning(cfg, {"recorder": {**status, "t_ns": S}}, S)
+        assert warning == (
+            f"the last 2 saves failed ({FAILURE_CAUSE}); "
+            "fix the cause (e.g. disk space) and restart recording"
+        )
+        command("start", task="blocked", id=3)
+        assert receive("report", command="start", id=3)["error"] == warning
+
+    cfg = _cfg(tmp_path)
+    _node(monkeypatch, cfg, run)
 
 
 class _Client:
@@ -453,7 +732,12 @@ class _Client:
             "recorder_t_ns": 20 + ident,
         }
         if index is None:
-            report.update(error="injected failure", dropped=True, total_episodes=3)
+            report.update(
+                error=FAILURE_ERROR,
+                cause=FAILURE_CAUSE,
+                kept=KEPT_PATH,
+                total_episodes=3,
+            )
         else:
             report.update(
                 index=index,
@@ -518,12 +802,178 @@ def test_wait_saves_aggregates_failures_after_the_other_saves(fake_session):
     with pytest.raises(SessionError, match="timed out"):
         session.wait_saves(timeout=0)
     client.complete(2, "good", 3)
-    with pytest.raises(SessionError, match="'bad': injected failure") as error:
+    with pytest.raises(SessionError) as error:
         session.wait_saves()
     assert error.value.report["results"][0].task == "good"
-    assert error.value.report["failures"][0]["dropped"]
-    assert any("episode 'bad' was not saved" in item.get("note", "") for item in notes)
+    failure = error.value.report["failures"][0]
+    assert failure["error"] == FAILURE_ERROR and failure["kept"] == KEPT_PATH
+    assert str(error.value) == f"queued saves failed: 'bad': {FAILURE_ERROR}"
+    message = f"episode #1 'bad' was not saved ({FAILURE_CAUSE}); kept in {KEPT_PATH}, {RETRY}"
+    assert {"note": message, "level": "error"} in notes
+    failures = session.save_failures
+    assert failures == [message]
+    failures.clear()
+    assert session.save_failures == [message]
     assert session.wait_saves() == []
+
+
+def test_legacy_save_failure_keeps_the_original_details_once(fake_session):
+    session, client = fake_session
+    listener = Mock()
+    session.listen(listener)
+    session._episode = "pick"
+    session.save()
+    listener.reset_mock()
+    client.complete(1, "pick")
+    del client.reports[-1]["cause"]
+
+    session.poll()
+
+    message = "episode #1 'pick'" + FAILURE_ERROR.removeprefix("the episode")
+    listener.assert_called_once_with({"note": message, "level": "error"})
+    assert session.save_failures == [message]
+
+
+@pytest.mark.parametrize(
+    ("save_id", "message"),
+    [
+        (
+            None,
+            "an episode left from an earlier run ('pick') was not saved: write failed",
+        ),
+        (-1, "episode 'pick' was not saved: write failed"),
+    ],
+)
+def test_save_failure_without_a_ticket(fake_session, save_id, message):
+    session, client = fake_session
+    listener = Mock()
+    session.listen(listener)
+    client.reports.append(
+        {
+            "command": "saved",
+            "save_id": save_id,
+            "task": "pick",
+            "error": "write failed",
+        }
+    )
+
+    session.poll()
+    session.poll()
+
+    listener.assert_called_once_with({"note": message, "level": "error"})
+    assert session.save_failures == [message]
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_plain_record_reports_queued_save_failure(
+    fake_session, tmp_path, monkeypatch, capsys, interrupted
+):
+    session, client = fake_session
+    config = mock_project(tmp_path) / "config.yaml"
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    monkeypatch.setattr(session, "wait_ready", Mock())
+    session.process.returncode = 0
+    client.reports.append({"level": "warn", "note": "recorder recovery note"})
+
+    def record(task, *args, **kwargs):
+        if client.after_quit is not None:
+            raise KeyboardInterrupt
+        session._episode = task
+        result = session.save()
+        if interrupted:
+            client.after_quit = lambda: client.complete(1, task)
+        else:
+            client.complete(1, task)
+        return result
+
+    monkeypatch.setattr(session, "record", record)
+    with pytest.raises(SystemExit) as error:
+        cli.main(
+            [
+                "record",
+                str(config),
+                "--plain",
+                "--task",
+                "pick",
+                "--seconds",
+                "1",
+                "--episodes",
+                "2" if interrupted else "1",
+            ]
+        )
+
+    message = f"episode #1 'pick' was not saved ({FAILURE_CAUSE}); kept in {KEPT_PATH}, {RETRY}"
+    stderr = capsys.readouterr().err
+    assert "[warn] recorder recovery note\n" in stderr
+    assert stderr.count(f"[error] {message}\n") == 1
+    assert error.value.code == f"error: 1 episodes were not saved:\n  {message}"
+
+
+def test_plain_run_waits_for_release_confirmation_and_tracks_its_saves(
+    fake_session, tmp_path, monkeypatch, capsys
+):
+    session, client = fake_session
+    config = mock_project(tmp_path) / "config.yaml"
+    session.cfg = load_config(config)
+    session.process.returncode = 0
+    events = []
+
+    def prompt(message):
+        assert "Enter ends with the torque off" in message
+        events.append("confirm release")
+        return ""
+
+    def send(line):
+        if line == "release" or line == "quit":
+            events.append(line)
+            if line == "quit":
+                client.complete(1, "pick")
+        else:
+            original_send(line)
+
+    original_send = client.send
+    session.operator = Mock()
+    session.operator.prompt.side_effect = prompt
+    monkeypatch.setattr(client, "send", send)
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["save success", "quit"]))
+
+    with pytest.raises(SystemExit, match="1 episodes were not saved"):
+        cli.main(["run", str(config), "--plain"])
+
+    assert events == ["confirm release", "release", "quit"]
+    stderr = capsys.readouterr().err
+    assert (
+        f"[error] episode #1 'pick' was not saved ({FAILURE_CAUSE}); kept in {KEPT_PATH}, {RETRY}\n"
+        in stderr
+    )
+    assert "earlier run" not in stderr
+
+
+def test_plain_record_formats_a_synchronous_write_failure(
+    fake_session, tmp_path, monkeypatch
+):
+    session, _ = fake_session
+    config = mock_project(tmp_path) / "config.yaml"
+    session.process.returncode = 0
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    monkeypatch.setattr(session, "wait_ready", Mock())
+    report = {
+        "command": "save",
+        "error": "the episode was not saved and is dropped (OSError: disk full)",
+        "cause": "OSError: disk full",
+        "dropped": True,
+    }
+    failure = SessionError(f"save: {report['error']}", report)
+    monkeypatch.setattr(session, "record", Mock(side_effect=failure))
+
+    with pytest.raises(SystemExit) as error:
+        cli.main(["record", str(config), "--plain", "--task", "pick", "--seconds", "1"])
+
+    assert (
+        error.value.code
+        == "error: the episode was not saved (OSError: disk full); dropped"
+    )
 
 
 def test_session_close_waits_for_the_recorder_to_finish(fake_session):
@@ -551,11 +1001,28 @@ def test_session_close_waits_for_the_recorder_to_finish(fake_session):
     assert any("saving 1 queued episodes" in item.get("note", "") for item in notes)
 
 
+def test_coordinator_assigns_ids_to_external_saves(tmp_path, monkeypatch):
+    sent, _, _, _, _ = run_session_node(
+        tmp_path,
+        monkeypatch,
+        [
+            b"save success\n",
+            b'{"id":7,"command":"save"}\n',
+            b"save failure\n",
+            b"quit\n",
+        ],
+    )
+
+    assert [request["id"] for request in sent if request["command"] == "save"] == [
+        -1,
+        7,
+        -2,
+    ]
+
+
 def test_coordinator_uses_save_reports_before_next_recorder_status(
     tmp_path, monkeypatch
 ):
-    from conftest import run_session_node
-
     cfg = _cfg(tmp_path)
     publisher = Publisher("recorder")
     script = iter(

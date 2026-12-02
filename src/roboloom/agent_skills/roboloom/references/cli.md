@@ -68,11 +68,23 @@ uv run roboloom session start handover          # from another terminal
 - Before a hardware launch from a terminal the CLI compares Dynamixel EEPROM with the
   chosen options and writes differences after confirmation (e.g. `gravity` changes the
   leader's Operating Mode).
-- `record --plain` / `infer --plain` and non-TTY runs start episodes automatically
+- `record` and `infer` start episodes automatically with `--plain` or without a TTY
   (still hardware unless `--mock`). With `--confirm`, plain mode requires a TTY on
   stdin. Reply `save`, `save success`, `save failure` or `discard` (`s` and `d`
-  also work). `run --plain` is line input.
-  `tune-gravity` refuses non-TTY.
+  also work). `tune-gravity` refuses non-TTY.
+- When readiness takes at least 1 second, plain `record` and `infer` print
+  `waiting: <reason>` to stdout. The latest changed reason appears at most once
+  every 5 seconds after that.
+- Plain mode prints Session notes to stderr as `[level] note`. It drains queued saves
+  on exit, including after an interruption. If any queued saves fail, it prints a
+  summary to stderr and exits with a non-zero status. Failed background saves include
+  the retained spool path when available (Mock only).
+- `run --plain` uses line input. `start <task>` waits for the result and prints
+  `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after
+  `start` was broadcast, the session sends `stop` (Mock only).
+  `quit`, Ctrl-C, or EOF hands shutdown to `Session.close()`.
+  On a TTY, when the devices require confirmation, the session asks about torque and
+  release before sending `quit`.
 
 Use `roboloom session [robot] home [NAME]` to move to the named pose. Omit `NAME`
 to use the configured defaults.
