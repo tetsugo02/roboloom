@@ -397,9 +397,42 @@ def test_old_policy_server_has_no_event_hooks(monkeypatch):
     address, thread = _serve(monkeypatch, Old(), clients=1)
     client = R.connect(address)
     assert client.hooks() == []
+    before = client.calls
+    assert client.describe_metadata() == {} and client.calls == before
     assert client.infer({"observation.state": np.ones(2)}).tolist() == [2.0, 2.0]
     client.close()
     thread.join(3)
+
+
+def test_server_policy_provenance_uses_address_and_server_description(
+    tmp_path, monkeypatch
+):
+    from test_policy_observation import _controller
+
+    class Described(Echo):
+        def options(self):
+            return {}
+
+        def describe(self):
+            assert self.spec is not None
+            return {"checkpoint_step": 50, "__array__": "ordinary metadata"}
+
+    address, thread = _serve(monkeypatch, Described())
+    _, controller = _controller(
+        tmp_path, backend="server", server={"address": address, "timeout_s": 2}
+    )
+    controller.load()
+    try:
+        assert controller.status()["policy"] == {
+            "backend": "server",
+            "server": {"address": address, "timeout_s": 2},
+            "describe": {"checkpoint_step": 50, "__array__": "ordinary metadata"},
+        }
+    finally:
+        assert isinstance(controller.policy, R.RemotePolicy)
+        controller.policy.close()
+        thread.join(3)
+    assert not thread.is_alive()
 
 
 def test_remote_event_forwarding_uses_call_lock(served):

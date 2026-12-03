@@ -41,6 +41,7 @@ from ..config import (
     load_experiment,
 )
 from ..control.homing import available_homes
+from ..controllers.policy import PolicyController
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
 from ..operator import Operator
@@ -93,8 +94,8 @@ class _NodeFailed(SessionError):
 
 
 class EpisodeFailed(SessionError):
-    """The episode could not go on (a controller failed, a follower latched FAULT or
-    ESTOP); it was discarded. A failed policy is ready again for the next episode."""
+    """A controller failed, a policy stopped unexpectedly, or a follower latched
+    FAULT or ESTOP. The episode was discarded."""
 
 
 class QueuedSaveError(SessionError):
@@ -230,14 +231,18 @@ def validate_flow(cfg: RobotConfig, directory: Path) -> Path:
     return flow
 
 
-def steps_done(status: Mapping[str, Any]) -> int:
-    """How many actions the policy has executed in the running episode, from the nodes'
-    status (`Session.status()`): the `step` a policy controller reports."""
-    counts = [
-        node.get("fields", {}).get("step")
-        for node in status.values()
-        if isinstance(node, Mapping)
-    ]
+def steps_done(status: Mapping[str, Any], episode: int | None = None) -> int:
+    """Largest reported action count in `Session.status()`.
+
+    With an episode ID, count only fields tagged with that ID. The default counts
+    all reported steps, including counts from the previous episode.
+    """
+    fields = (
+        node.get("fields", {}) for node in status.values() if isinstance(node, Mapping)
+    )
+    counts = (
+        f.get("step") for f in fields if episode is None or f.get("episode") == episode
+    )
     return max((int(c) for c in counts if isinstance(c, int | float)), default=0)
 
 
@@ -330,6 +335,7 @@ class Session:
         self._failed_log: _NodeFailureLog | None = None
         self._recorded: list[str] = []
         self._episode: str | None = None  # task of the episode in progress
+        self._episode_id: int | None = None
         self._saved = 0  # dataset episodes after this session's last save
         self._queued_saves: dict[int, _QueuedSave] = {}
         self._save_numbers = itertools.count(1)
@@ -452,7 +458,7 @@ class Session:
         }
         if policy:
             env["ROBOLOOM_POLICY"] = policy
-        if policy_kwargs:
+        if policy_kwargs is not None:
             env["ROBOLOOM_POLICY_KWARGS"] = json.dumps(policy_kwargs)
         command = [dora, "run", "--log-level", "error"]
         for key, value in env.items():
@@ -670,6 +676,11 @@ class Session:
                     episodes=progress["total_episodes"],
                 )
         return status
+
+    @property
+    def episode_id(self) -> int | None:
+        """ID of the last successful `start`, or None before the first start."""
+        return self._episode_id
 
     @property
     def pending_saves(self) -> int:
@@ -980,13 +991,29 @@ class Session:
                 raise SessionError(f"no answer to command {ident} within {timeout:g} s")
             time.sleep(0.05)
 
-    def _check_running(self) -> None:
-        """While an episode runs: the dataflow is alive, no controller failed and no
-        follower latched. Raises EpisodeFailed when the episode cannot go on."""
+    def _check_running(self) -> dict:
+        """Return the checked status while recording, or raise if the episode failed."""
         self._check_alive()
         status = self.status()
-        for name in self.cfg.controllers:
+        for name, controller in self.cfg.controllers.items():
             fields = status.get(name, {}).get("fields", {})
+            if (
+                isinstance(controller, PolicyController)
+                and self._episode_id is not None
+            ):
+                episode = fields.get("episode")
+                if episode is not None and episode != self._episode_id:
+                    continue  # status still belongs to a previous policy episode
+                ended = fields.get("ended")
+                if (
+                    episode == self._episode_id
+                    and fields.get("running") is False
+                    and ended not in ("stopped", "discarded")
+                ):
+                    reason = fields.get("stopped_by") or fields.get("error") or ended
+                    raise EpisodeFailed(
+                        f"{name} stopped during the episode: {reason or 'see its log'}"
+                    )
             if fields.get("state") == "failed":
                 raise EpisodeFailed(
                     f"{name} failed during the episode: "
@@ -999,6 +1026,7 @@ class Session:
                     f"{name} is {fields['mode']}"
                     + (f" ({fields['reason']})" if fields.get("reason") else "")
                 )
+        return status
 
     def start(self, task: str) -> None:
         """Start recording an episode of `task` and let the controllers drive.
@@ -1026,7 +1054,7 @@ class Session:
                 with contextlib.suppress(OSError, SessionError):
                     self.send("stop")
             raise
-        self._episode = task
+        self._episode, self._episode_id = task, ident
 
     def stop(self) -> EpisodeResult:
         """End the episode's recording; the result (not yet saved) has its metrics and
@@ -1391,13 +1419,14 @@ class Session:
         result either way).
 
         `on_wait` is passed to `wait_ready` before starting the episode.
-        `steps`: end as soon as the policy has executed this many actions (`steps_done`);
+        `steps`: end after this many policy actions in this episode (`steps_done`);
         `seconds` is then the longest the episode may take (`steps_timeout`).
 
         `task` is a string or a function of `EpisodeInfo`. `on_tick(status)` is called
         every `tick_s` while recording. Ctrl-C sends ESTOP before discarding the
-        episode and raises KeyboardInterrupt. A recording error, controller failure,
-        or follower latch also causes the episode to be discarded.
+        episode and raises KeyboardInterrupt. A recording error also discards the
+        episode. A controller failure, unexpected policy stop, or follower latch
+        discards the episode and raises `EpisodeFailed`.
         home=True first moves to the configured default poses. A pose name moves
         each homing pair to that pose before the episode starts.
         `label` is the verdict saved with the episode ("success" / "failure"), or a
@@ -1416,11 +1445,13 @@ class Session:
             discard_on_error = True
             end = time.monotonic() + seconds
             while time.monotonic() < end:
-                self._check_running()
-                status = self.status()
+                status = self._check_running()
                 if on_tick is not None:
                     on_tick(status)
-                if steps is not None and steps_done(status) >= steps:
+                if (
+                    steps is not None
+                    and steps_done(status, episode=self.episode_id) >= steps
+                ):
                     break
                 time.sleep(min(tick_s, max(0.0, end - time.monotonic())))
             stopped = self.stop()

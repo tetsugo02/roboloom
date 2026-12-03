@@ -137,11 +137,13 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 - 状態を見る：
   - `status()`：各nodeの最新の状態．
+  - `episode_id: int | None`：直近に成功した `start()` のcommand ID（読み取り専用）．初回の開始前は `None`．`stop()`・`save()`・`discard()` の後も参照できる．<span class="status status--mock">Mock only</span>
+  - `roboloom.runtime.session.steps_done(status, episode=None) -> int`：取得した状態に含まれる最大の `step`．episode中に `episode=s.episode_id` を渡すと，IDが一致するnodeの報告だけを数える．一致する報告が届くまではゼロを返す．`episode` を省略すると全報告を対象とする．<span class="status status--mock">Mock only</span>
   - `reports()`：未読の報告．robot のmodeの変化など．
   - `failed_nodes() -> list[str]` は `dora.log` の改行まで揃った行から，異常終了した node ID を発生順に重複なく返します．追記した byte を読み，log が短くなったときや置き換わったときは先頭から読みます． <span class="status status--mock">模擬のみ</span>
 - commandが拒否されたとき（leader が揃っていないなど）は，`SessionError` になります．
   - `start` は，記録中，`save`・`discard` を待つ停止中，同期保存中，または[記録開始の条件](../../data/recording.md#recorder-start-checks)を満たさないときに拒否されます．recorderが受けられなかった `start` がfollowerと方策に届いた場合は，それらも止めます．
-- `record` は，episodeの途中でcontrollerが失敗したとき（方策の例外など）と，followerがFAULT・ESTOPになったとき，そのepisodeを破棄して `EpisodeFailed`（`SessionError` の一種）を上げます．方策は次のepisodeでそのまま使えます．
+- `record` は，controllerが失敗した場合，followerがFAULT・ESTOPになった場合，または現在のepisodeで方策が途中停止した場合に，episodeを破棄して `EpisodeFailed`（`SessionError` の一種）を上げます．recorderが開始を受け付けた後の方策による開始拒否も検出します．teleopによる介入中はepisodeが続きます．<span class="status status--mock">Mock only</span>
 - node が異常終了しても dataflow が稼働中なら，`send()` で `stop`・`discard`・`save`・`release`・`quit` を送れます．`stop`・`discard`・`save` には稼働中の recorder が必要です．`send()` で送るほかの command は，node 名，log の path，直近の error 行を含む `SessionError` になります．`send()` が返した ID をそのまま `wait_report()` に渡すと，応答待ちにも同じ障害時の条件を適用します．`estop()` は FIFO に直接送ります． <span class="status status--mock">模擬のみ</span>
 - `record()` の途中で node が異常終了すると，recorder が稼働中なら episode を破棄し，`SessionError` を上げます．`close()` では未処理の episode を破棄し，指定に従って release と quit を送れます． <span class="status status--mock">模擬のみ</span>
 - `Session.launch` を呼んだprocessが終わると，どう終わった場合でも（強制終了，例外，端末を閉じた），dataflowは記録中のepisodeを破棄し，followerを保持させて終わります．`close()` を呼ばずに放置しても，robotが方策で動き続けることはありません．`multiprocessing` などで作った子processが残っている間は，終わったと見なされません．

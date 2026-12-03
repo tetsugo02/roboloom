@@ -37,7 +37,7 @@ Flags of commands that open devices:
 | `roboloom run [robot] [--plain]` | operator screen, many episodes | yes |
 | `roboloom record [robot] --task <text> --seconds <n> [--episodes 1] [--home [NAME]] [--confirm] [--plain]` | fixed-length episodes. `--home` uses the configured defaults and `--home NAME` selects a saved pose before each episode. Saves automatically by default. `--confirm` asks whether to save or discard after each episode (mock only). `--plain` waits for queued writes at the end and prints final results. The operator screen logs each result and drains the queue on exit ([background saving](recording.md#background-saving)) | yes |
 | `roboloom record\|infer --experiment <name\|file>` | run as the project's `configs/roboloom/<name>.yaml` says (robot, options, node settings such as the policy, dataset, task, length; see configuration.md); words on the command line win. `validate`, `check-dataset`, `label` take `--experiment` too | yes |
-| `roboloom infer [robot] --seconds <n> \| --steps <n> [--episodes 1] [--policy mod:fn] [--policy-kwargs JSON] [--task <text>] [--home [NAME]] [--confirm] [--plain]` | policy episodes (`--home`: the policy's default poses first, or `--home NAME` for a saved pose); enables option `policy`; saves only when given a task. `--confirm` requires a task from the command line or experiment file (mock only) | yes |
+| `roboloom infer [robot] --seconds <n> \| --steps <n> [--episodes 1] [--policy mod:fn] [--policy-kwargs JSON] [--task <text>] [--home [NAME]] [--confirm] [--plain]` | Policy episodes. Enables option `policy`. `--home` uses the policy's default poses or `--home NAME` selects a saved pose. A task enables saving and is required for `--confirm` (Mock only). `--steps` counts actions within each episode. An unexpected policy stop discards the episode and reports the reason (Mock only). | yes |
 | `roboloom session [robot] <start\|stop\|save\|discard\|estop\|release\|home\|quit\|teleop\|policy\|stop_teleop> [argument]` | send one operation to a running `run`. The argument is a task for `start`, a verdict for `save`, or a pose name for `home`. `save success` / `save failure` saves with the verdict. When every controller follows operator input, `teleop` / `stop_teleop` work outside an episode without recording (Mock only). `stop_teleop` is accepted outside an episode even when the followers already hold. A policy with `teleop:` also supports taking over and handing back to the policy. | no |
 | `roboloom serve-policy --experiment <experiment file>` or `--from <policy YAML>` or `<module:callable> [--kwargs JSON] [--address host:port] [--authkey-env VAR]` | serve a policy from this environment to a policy node with `backend: server` (the file's `factory`, `kwargs`, `server.address`) | no |
 | `roboloom check-dataset [robot\|dataset dir] [--with a,b] [--recover]` | checks dataset integrity (exit 1 if broken) and row validity, and reports spool episodes in notes. `--recover` rolls back an interrupted dataset write | no |
@@ -48,6 +48,10 @@ Flags of commands that open devices:
 `calibrate-joints`, `measure-travel`, `identify-gravity`, `commission`, `watchdog-test`,
 `tune-gravity`, `gravity-check` are Dynamixel-only. `commission`, `watchdog-test`,
 `check-hold`, `gravity-check` refuse mock configurations.
+
+`infer --plain` prints the selected policy factory or server address and any overridden
+kwargs. `--policy-kwargs '{}'` clears configured arguments. Evaluation saves include
+policy metadata (Mock only). See [recording.md](recording.md#what-a-completed-save-guarantees).
 
 ## Examples
 

@@ -113,7 +113,8 @@ streaming_encoding: false
   collect all outstanding results. See [python-api.md](python-api.md#fine-grained-control).
 - `meta/roboloom.json` holds the roboloom version, the unit of each `action` /
   `observation.state` entry, and each recording run's options and configuration
-  (`meta/roboloom_config/`).
+  (`meta/roboloom_config/`). A run with an explicit policy override has the overridden
+  `factory` or `kwargs` keys in `sessions[].policy` (Mock only).
 - After a dataset commit the recorder attempts to append one JSON line to
   `meta/roboloom_episodes.jsonl`: `episode`,
   `saved`, `task`, `frames`, `metrics`, `controllers` (each controller's status when
@@ -122,6 +123,11 @@ streaming_encoding: false
   `record(..., label=...)`, typed `save success`) or afterwards with
   `roboloom label [robot] <episode> success|failure` (appends a line; later lines win).
   Read it with `roboloom.recording.episodes.read(root)`; LeRobot ignores the file.
+- `controllers.<controller>.policy` contains the effective local factory, kwargs and
+  their sources, existing argument paths with sizes and modification times, and any
+  optional `describe()` output or error. A remote policy records the server settings
+  and description when available. File metadata is bounded and does not hash contents
+  (Mock only).
 - `roboloom check-dataset [robot|dataset dir]` reads a dataset only and lists what is
   broken (exit code 1), the share of rows whose `valid` is 0 and the count of verdicts. Run it before training
   and after a crash. **Do not repair a dataset by editing its files.**

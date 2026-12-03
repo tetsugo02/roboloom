@@ -227,6 +227,7 @@ def make_fake_session(
     session._failed_log = None
     session._recorded = []
     session._episode = None
+    session._episode_id = None
     session._saved = 0
     session._queued_saves = {}
     session._save_numbers = itertools.count(1)

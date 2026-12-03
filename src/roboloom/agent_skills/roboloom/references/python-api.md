@@ -41,6 +41,11 @@ def launch(  # Session.launch
   prompt. A `KeyboardInterrupt` escaping the `with` block calls `abort()` and
   propagates (Mock only).
 - `screen` reads no keys: `print()` and `input()` work in your script.
+- `policy` and `policy_kwargs` override the factory and its entire kwargs mapping
+  independently. Pass `policy_kwargs={}` to clear the configured arguments. Saved
+  episodes include the loaded policy metadata. A policy can add checkpoint or training
+  information with optional `describe() -> dict`, called once after setup including
+  `bind` (Mock only). See [recording.md](recording.md#what-a-completed-save-guarantees).
 
 ## Record
 
@@ -67,8 +72,9 @@ ends the wait immediately with `SessionError`. Low disk space can clear while wa
   A recording error discards the episode. Ctrl-C during an episode sends ESTOP
   before discarding and raises `KeyboardInterrupt` (Mock only).
 - Raises `EpisodeFailed` (a `SessionError`) and discards the episode when a controller
-  fails during it (the policy raised) or a follower latches FAULT/ESTOP. The policy is
-  ready for the next `record` without a restart.
+  fails, the policy stops unexpectedly or refuses a start after the recorder accepts
+  it, or a follower latches FAULT/ESTOP. Teleop interventions keep the episode running.
+  Unexpected policy stop detection is Mock only.
 - When the launching process ends in any way (killed too), the dataflow discards the
   running episode, the followers hold and it ends; `close()` is not what keeps a robot
   from running on.
@@ -78,7 +84,12 @@ ends the wait immediately with `SessionError`. Low disk space can clear while wa
   dataset name (e.g. `rakuda2-digit`), tasks saved in this session.
 - `home=True` moves to the configured default poses before recording. A string selects
   a named pose. `home=False` skips the move.
-- `steps` stops recording after that many policy actions, up to the `seconds` limit.
+- `steps` stops recording after that many policy actions in the current episode, up
+  to the `seconds` limit. In a progress callback, use
+  `roboloom.runtime.session.steps_done(status, episode=s.episode_id)` to count only
+  that episode's actions. `Session.episode_id` is the last successful start command
+  ID and stays available after save or discard. Without `episode`, `steps_done`
+  uses the largest step across all reported nodes (Mock only for episode filtering).
 - `label`: an evaluation verdict, `"success"` / `"failure"`, or a function of the
   stopped `EpisodeResult` returning one (None: none); `note`: free text. Both go to
   the dataset's `meta/roboloom_episodes.jsonl` ([recording.md](recording.md)).

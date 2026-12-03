@@ -388,7 +388,7 @@ class SessionBackend:
                 elapsed_s=elapsed if isinstance(elapsed, int | float) else None,
                 duration_s=plan.seconds if plan is not None and recording else None,
                 rows=rows if isinstance(rows, int) else None,
-                step=steps_done(status) if steps else None,
+                step=steps_done(status, episode=session.episode_id) if steps else None,
                 steps=steps or None,
                 saved_episodes=saved,
                 pending_saves=int(recorder.get("pending_saves") or 0),
@@ -608,10 +608,10 @@ class SessionBackend:
                     while (
                         time.monotonic() < end and not self._finish_recording.is_set()
                     ):
-                        session._check_running()
+                        status = session._check_running()
                         self._hand_over(session)
                         if plan.steps:
-                            done = steps_done(session.status())
+                            done = steps_done(status, episode=session.episode_id)
                         self._phase = progress(
                             self._index,
                             plan.episodes,

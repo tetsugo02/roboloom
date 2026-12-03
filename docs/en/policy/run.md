@@ -32,12 +32,22 @@ uv run roboloom infer piper-mock --seconds 20 \
 !!! note "Use absolute paths"
     The dataflow starts from a temporary directory. Give checkpoint paths in `--policy-kwargs` or in the policy YAML's `kwargs`, and `PYTHONPATH`, as absolute paths (`$PWD/...` in the shell). A relative path is resolved from the temporary directory, not the project, and is not found.
 
+## Recorded policy metadata <span class="status status--mock">Mock only</span> { #policy-metadata }
+
+- The launcher shows the selected factory, a known `--policy` override, or the server address. With `infer --plain`, the launch line also shows any overridden kwargs.
+- In `meta/roboloom_episodes.jsonl`, `controllers.<controller>.policy` records the factory and kwargs passed to it, with each source marked `config` or `override`. For a remote policy, the record contains the server address and configured connection settings. An optional `describe()` adds details about the loaded model, including on servers that support the call.
+- Existing file and directory strings inside nested kwargs contribute a `files` entry with a JSON Pointer key, the supplied and resolved paths, the lookup base (`absolute`, `cwd`, or `robot`), size in bytes, and mtime in UTC. Relative paths are checked in the policy node's working directory first, then in the robot directory. This lookup leaves the arguments passed to the factory intact.
+- For a directory, size is the sum of regular files scanned and mtime is their newest modification time, or the directory's own mtime if no files were found. The scan visits at most 10,000 entries per directory argument and skips nested symlinks. Up to 16 paths are recorded. Metadata limits can shorten values or omit entries, and `truncated: true` marks an incomplete result. File contents are left in place and are never hashed.
+- `meta/roboloom.json` also keeps the explicit factory or kwargs overrides in each run's `sessions[].policy` entry. See [Dataset metadata](../data/recording.md#metadata) and [Episode records](../data/recording.md#episode-records).
+
 ## Rate and steps { #rate-and-steps }
 
 - The policy node takes one action every `1/rate_hz`. When no action is queued, it calls `infer`.
 - Set `rate_hz` to the `dataset_fps` of the dataset the policy was trained on. Raising `rate_hz` to command faster would use up the actions faster than in training.
 - By default no command is sent during `infer` (synchronous; see [Asynchronous inference](async.md#asynchronous-inference)). When inference takes longer than `command_deadline_ms`, the followers go to HOLD and wait. The controller's row on the screen shows the inference time (`infer_ms`, `infer_max_ms`).
 - Between two actions, interpolated targets are sent ([Action interpolation](async.md#interpolation)).
+- With `--steps N --episodes M`, each episode counts its own policy actions from zero. If the time limit arrives first, progress reports the number reached in that episode. <span class="status status--mock">Mock only</span>
+- If the policy ends the episode on its own (for example, a follower stops reporting), the run discards it and shows the reason. The policy can start again in a new episode. A [teleop intervention](intervention.md#teleop) keeps the episode running and the step count advances again after handback. <span class="status status--mock">Mock only</span>
 
 ## Starting from a saved pose (home) { #home }
 
@@ -91,7 +101,7 @@ with Session.launch(
 ```
 
 - The sensors to observe (`observe`), the rate (`rate_hz`) and how many steps of a chunk run before the next is requested (`action_horizon`) are set in `nodes/policy.yaml`.
-- `wait_ready` stops at once with the reason when the policy did not load (including a `bind` that raised).
+- If the policy fails to load (including a `bind` that raised), `wait_ready` raises `SessionError` with the reason after the controller has reported a persistent failure.
 
 ## Sensor selection <span class="status status--mock">Mock only</span> { #sensor-selection }
 

@@ -227,15 +227,19 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to start |
 | `--seconds N` | float | this or `--steps` is required (or the experiment file) | Length of an episode, in seconds |
-| `--steps N` | int | — | End each episode after this many actions of the policy (at least 1; not together with `--seconds`) |
+| `--steps N` | int | — | End each episode after the policy executes this many actions in that episode (at least 1, mutually exclusive with `--seconds`). <span class="status status--mock">Mock only</span> |
 | `--episodes N` | int | 1 | Number of episodes |
 | `--home [NAME]` | flag or pose name | off | Move to the policy's default poses or the named pose before every episode ([policy home](../policy/run.md#home)). On a TTY the first move uses the same confirmation as [`record --home`](#record) <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | the YAML's `factory` | The callable returning the policy |
-| `--policy-kwargs JSON` | JSON | the YAML's `kwargs` | Its arguments |
+| `--policy-kwargs JSON` | JSON object | the YAML's `kwargs` | Replaces the factory arguments. Use `{}` to pass no arguments. <span class="status status--mock">Mock only</span> |
 | `--task TEXT` | str | — | Task given to the policy; with it, runs are saved |
 | `--confirm` | flag | off | Same prompt as [`record --confirm`](#record). Requires a task from `--task` or the experiment file. <span class="status status--mock">Mock only</span> |
-| `--plain` | flag | off | Start episodes automatically without the operator screen |
+| `--plain` | flag | off | Start episodes automatically without the operator screen. The launch line shows the factory or server address and any overridden kwargs. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
+
+| Episode failure | Behavior |
+| --- | --- |
+| The policy stops on its own or refuses a start after the recorder has accepted it | The episode fails and is discarded. The operator screen shows the reason and keeps the episode number for retry. `--plain` exits with the error. <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom infer --seconds 20 --policy my_lab.policies:load

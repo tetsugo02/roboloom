@@ -62,7 +62,9 @@ the actions keep their place in time. If the queue runs out first the followers 
 
 An observed input or sensor whose latest sample is older than the recorder's
 `max_age_ms.<node>` stops the policy (`stale_observation`: nothing is sent, the followers
-hold); once it is fresh again the policy restarts with `reset()`.
+hold); once it is fresh again the policy restarts with `reset()`. For an existing sync
+chunk, sample age excludes time the node spent blocked in that inference until a
+post-inference sample arrives. New inference always requires genuinely fresh samples.
 
 With `teleop:` the operator can drive the followers with the leader before an episode
 (session command `teleop`, nothing recorded; `stop_teleop` ends it), let the policy take over at `start`, take
@@ -295,8 +297,11 @@ class PolicyController(Controller):
         self.popped = 0  # actions executed since the episode started
         self.sampled = False  # this action period's frame is already in the history
         self.dropped = 0  # actions of the last chunk that came too late
+        self.stale_drops = 0  # chunks cut short by a stale observation this episode
+        self._sync_blocks: dict[str, tuple[int, int]] = {}
         self._parse_homes(cfg.get("home"))
         self.policy: Policy | None = None
+        self.provenance: dict[str, object] = {}
         self.sources: dict[str, Recordable] = {}  # set by `bind`
         self.dataset_fps = 30.0  # set by `bind`
         self.max_age_ms: dict[str, float] = {}  # per observed source, set by `bind`
@@ -307,6 +312,8 @@ class PolicyController(Controller):
         self.queue: deque[np.ndarray] = deque()
         self.task = ""
         self.episode_index: int | None = None
+        self.episode_id: int | None = None
+        self.ended: EndReason | Literal["refused"] | None = None
         self.dataset_root: str | None = None
         self.running = False
         self.state = "loading"
@@ -345,6 +352,7 @@ class PolicyController(Controller):
     def _clear(self) -> None:
         """Forget queued actions, the interpolation and the observation history."""
         self.queue.clear()
+        self._sync_blocks.clear()
         self.interpolator.reset()
         self.frames.clear()
         self.executed = None
@@ -584,22 +592,37 @@ class PolicyController(Controller):
     def load(self, factory: str | None = None, kwargs: dict | None = None) -> None:
         """Import and build the policy; `factory`/`kwargs` override the configuration."""
         from ..policy import load_policy
-        from ..policy.remote import connect
+        from ..policy.provenance import (
+            describe_policy,
+            local_policy,
+            snapshot_arguments,
+        )
+        from ..policy.remote import SERVER_KEYS, RemotePolicy, connect
 
         if self.backend == "server" and (factory or kwargs is not None):
             raise ConfigError(
                 f"{self.name}: with backend: server the policy server loads the "
                 "policy; --policy and --policy-kwargs have nothing to replace here"
             )
-        policy = (
-            connect(**self.server)
-            if self.backend == "server"
-            else load_policy(
-                factory or self.cfg["factory"],
-                self.cfg.get("kwargs", {}) if kwargs is None else kwargs,
-                search=[str(self.cfg.get("__robot_dir__") or "")],
+        local = None
+        if self.backend == "server":
+            policy: Policy = connect(**self.server)
+            server = self.server
+        else:
+            reference = factory or self.cfg["factory"]
+            arguments = (self.cfg.get("kwargs", {}) if kwargs is None else kwargs) or {}
+            robot_dir = str(self.cfg.get("__robot_dir__") or "")
+            local = (
+                reference,
+                snapshot_arguments(arguments),
+                {
+                    "factory": "override" if factory else "config",
+                    "kwargs": "override" if kwargs is not None else "config",
+                },
+                robot_dir,
             )
-        )
+            policy = load_policy(reference, arguments, search=[robot_dir])
+            server = {key: arguments[key] for key in SERVER_KEYS if key in arguments}
         options = getattr(policy, "options", None)
         if callable(options):  # what the model needs, stated by the policy itself
             wanted = options()
@@ -623,6 +646,17 @@ class PolicyController(Controller):
         except BaseException:
             self.policy = None
             raise
+        if isinstance(policy, RemotePolicy):
+            provenance: dict[str, object] = {
+                "backend": "server",
+                "server": {**server, "address": policy.address},
+            }
+            description = policy.describe_metadata()
+        else:
+            assert local is not None
+            provenance = local_policy(*local)
+            description = describe_policy(policy)
+        self.provenance = provenance | description
         self.state = "ready"
 
     def _bind_hooks(self) -> None:
@@ -697,12 +731,20 @@ class PolicyController(Controller):
             inference=self.inference,
         )
 
-    def start(self, task: str, episode_index: int | None = None) -> None:
+    def start(
+        self,
+        task: str,
+        episode_index: int | None = None,
+        episode_id: int | None = None,
+    ) -> None:
         """Start after the previous end event; refuse a blocked start after 60 s."""
         if self.policy is None:
             raise RuntimeError("policy not loaded")
         if self.running:
             raise RuntimeError("an episode is already running")
+        self.episode_id, self.ended = episode_id, None
+        self.popped = self.hook_steps = 0
+        self.stale_drops = 0
         self._settle()
         started_at, t0 = time.time(), time.monotonic()
         # The barrier queues behind the preceding EpisodeEnded on each step hook.
@@ -712,7 +754,6 @@ class PolicyController(Controller):
         )
         self.policy.reset()
         self.hooks.reset_stats()
-        self.popped = self.hook_steps = 0
         self.task, self.episode_index, self.running = task, episode_index, True
         self._clear()
         self.stale, self.error = False, ""
@@ -731,6 +772,8 @@ class PolicyController(Controller):
 
     def stop(self, reason: EndReason = "stopped", error: str = "") -> None:
         """End once, without blocking the control thread on event handlers."""
+        if self.running or (self.episode_id is not None and self.ended is None):
+            self.ended = reason
         self.running = False
         self.control = ""
         self._clear()
@@ -765,6 +808,13 @@ class PolicyController(Controller):
         self.hooks.log_stats()
         self.hooks.emit(event, settle=settle)
 
+    def refuse_start(self, episode_id: int | None, error: str) -> None:
+        """Report the refused start to the session and leave commands stopped."""
+        if self.running or self.control:
+            self.stop("interrupted", error)
+        self.episode_id, self.ended, self.error = episode_id, "refused", error
+        self.popped = self.stale_drops = 0
+
     def fail(self, error: str) -> None:
         """Fail the episode; commands stop and the followers hold."""
         self.stop("failed", error)
@@ -782,6 +832,9 @@ class PolicyController(Controller):
 
     def observe(self, name: str, msg: Envelope) -> None:
         self.latest[name] = msg
+        block = self._sync_blocks.get(name)
+        if block is not None and msg.t_capture_ns >= block[1]:
+            del self._sync_blocks[name]
         if name in self.followers:
             self.received[name] = time.monotonic_ns()
 
@@ -856,13 +909,32 @@ class PolicyController(Controller):
             _hold=self.hold,
         )
 
-    def _stale_sources(self, now: int) -> list[str]:
+    def _stale_sources(self, now: int, *, queued: bool = False) -> list[str]:
         """Observed inputs and sensors whose latest sample is older than `max_age_ms`."""
-        return [
-            name
-            for name, age in self.max_age_ms.items()
-            if name in self.latest and now - self.latest[name].t_capture_ns > age * 1e6
-        ]
+        old = []
+        for name, max_age in self.max_age_ms.items():
+            sample = self.latest.get(name)
+            if sample is None:
+                continue
+            capture = sample.t_capture_ns
+            age_ns = now - capture
+            if queued and (block := self._sync_blocks.get(name)) is not None:
+                began, ended = block
+                # A queued chunk can outlast the backlog caused by its own inference.
+                # Count time before and after that block, so a frozen input still ages.
+                age_ns -= max(0, min(now, ended) - max(began, capture))
+            if age_ns > max_age * 1e6:
+                old.append(name)
+        return old
+
+    def _hold_stale(self, sources: list[str]) -> None:
+        if self.queue or not self.interpolator.needs_new_action():
+            self.stale_drops += 1
+        self._clear()
+        if not self.stale:
+            self._event(ObservationStale(tuple(sources)))
+        self.stale = True
+        self.state, self.error = "stale_observation", f"{sources[0]} is stale"
 
     def _remember(self, observation: dict[str, Any], held: np.ndarray) -> None:
         """Add this action period's frame to the history (the first one fills it)."""
@@ -894,15 +966,9 @@ class PolicyController(Controller):
             for s in states.values()
         ):
             return {}
-        # checked on every command, also between two actions: the steps toward an
-        # action inferred from a sample that has since gone stale are not sent either
-        old = self._stale_sources(now)
-        if old:  # e.g. a frozen camera: never act on what is no longer there
-            self._clear()
-            if not self.stale:
-                self._event(ObservationStale(tuple(old)))
-            self.stale = True
-            self.state, self.error = "stale_observation", f"{old[0]} is stale"
+        # Check on every command, including the interpolation between actions.
+        if old := self._stale_sources(now, queued=True):
+            self._hold_stale(old)
             return {}
         if self.interpolator.needs_new_action():
             if self.stale:  # fresh again: the policy starts over
@@ -931,6 +997,16 @@ class PolicyController(Controller):
                 if observation is None:
                     self.state = "waiting_observation"
                     return {}
+                if wanted and self.inference == "sync":
+                    checked_at = time.monotonic_ns() if now_ns is None else now
+                    if self._stale_sources(checked_at):
+                        # Never extend the allowance by starting a new inference on
+                        # an old sample, even if the last chunk has just run out.
+                        if old := self._stale_sources(checked_at, queued=True):
+                            self._hold_stale(old)
+                        else:
+                            self.state = "waiting_observation"
+                        return {}
                 if self.history > 1 and not self.sampled:
                     self._remember(observation, held)
                     self.sampled = True
@@ -939,9 +1015,14 @@ class PolicyController(Controller):
                         self.policy, self._with_history(observation), self.popped
                     )
                 elif wanted:
-                    t0 = time.perf_counter()
-                    actions = self.policy.infer(self._with_history(observation))
-                    self._queue(actions, (time.perf_counter() - t0) * 1000)
+                    observation = self._with_history(observation)
+                    began = time.monotonic_ns() if now_ns is None else now
+                    t0 = time.perf_counter_ns()
+                    actions = self.policy.infer(observation)
+                    elapsed = time.perf_counter_ns() - t0
+                    ended = time.monotonic_ns() if now_ns is None else began + elapsed
+                    self._sync_blocks = dict.fromkeys(self.max_age_ms, (began, ended))
+                    self._queue(actions, elapsed / 1e6)
                     if now_ns is None:  # infer took time
                         now = time.monotonic_ns()
             if not self.queue:  # async: the chunk is not there yet; the followers hold
@@ -1059,13 +1140,27 @@ class PolicyController(Controller):
             "queued": len(self.queue),
             "interpolation": self.multiplier,
             "step": self.popped,  # actions executed since the episode started
+            "episode": self.episode_id,
+            "running": self.running,
+            "stale_drops": self.stale_drops,
         }
+        if self.ended is not None:
+            out["ended"] = self.ended
+        if self.policy is not None and self.provenance:
+            out["policy"] = self.provenance
         if self.inference == "async":
             out["inference"] = "async"
             out["dropped"] = self.dropped
         if self.infer_ms:
             out["infer_ms"] = round(self.infer_ms[-1], 1)
             out["infer_max_ms"] = round(max(self.infer_ms), 1)
+            if self.inference == "sync" and self.max_age_ms:
+                name = min(self.max_age_ms, key=self.max_age_ms.__getitem__)
+                age = self.max_age_ms[name]
+                if self.infer_ms[-1] > age:
+                    out["slow_inference"] = (
+                        f"{self.infer_ms[-1]:.1f} ms > max_age_ms.{name} {age:g} ms"
+                    )
         if self.hooks.entries:
             out.update(self.hooks.status())
         if self.teleop:

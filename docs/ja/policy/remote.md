@@ -56,6 +56,8 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 
 <span class="status status--mock">Mock only</span>
 
-connect 時の `capabilities` は `{"protocol": 2, "events": [...], "step_hooks": [...]}` を返します．call を拒否する古い server は event を提供しません．空でない `step_hooks` は load を拒否します．`hooks:` の local factory に移すか `backend: process` にします．空でない `writes` を持つ `from: policy` と `backend: server` の組み合わせは configuration load 時に拒否します．
+connect 時の `capabilities` は `{"protocol": 2, "events": [...], "step_hooks": [...], "describe": true}` を返します．call を拒否する古い server は event を提供しません．空でない `step_hooks` は load を拒否します．`hooks:` の local factory に移すか `backend: process` にします．空でない `writes` を持つ `from: policy` と `backend: server` の組み合わせは configuration load 時に拒否します．
+
+serverが `describe` に対応している場合，nodeは `bind` の後に方策の任意の `describe()` の結果を取得します．古いserverでも推論でき，episodeの記録にはserverの接続設定が残ります．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
 
 `RemotePolicy.hooks()` は lifecycle-only の `RemoteEvents` hook を提供し，inference と同じ call lock の下で `{"type": event.kind, **asdict(event)}` を送ります．server は policy の hook に dispatch します．step hook とその observation は policy teleop 中も local node に残します．[hooks](hooks.md) と [threading](../explanation/hooks.md#threading) を参照してください．

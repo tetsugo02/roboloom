@@ -6,7 +6,7 @@ Keys of the node YAML files that `recorder:` and `session:` of `config.yaml` poi
 
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
-| `max_age_ms` | `{node: value}` | required | ms | Per node, the oldest sample a row may use. Every input, follower, sensor and `record: true` estimator needs an entry. A row with only older samples is missing (`valid` 0) ([Missing data](../../data/format.md#missing-data)) |
+| `max_age_ms` | `{node: value}` | required | ms | Per node, the oldest sample a row may use. Every input, follower, sensor and `record: true` estimator needs an entry. A row with only older samples is missing (`valid` 0) ([Missing data](../../data/format.md#missing-data)). The policy checks the same limits for its observed inputs and sensors before starting inference. [Policy freshness and status](policy.md#inference) |
 | `grace_ms` | number | `500` | ms | How long a row waits for a silent follower before it is final |
 | `image_writer_threads` | integer | `4` | threads | Threads of LeRobot's image writer and, with background saving, the spool image writer |
 | `streaming_encoding` | boolean | `false` | — | LeRobot's streaming encoder holds one episode at a time. `true` with `background_save: true` raises `ConfigError` |

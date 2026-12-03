@@ -56,6 +56,8 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 
 <span class="status status--mock">Mock only</span>
 
-At connect, `capabilities` replies with `{"protocol": 2, "events": [...], "step_hooks": [...]}`. Older servers that reject the call contribute no events. Nonempty `step_hooks` refuse loading: move the hook to `hooks:` using a local factory or select `backend: process`. A `from: policy` claim with nonempty `writes` and `backend: server` is refused at configuration load.
+At connect, `capabilities` replies with `{"protocol": 2, "events": [...], "step_hooks": [...], "describe": true}`. Older servers that reject the call contribute no events. Nonempty `step_hooks` refuse loading: move the hook to `hooks:` using a local factory or select `backend: process`. A `from: policy` claim with nonempty `writes` and `backend: server` is refused at configuration load.
+
+When the server advertises `describe`, the node asks it for the served policy's optional `describe()` after binding. Older servers can still run, and their episode records contain the server connection settings. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
 
 `RemotePolicy.hooks()` contributes a lifecycle-only `RemoteEvents` hook, sending `{"type": event.kind, **asdict(event)}` under the same call lock as inference. The server dispatches to its policy’s hooks. Step hooks and their observations remain in the local node, including during policy teleop. See [Hooks](hooks.md) and [threading](../explanation/hooks.md#threading).

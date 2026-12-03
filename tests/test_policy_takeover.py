@@ -144,7 +144,7 @@ def test_teleop_then_policy_then_an_intervention_and_back(tmp_path):
     assert sent.payload["intervention"] is True
     assert policy.status()["pickup"] == {"r_arm_grip": 548.0}
 
-    policy.start("task")  # the policy takes over from the held targets
+    policy.start("task", episode_id=7)  # the policy takes over from the held targets
     assert policy.control == "policy" and plus.resets == 1
     assert policy.teleop_update("leader", _intent(2, None, lead)) == {}
     command = policy.tick(now)["follower"]
@@ -152,8 +152,11 @@ def test_teleop_then_policy_then_an_intervention_and_back(tmp_path):
 
     policy.begin_teleop()  # an intervention during the episode
     assert policy.tick(now) == {} and policy.control == "teleop"
+    policy.end_teleop()  # has no effect on the intervention
+    assert policy.status()["running"] is True and policy.status()["episode"] == 7
     policy.resume_policy()
     assert plus.resets == 2 and policy.control == "policy"
+    assert policy.status()["running"] is True and policy.status()["episode"] == 7
     assert policy.tick(now + 10_000_000)["follower"].payload["intervention"] is False
     policy.stop()
     with pytest.raises(RuntimeError, match="no episode running"):
@@ -265,7 +268,8 @@ def test_policy_toggle_and_typed_commands_follow_live_status(tmp_path, monkeypat
         episodes=2,
         pending_saves=1,
     )
-    policy.update(control="policy", step=4)
+    session._episode_id = 7
+    policy.update(control="policy", step=4, episode=7)
     snapshot = backend._snapshot()
     assert (snapshot.state, snapshot.control) == ("recording", "policy")
     assert 1.0 <= snapshot.elapsed_s < 2.0

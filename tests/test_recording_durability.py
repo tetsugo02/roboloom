@@ -215,7 +215,9 @@ def test_another_lerobot_closes_the_files_through_its_public_api(tmp_path, monke
     recorder.close()
 
 
-def test_manifest_records_sessions_and_deduplicates_configs(tmp_path):
+def test_manifest_records_sessions_and_deduplicates_configs(tmp_path, monkeypatch):
+    monkeypatch.delenv("ROBOLOOM_POLICY", raising=False)
+    monkeypatch.delenv("ROBOLOOM_POLICY_KWARGS", raising=False)
     project = mock_project(tmp_path / ".roboloom")
     cfg = load_config(project / "config.yaml")
     root = Path(cfg.output)
@@ -227,13 +229,24 @@ def test_manifest_records_sessions_and_deduplicates_configs(tmp_path):
     assert listed["units"]["action"] == ["dynamixel_count"] * 17
     (run,) = listed["sessions"]
     assert run["first_episode"] == 0 and run["mode"] == "mock"
+    assert "policy" not in run
     kept = (root / manifest.CONFIGS / f"{run['config']}.json").read_text()
     assert json.loads(kept)["followers"]["follower"]["control_hz"] == 120
     assert str(tmp_path) not in kept  # no directories of this machine
+    monkeypatch.setenv("ROBOLOOM_POLICY", "demo:override")
+    monkeypatch.setenv("ROBOLOOM_POLICY_KWARGS", '{"checkpoint": "/models/last"}')
     manifest.note_session(root, cfg, first_episode=1)
     runs = manifest.read(root)["sessions"]
     assert [r["first_episode"] for r in runs] == [0, 1]
     assert runs[0]["config"] == runs[1]["config"]  # the same configuration: one copy
+    assert runs[1]["policy"] == {
+        "factory": "demo:override",
+        "kwargs": {"checkpoint": "/models/last"},
+    }
+    monkeypatch.delenv("ROBOLOOM_POLICY")
+    monkeypatch.setenv("ROBOLOOM_POLICY_KWARGS", "{}")
+    manifest.note_session(root, cfg, first_episode=2)
+    assert manifest.read(root)["sessions"][2]["policy"] == {"kwargs": {}}
 
 
 @pytest.mark.e2e

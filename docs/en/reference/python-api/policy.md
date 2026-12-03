@@ -6,6 +6,10 @@
 
 ## The policy contract { #contract }
 
+| Optional method | Recorded data |
+| --- | --- |
+| `describe() -> dict` | Called once after setup, including `bind`. Its result is stored in [episode metadata](../../policy/run.md#policy-metadata). <span class="status status--mock">Mock only</span> |
+
 ::: roboloom.policy
     options:
       heading_level: 3

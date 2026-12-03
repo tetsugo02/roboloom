@@ -206,9 +206,24 @@ def controller(f: dict) -> tuple[str, Text]:
     else:
         detail = Text(
             key_values(
-                f, ("state", "tolerance", "worst_joint", "worst_diff", "home", "pickup")
+                f,
+                (
+                    "state",
+                    "tolerance",
+                    "worst_joint",
+                    "worst_diff",
+                    "home",
+                    "pickup",
+                    "policy",
+                    "slow_inference",
+                    "stale_drops",
+                ),
             )
         )
+    if slow := f.get("slow_inference"):
+        detail = joined([detail, Text(f"slow inference: {slow}", style=WATCH)])
+    if drops := f.get("stale_drops"):
+        detail = joined([detail, Text(f"stale drops: {drops}", style=WATCH)])
     if f.get("home"):  # the saved pose `home` moves this pair to
         detail = joined([detail, Text("home pose: ") + Text(f"{f['home']}.yaml", HOME)])
     return state, detail

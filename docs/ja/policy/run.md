@@ -32,12 +32,22 @@ uv run roboloom infer piper-mock --seconds 20 \
 !!! note "pathは絶対pathで"
     dataflow は一時directoryから起動します．`--policy-kwargs` や方策の YAML の `kwargs` に書くcheckpointのpathと，`PYTHONPATH` は絶対pathにします（shellでは `$PWD/...`）．相対pathはprojectからではなく一時directoryから解決され，見つかりません．
 
+## 記録される方策のmetadata <span class="status status--mock">Mock only</span> { #policy-metadata }
+
+- launcherは選択したfactory，指定された `--policy` の値，またはserverのaddressを表示します．`infer --plain` の起動時には，上書きしたkwargsも表示します．
+- `meta/roboloom_episodes.jsonl` の `controllers.<controller>.policy` に，factoryと実際に渡したkwargsを記録し，それぞれの取得元を `config` または `override` で示します．remote方策では，serverのaddressと接続設定を記録します．任意の `describe()` から読み込んだmodelの情報を追加できます．この呼び出しに対応するserverでも使えます．
+- kwargsの入れ子を含む文字列が既存のfile・directoryを指すと，`files` にJSON Pointerのkey，指定pathと解決済みpath，検索の基準（`absolute`，`cwd`，`robot`），byte単位のサイズ，UTCの更新時刻を残します．相対pathは，方策nodeの作業directory，robot directoryの順で調べます．factoryには指定した引数を渡します．
+- directoryでは調べた通常fileのサイズの合計と最新の更新時刻を残します．fileがなければdirectory自体の更新時刻を使います．directory引数ごとに最大10,000項目を調べ，内部のsymlinkはたどりません．記録するpathは最大16件です．値や項目を省略した場合や走査が不完全な場合は `truncated: true` が付きます．fileの内容はその場所に置いたままで，hashは計算しません．
+- `meta/roboloom.json` の `sessions[].policy` に，起動時に明示的に上書きしたfactoryやkwargsも残します．[datasetのmetadata](../data/recording.md#metadata) と [episodeごとの記録](../data/recording.md#episode-records) を参照してください．
+
 ## 周期と手数 { #rate-and-steps }
 
 - 方策nodeは，`rate_hz` の周期で行動を1手ずつ取り出します．並んでいる行動がなくなると，`infer` を呼びます．
 - `rate_hz` は，学習に使ったdatasetの `dataset_fps` に合わせます．指令を速くするために `rate_hz` を上げると，行動の列を学習時より速く使い切ってしまいます．
 - 既定では，`infer` の間は指令を送りません（同期．[非同期の推論](async.md#asynchronous-inference)を参照）．推論が `command_deadline_ms` より長くかかると，followerはHOLDに入り，止まって待ちます．画面のcontrollerの行に，推論の時間（`infer_ms`，`infer_max_ms`）が出ます．
 - 1手ごとの間は補間した目標を送ります（[行動の補間](async.md#interpolation)）．
+- `--steps N --episodes M` では，episodeごとに方策の手数をゼロから数えます．先に制限時間に達すると，そのepisodeで実行した手数を表示します．<span class="status status--mock">Mock only</span>
+- followerの状態報告が途切れるなどして方策が途中でepisodeを終了した場合，そのepisodeを破棄し，理由を表示します．方策は次のepisodeで再開できます．[teleopの介入](intervention.md#teleop) 中もepisodeは続き，方策に戻すと手数の計上を再開します．<span class="status status--mock">Mock only</span>
 
 ## 初期姿勢から始める（home） { #home }
 
@@ -91,7 +101,7 @@ with Session.launch(
 ```
 
 - 観測するsensor（`observe`），周期（`rate_hz`），まとめた行動のうち何手を実行してから次を求めるか（`action_horizon`）は，`nodes/policy.yaml` で決めます．
-- `wait_ready` は，方策が読み込めなかったとき（`bind` の例外を含む）待たずに理由を示して終わります．
+- 方策が読み込めず（`bind` の例外を含む），controllerの失敗状態が続くと，`wait_ready` は理由を含む `SessionError` を上げます．
 
 ## sensor選択 <span class="status status--mock">模擬のみ</span> { #sensor-selection }
 

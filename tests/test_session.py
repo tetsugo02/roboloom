@@ -15,7 +15,62 @@ from conftest import make_fake_session, mock_project
 from roboloom.config import load_config
 from roboloom.runtime import session as session_runtime
 from roboloom.runtime.node import MAX_FAILED_SAVES
-from roboloom.runtime.session import EpisodeInfo, Session, SessionError
+from roboloom.runtime.session import EpisodeInfo, Session, SessionError, steps_done
+
+
+def test_steps_done_filters_by_episode():
+    status = {
+        "old_policy": {"fields": {"episode": 5, "step": 300}},
+        "policy": {"fields": {"episode": 6, "step": 4}},
+        "untagged": {"fields": {"step": 20}},
+    }
+    assert steps_done(status) == 300
+    assert steps_done(status, episode=6) == 4
+    assert steps_done(status, episode=7) == 0
+
+
+def test_record_counts_only_steps_of_each_episode(tmp_path, monkeypatch):
+    session = make_fake_session(tmp_path)
+    monkeypatch.setattr(session, "wait_ready", Mock())
+    reports = []
+    steps = iter(())
+    stopped_at = []
+    progress = []
+
+    def send(line):
+        nonlocal steps
+        request = json.loads(line)
+        command = request["command"]
+        if command == "start":
+            previous = session.episode_id
+            current = request["id"]
+            stale = [] if previous is None else [(previous, 300)]
+            steps = iter([*stale, (current, 1), (current, 2), (current, 3)])
+        elif command == "stop":
+            stopped_at.append(progress[-1])
+        reports.append({**request, "episodes": len(stopped_at)})
+
+    def poll():
+        batch = reports.copy()
+        reports.clear()
+        return batch
+
+    def status():
+        episode, step = next(steps)
+        return {"nodes": {"policy": {"fields": {"episode": episode, "step": step}}}}
+
+    session.client.send.side_effect = send
+    session.client.new_reports.side_effect = poll
+    session.client.status.side_effect = status
+
+    def tick(status):
+        progress.append(steps_done(status, episode=session.episode_id))
+
+    for _ in range(2):
+        result = session.record("task", 2, steps=3, tick_s=0, on_tick=tick)
+        assert result.saved
+    assert progress == [1, 2, 3, 0, 1, 2, 3]
+    assert stopped_at == [3, 3]
 
 
 @pytest.mark.e2e
