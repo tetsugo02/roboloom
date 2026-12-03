@@ -291,9 +291,12 @@ def test_a_stale_sensor_stops_the_policy_until_it_is_fresh_again(tmp_path):
 
 @pytest.fixture
 def slow_sync_camera(tmp_path, monkeypatch):
-    def start(horizon: int):
+    def start(horizon: int, *, history: int = 1):
         cfg, controller = _controller(
-            tmp_path, observe=["camera"], action_horizon=horizon
+            tmp_path,
+            observe=["camera"],
+            action_horizon=horizon,
+            observation_history=history,
         )
         elapsed_ns = 0
         monkeypatch.setattr(time, "perf_counter_ns", lambda: elapsed_ns)
@@ -309,8 +312,10 @@ def slow_sync_camera(tmp_path, monkeypatch):
         t0 = 1_000_000_000
         pose = [2048.0] * 17
 
-        def sample(offset_ms: int):
-            controller.observe("camera", _image(cfg, t0 + offset_ms * 1_000_000))
+        def sample(offset_ms: int, *, pixel: int = 0):
+            frame = _image(cfg, t0 + offset_ms * 1_000_000)
+            frame.payload["image"][0, 0, 0] = pixel
+            controller.observe("camera", frame)
 
         def tick(offset_ms: int):
             now = t0 + offset_ms * 1_000_000
@@ -336,6 +341,25 @@ def test_slow_sync_chunk_survives_a_backlogged_camera_sample(slow_sync_camera):
     assert fields["state"] == "running" and fields["step"] == 4
     assert fields["stale_drops"] == 0
     assert fields["slow_inference"] == "600.0 ms > max_age_ms.camera 200 ms"
+
+
+def test_sync_history_skips_a_backlogged_camera_sample_while_waiting(slow_sync_camera):
+    controller, policy, sample, tick = slow_sync_camera(1, history=2)
+    camera = "observation.images.camera"
+    assert tick(0) and not controller.queue
+    sample(210, pixel=1)
+    assert tick(605) == {}
+    assert controller.status()["state"] == "waiting_observation"
+    assert not controller.sampled
+    assert [frame[camera][0, 0, 0] for frame in controller.frames] == [0, 0]
+    assert len(policy.seen) == 1
+
+    sample(620, pixel=2)
+    assert tick(625)
+    _, observation = policy.seen
+    history = observation["history"][camera]
+    assert history[:, 0, 0, 0].tolist() == [0, 2]
+    np.testing.assert_array_equal(history[-1], observation[camera])
 
 
 @pytest.mark.parametrize("horizon", [1, 4])

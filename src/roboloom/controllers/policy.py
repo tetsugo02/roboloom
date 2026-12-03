@@ -997,6 +997,16 @@ class PolicyController(Controller):
                 if observation is None:
                     self.state = "waiting_observation"
                     return {}
+                if wanted and self.inference == "sync":
+                    checked_at = time.monotonic_ns() if now_ns is None else now
+                    if self._stale_sources(checked_at):
+                        # Never extend the allowance by starting a new inference on
+                        # an old sample, even if the last chunk has just run out.
+                        if old := self._stale_sources(checked_at, queued=True):
+                            self._hold_stale(old)
+                        else:
+                            self.state = "waiting_observation"
+                        return {}
                 if self.history > 1 and not self.sampled:
                     self._remember(observation, held)
                     self.sampled = True
@@ -1007,14 +1017,6 @@ class PolicyController(Controller):
                 elif wanted:
                     observation = self._with_history(observation)
                     began = time.monotonic_ns() if now_ns is None else now
-                    if self._stale_sources(began):
-                        # Never extend the allowance by starting a new inference on
-                        # an old sample, even if the last chunk has just run out.
-                        if old := self._stale_sources(began, queued=True):
-                            self._hold_stale(old)
-                        else:
-                            self.state = "waiting_observation"
-                        return {}
                     t0 = time.perf_counter_ns()
                     actions = self.policy.infer(observation)
                     elapsed = time.perf_counter_ns() - t0
