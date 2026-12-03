@@ -14,6 +14,7 @@ from roboloom.core.protocol import Envelope, Publisher
 from roboloom.core.status import StatusReporter
 from roboloom.runtime.node import COMMANDS
 from roboloom.runtime.session import EpisodeResult, Session, SessionError
+from roboloom.ui import record as record_ui
 from roboloom.ui.client import SessionClient
 from roboloom.ui.live import LineEditor
 from roboloom.ui.models import NodeSnapshot
@@ -201,6 +202,27 @@ def test_plain_record_prints_initial_and_per_episode_wait_reasons(
     assert output.err == ""
 
 
+def test_plain_infer_reports_steps_of_the_current_episode(
+    tmp_path, monkeypatch, capsys
+):
+    session = make_fake_session(tmp_path, _episode_id=8)
+    monkeypatch.setattr(session, "wait_ready", Mock())
+    monkeypatch.setattr(record_ui, "PLAIN_PROGRESS_S", 0)
+
+    def run(task, seconds, *, on_tick, **kwargs):
+        for episode, step in [(7, 300), (8, 2)]:
+            on_tick({"policy": {"fields": {"episode": episode, "step": step}}})
+        return EpisodeResult(task, True, 2, 0)
+
+    monkeypatch.setattr(session, "record", run)
+    record(session, "task", 5, steps=3)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("episode 1/1  step 0/3") for line in lines)
+    assert any(line.startswith("episode 1/1  step 2/3") for line in lines)
+    assert "ended by time at 2/3 steps" in lines
+
+
 def text_of(renderable) -> str:
     console = Console(record=True, width=160)
     console.print(renderable)
@@ -333,6 +355,22 @@ def test_report_lines():
         "save failed"
         in describe_report({"command": "save", "error": "empty episode"}).plain
     )
+
+
+def test_policy_row_shows_slow_inference_and_stale_drops():
+    state, detail = RENDERERS["controller"](
+        {
+            "state": "running",
+            "infer_ms": 600.0,
+            "slow_inference": "600.0 ms > max_age_ms.camera 200 ms",
+            "stale_drops": 2,
+        }
+    )
+    assert state == "running"
+    assert "slow inference: 600.0 ms > max_age_ms.camera 200 ms" in detail.plain
+    assert "stale drops: 2" in detail.plain
+    _, detail = RENDERERS["controller"]({"state": "running", "stale_drops": 0})
+    assert "stale" not in detail.plain
 
 
 def test_raw_background_save_failure_renders_the_cause_and_kept_path_once():

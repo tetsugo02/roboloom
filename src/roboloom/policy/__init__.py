@@ -75,6 +75,9 @@ class Policy(Protocol):
     `bind(spec: PolicySpec)`, called once after loading to refuse a
     configuration the policy was not trained for, and `options()`, returning
     `observation_history`, `hold` or `action_horizon` to use instead of the YAML's.
+    Optional `describe() -> dict` is called once after setup, including `bind`,
+    to record details such as the checkpoint step or training run in episode
+    metadata. A description error is recorded and inference can still run.
     """
 
     def reset(self) -> None:

@@ -41,6 +41,12 @@
 | `inference` | text | `sync` | — | sync or async (mock only); [guide](../../policy/async.md#asynchronous-inference) |
 | `replan_at` | auto or integer | `auto` | actions | Async replan queue threshold; auto: half horizon, capped at horizon - 1 |
 
+| Policy status | Meaning |
+| --- | --- |
+| `slow_inference` | The latest synchronous inference took longer than the smallest `max_age_ms` among the observed inputs and sensors. Shows the duration and the limiting source. <span class="status status--mock">Mock only</span> |
+| `stale_drops` | Chunks cut short by stale observations in the current episode, including unfinished interpolation. The controller warns while the episode is running after a drop. <span class="status status--mock">Mock only</span> |
+| Sync freshness | Starting a new inference requires fresh samples. Queued actions from a sync inference discount its blocking interval until each source delivers a post-inference sample. A frozen source still expires at most `max_age_ms` after the block. [Fresh samples](../../policy/custom.md#hold) <span class="status status--mock">Mock only</span> |
+
 ## Interpolation { #interpolation }
 
 | Key | Type | Default | Unit | Description |

@@ -13,7 +13,7 @@ from test_video_codec import COLOURS, _cfg, _stopped
 from roboloom.api import InProcessSession
 from roboloom.cli import _with_config, main
 from roboloom.drivers.mock import MockBus
-from roboloom.recording import EpisodeRecorder, SaveFailed, episodes
+from roboloom.recording import EpisodeRecorder, SaveFailed, episodes, manifest
 from roboloom.recording.check import check_dataset
 from roboloom.runtime.node import parse_command
 from roboloom.runtime.session import Session
@@ -186,6 +186,7 @@ def test_an_evaluation_run_records_each_verdict(
         project / "config.yaml",
         options=["policy"],
         policy="policies:creep",
+        policy_kwargs={"step": 6.0},
         log_dir=tmp_path / "logs",
     ) as s:
         s.wait_ready(30)
@@ -212,6 +213,19 @@ def test_an_evaluation_run_records_each_verdict(
     # what the policy node reported when the episode ended
     policy = records[0]["controllers"]["policy"]
     assert policy["state"] in ("ready", "running") and "infer_max_ms" in policy
+    provenance = {
+        "backend": "local",
+        "factory": "policies:creep",
+        "kwargs": {"step": 6.0},
+        "source": {"factory": "override", "kwargs": "override"},
+        "files": [],
+    }
+    assert all(
+        record["controllers"]["policy"]["policy"] == provenance
+        for record in records.values()
+    )
+    (run,) = manifest.read(root)["sessions"]
+    assert run["policy"] == {"factory": "policies:creep", "kwargs": {"step": 6.0}}
     # afterwards, by the robot's name and the options the dataset was recorded with
     monkeypatch.chdir(tmp_path)
     main(["label", "rakuda2", "--mock", "--with", "policy", "2", "success"])

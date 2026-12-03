@@ -227,15 +227,19 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
 | `--seconds N` | float | `--steps` かどちらか必須（実験fileでも可） | 1 episodeの長さ（秒） |
-| `--steps N` | int | — | 方策が実行した行動の手数で，episodeを終える（1以上．`--seconds` とは同時に使えない） |
+| `--steps N` | int | — | 現在のepisode内で方策が指定の手数を実行すると，そのepisodeを終える（1以上．`--seconds` とは同時に使えない）．<span class="status status--mock">Mock only</span> |
 | `--episodes N` | int | 1 | episodeの数 |
 | `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに方策の既定姿勢または指定した姿勢へ動かす（[方策の home](../policy/run.md#home)）．TTY では [`record --home`](#record) と同じ確認を初回の移動前に行う <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | YAML の `factory` | 方策を返す関数 |
-| `--policy-kwargs JSON` | JSON | YAML の `kwargs` | その関数の引数 |
+| `--policy-kwargs JSON` | JSON object | YAML の `kwargs` | factoryの引数全体を置き換える．引数を渡さない場合は `{}` を指定する．<span class="status status--mock">Mock only</span> |
 | `--task TEXT` | str | — | 方策に渡す task．指定すると実行を保存する |
 | `--confirm` | flag | 切 | [`record --confirm`](#record) と同じ確認を行う．`--task` または実験fileの `task:` が必要 <span class="status status--mock">模擬のみ</span> |
-| `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する |
+| `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する．起動時にfactoryまたはserverのaddressと，上書きしたkwargsを表示する．<span class="status status--mock">Mock only</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
+
+| episodeの失敗 | 動作 |
+| --- | --- |
+| 方策が途中で停止するか，recorderが開始を受け付けた後に方策が開始を拒否した | episodeを失敗として破棄する．操作画面は理由を表示し，同じepisode番号で再試行できる．`--plain` はerrorを表示して終了する．<span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom infer --seconds 20 --policy my_lab.policies:load

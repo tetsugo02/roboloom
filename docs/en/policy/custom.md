@@ -39,7 +39,8 @@ def load(checkpoint: str) -> MyPolicy:
   - `action`: the names of the action's entries (`left.joint1`, …, `right_gripper.gripper`)
   - `rate_hz`, `dataset_fps`
 
-  Raise when the configuration differs from what the policy was trained on. The controller turns `failed`, shows the reason on the screen and starts no episode. `roboloom infer` and `Session.wait_ready` stop at once with the reason instead of waiting. Policies without `bind` work as before.
+  Raise when the configuration differs from what the policy was trained on. The controller turns `failed` and shows the reason on the screen. `Session.wait_ready` raises `SessionError` with that reason after the failure persists.
+- **`describe() -> dict` (optional)** runs once after setup, including `bind`. Return details such as `{"checkpoint_step": 12000, "training_run": "pick-7"}`. Saved episodes include the description. An exception or a return value of another type is recorded as `describe_error`, and inference can still run. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
 
 The Python types and functions are in [Python API: policy](../reference/python-api/policy.md).
 
@@ -90,7 +91,8 @@ hold: [follower.torso_yaw, follower.head_yaw, follower.head_pitch]  # default []
     ```
 
 - `bind(spec)` also receives `spec.history`, `spec.hold`, `spec.units` (the unit of each action entry) and `spec.inference` (`sync` or `async`).
-- **Fresh samples only**: an observed input or sensor whose latest sample is older than the recorder's `max_age_ms.<node>` stops the policy (`stale_observation` on the controller's line): nothing is sent and the followers hold, also between two actions of an interpolation. Once the sample is fresh again, the policy starts over with `reset()`. `max_age_ms` is described in [Recorder configuration](../reference/configuration/recorder.md#recorder).
+- **Fresh samples only**. Before starting inference, the controller checks the capture age of each observed input or sensor against the recorder's `max_age_ms.<node>`. When a sample expires the controller reports `stale_observation` and stops sending commands, including during interpolation. It calls `reset()` once fresh samples return. [Recorder configuration](../reference/configuration/recorder.md#recorder)
+- Synchronous `infer()` blocks the policy node from receiving samples. While executing its queued chunk, sample age excludes the time spent blocked, separately for each source until a sample captured after inference arrives. A frozen source still expires within its `max_age_ms` after inference returns. Use [asynchronous inference](async.md#asynchronous-inference) for slow models that need to keep receiving samples and sending commands during inference. <span class="status status--mock">Mock only</span>
 
 ## From a recording to your own model { #from-recording-to-model }
 

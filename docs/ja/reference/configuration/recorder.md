@@ -6,7 +6,7 @@
 
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
-| `max_age_ms` | `{node: value}` | 必須 | ms | nodeごとに，行に使うsampleの古さの上限．入力，follower，sensor，`record: true` の推定器のすべてに必要．古いsampleしかない行は欠測（`valid` が0）になる（[欠測の扱い](../../data/format.md#missing-data)） |
+| `max_age_ms` | `{node: value}` | 必須 | ms | nodeごとに，行に使うsampleの古さの上限．入力，follower，sensor，`record: true` の推定器のすべてに必要．古いsampleしかない行は欠測（`valid` が0）になる（[欠測の扱い](../../data/format.md#missing-data)）．方策は推論を始める前に，観測する入力やsensorのsampleを同じ上限で確認する．[方策の観測とstatus](policy.md#inference) |
 | `grace_ms` | 数値 | `500` | ms | 指令のないfollowerを待たずに行を確定するまでの時間 |
 | `image_writer_threads` | 整数 | `4` | thread | LeRobotの画像書き込みと，background保存時のspool画像書き込みのthread数 |
 | `streaming_encoding` | 真偽値 | `false` | — | LeRobotのstreaming encoderは一度に1 episodeを扱う．`true` と `background_save: true` の併用は `ConfigError` |

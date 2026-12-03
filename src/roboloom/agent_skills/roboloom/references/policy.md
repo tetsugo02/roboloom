@@ -72,8 +72,13 @@ command_deadline_ms: 300
   entries must be finite. A policy may return both (and `action_horizon`) from an optional
   `options()`; it wins over the YAML. `bind(spec)` sees `spec.history`, `spec.hold`,
   `spec.units`. Normalization, resizing and decoding deltas stay in the policy.
-- An observed input or sensor older than `recorder.max_age_ms.<node>` stops the policy
-  (`stale_observation`, followers hold, also mid-interpolation); when fresh again it restarts with `reset()`.
+- Inference requires each observed input or sensor to be within its
+  `recorder.max_age_ms.<node>` at start. A sync chunk discounts time the node spent
+  blocked in its inference until a new post-inference sample for each source arrives.
+  A frozen source still expires within its age limit after the block. On
+  `stale_observation` the followers hold, even mid-interpolation, and fresh samples
+  trigger `reset()`. See `slow_inference` and `stale_drops` in controller status
+  (Mock only).
 
 - A model that cannot share roboloom's environment (other torch) or runs elsewhere:
   keep the policy's own `factory`/`kwargs` in the YAML and add `backend: server`
@@ -155,6 +160,9 @@ def load(checkpoint: str) -> MyPolicy:
   **units** of the recorded `action` (Rakuda2: 17 counts; PiPER+Pika mock: 14 rad).
 - A failing `bind` marks the controller `failed`; `infer` and `Session.wait_ready` stop
   with the reason.
+- Optional `describe() -> dict` runs once after setup, including `bind`. Return small
+  metadata such as the checkpoint step or training run. The output or error is stored
+  in the evaluation episode's policy metadata (Mock only).
 - `infer` or `reset` raising during an episode: the controller turns `failed`, the
   followers hold, the episode is discarded (`EpisodeFailed`). After `stop`/`discard`
   the policy is `ready` again; the error stays on its row until the next `start`.

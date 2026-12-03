@@ -205,6 +205,60 @@ def test_a_failed_policy_is_ready_again_after_the_episode_ended(tmp_path):
     assert controller.status()["state"] == "running"
 
 
+@pytest.mark.parametrize(
+    ("episode", "fields", "failure"),
+    [
+        (1, {"ended": "interrupted", "stopped_by": "arm silent"}, "arm silent"),
+        (1, {"ended": "refused", "error": "start: busy"}, "start: busy"),
+        (
+            1,
+            {"ended": "failed", "state": "failed", "error": "inference failed"},
+            "inference failed",
+        ),
+        (1, {"ended": "released"}, "released"),
+        (0, {"ended": "interrupted", "stopped_by": "arm silent"}, None),
+        (0, {"ended": "failed", "state": "failed", "error": "old error"}, None),
+        (None, {"ended": "interrupted", "stopped_by": "arm silent"}, None),
+        (1, {"running": True, "control": "teleop"}, None),
+        (1, {"ended": "stopped"}, None),
+        (1, {"ended": "discarded"}, None),
+    ],
+)
+def test_record_discards_when_the_current_policy_stops(
+    tmp_path, monkeypatch, episode, fields, failure
+):
+    cfg, _ = _controller(tmp_path)
+    session = make_fake_session(tmp_path, cfg)
+    monkeypatch.setattr(session, "wait_ready", lambda *a, **kw: None)
+    session.client.status.return_value = {
+        "nodes": {
+            "policy": {"fields": {"episode": episode, "running": False, **fields}}
+        }
+    }
+    commands = []
+    reports = deque()
+
+    def send(line):
+        request = json.loads(line)
+        commands.append(request["command"])
+        reports.append({**request, "episodes": 1})
+
+    session.client.send.side_effect = send
+    session.client.new_reports.side_effect = lambda: [reports.popleft()]
+
+    if failure:
+        with pytest.raises(
+            EpisodeFailed, match=f"policy stopped during the episode: {failure}"
+        ):
+            session.record("task", 2, steps=1, tick_s=0)
+        assert commands == ["start", "discard"]
+        assert session._episode is None
+    else:
+        session.start("task")
+        session._check_running()
+        assert commands == ["start"]
+
+
 def test_an_episode_that_ends_while_the_policy_waits_leaves_it_ready(tmp_path):
     # e.g. a camera froze near the end: the next episode must still be able to start
     _, controller = _controller(tmp_path)

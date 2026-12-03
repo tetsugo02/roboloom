@@ -900,6 +900,8 @@ def _operate_robot(
                 choose_kwargs["launch_error"] = launch_error
             if experiment is not None:
                 choose_kwargs["experiment"] = experiment
+            if policy := getattr(args, "policy", None):
+                choose_kwargs["policy"] = policy
             chosen = choose(path, plan, **choose_kwargs)
             launch_error = ""
             if chosen == BACK:
@@ -1040,8 +1042,16 @@ def _start(
                 confirm=plan.confirm,
             )
         elif plan.mode == "infer":
+            from .ui.launcher import policy_summary
             from .ui.record import record
 
+            if target := policy_summary(cfg, policy):
+                arguments = (
+                    f"  kwargs: {json.dumps(policy_kwargs, ensure_ascii=False)}"
+                    if policy_kwargs is not None
+                    else ""
+                )
+                print(f"policy: {target}{arguments}", flush=True)
             # a task names the run and keeps it; without one nothing is saved
             record(
                 session,

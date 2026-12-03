@@ -41,6 +41,12 @@
 | `inference` | text | `sync` | — | sync または async（mock only）．[Guide](../../policy/async.md#asynchronous-inference) |
 | `replan_at` | auto or integer | `auto` | actions | async replan の queue threshold．auto は horizon の半分，上限 horizon - 1 |
 
+| 方策のstatus | 意味 |
+| --- | --- |
+| `slow_inference` | 直近の同期推論が，観測する入力・sensorの最小の `max_age_ms` より長くかかった．推論時間と上限を決めるsourceを表示する．<span class="status status--mock">Mock only</span> |
+| `stale_drops` | 現在のepisodeで観測が古くなり，途中で破棄したchunkの数．補間の途中で破棄したchunkも数える．破棄後はepisodeの実行中に警告を表示する．<span class="status status--mock">Mock only</span> |
+| 同期推論の観測 | 新しい推論の開始には新しいsampleが必要．同期推論のchunkを実行するときは，sourceごとに，推論終了後に取得されたsampleが届くまで，推論で受信できなかった時間を経過から引く．更新が止まったsourceは推論終了から最長 `max_age_ms` で期限に達する．[新しい観測](../../policy/custom.md#hold) <span class="status status--mock">Mock only</span> |
+
 ## Interpolation { #interpolation }
 
 | Key | Type | Default | Unit | 説明 |

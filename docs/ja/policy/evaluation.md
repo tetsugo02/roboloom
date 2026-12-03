@@ -16,6 +16,7 @@ uv run roboloom check-dataset --with policy                            # labels:
 - `roboloom run` で記録したepisodeは，操作画面で同じsave commandを入力するか，別端末から `roboloom session save success` を送れます．Pythonでは `record(..., label=...)`・`save(label=...)` を使います．
 - あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．`roboloom check-dataset` が成否の数を表示します（[CLI](../reference/cli.md#check-dataset)）．
 - 記録には，その回の方策の状態（推論時間 `infer_max_ms`，非同期の推論で遅れて捨てた手数 `dropped`，error）と，recorderの指標も入ります．項目は [episodeごとの記録](../data/recording.md#episode-records) にあります．
+- 保存した方策episodeの `controllers.<controller>.policy` に，読み込んだfactoryとkwargs，またはserverの接続設定が入ります．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
 - 途中で方策が失敗した回は保存されないので，記録にも入りません．
 - このfileをLeRobotは読みません．学習には影響しません．
 

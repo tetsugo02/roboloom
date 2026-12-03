@@ -50,7 +50,9 @@ from ..config import (
     toggle_option,
 )
 from ..control.homing import available_homes
+from ..controllers.policy import PolicyController
 from ..errors import ConfigError, RoboloomError
+from ..policy.remote import ADDRESS
 from ..recording.video import VIDEO_CODECS, normalize_video_codec
 from .splitter import Splitter
 
@@ -64,6 +66,20 @@ VIDEO_CHOICES = {
     **{name: codec.label for name, codec in VIDEO_CODECS.items()},
 }
 BACK: Literal["back"] = "back"  # the options screen's Back: choose the robot again
+
+
+def policy_summary(cfg: RobotConfig, override: str | None = None) -> str:
+    """The factory or server selected for each policy controller."""
+    targets = []
+    for controller in cfg.controllers.values():
+        if isinstance(controller, PolicyController):
+            if controller.backend == "server":
+                targets.append(f"server {controller.server.get('address', ADDRESS)}")
+            elif override:
+                targets.append(f"{override} (--policy)")
+            else:
+                targets.append(str(controller.cfg["factory"]))
+    return ", ".join(targets)
 
 
 @dataclass(frozen=True)
@@ -436,10 +452,12 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         back: bool = False,
         launch_error: str = "",
         experiment: Experiment | None = None,
+        policy: str | None = None,
     ):
         """`back`: offer Back (and Esc) to return to the robot list."""
         super().__init__()
         self.config, self.back, self.experiment = config, back, experiment
+        self._policy_override = policy
         self._launch_error = launch_error
         raw = yaml.safe_load(config.read_text()) or {}
         self._validates_full_config = any(
@@ -879,8 +897,11 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         ]
         if self._launch_error:
             lines.insert(0, f"last launch failed: {self._launch_error}")
-        if INFER_OPTION in plan.options:
-            lines.append("Policy drives the robot when an episode starts")
+        cfg, _ = self._validated_config(plan)
+        target = policy_summary(cfg, self._policy_override) if cfg is not None else ""
+        if target or INFER_OPTION in plan.options:
+            line = "Policy drives the robot when an episode starts"
+            lines.append(f"{line}: {target}" if target else line)
         if plan.mode in ("record", "infer") and plan.home:
             valid, invalid, default = self._homes(plan)
             if valid or invalid:
@@ -994,6 +1015,7 @@ def choose(
     back: bool = False,
     launch_error: str = "",
     experiment: Experiment | None = None,
+    policy: str | None = None,
 ) -> LaunchPlan | Literal["back"] | None:
     """Show the launcher; the chosen plan (saved as the next initial one), BACK (only
     with `back`) or None (cancelled)."""
@@ -1003,6 +1025,7 @@ def choose(
         back=back,
         launch_error=launch_error,
         experiment=experiment,
+        policy=policy,
     ).run()
     if isinstance(plan, LaunchPlan):
         save_last(config, plan)

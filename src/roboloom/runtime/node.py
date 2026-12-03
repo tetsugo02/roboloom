@@ -1152,6 +1152,9 @@ def _policy(node, controller: PolicyController):
                     commands.append(time.monotonic_ns())
             elif event_id == "session" and msg is not None:
                 command = msg.payload["command"]
+                if command == "start":
+                    stopped = ""
+                    status.last_ns = None  # publish the new episode or refusal promptly
                 if command in ("start", "teleop", "policy", "stop_teleop") and (
                     controller.policy is not None
                 ):
@@ -1176,20 +1179,23 @@ def _policy(node, controller: PolicyController):
                         stopped = ""
                     elif command == "stop_teleop":
                         controller.end_teleop()
-                    elif controller.policy is None:
-                        pass  # it did not load: nothing to start
                     elif command == "start":
                         controller.start(
                             msg.payload.get("task", ""),
                             msg.payload.get("episode_index"),
+                            msg.payload.get("id"),
                         )
-                        stopped = ""
-                    elif command == "policy":
+                    elif command == "policy" and controller.policy is not None:
                         controller.resume_policy()
                 except (
                     RuntimeError
                 ) as exc:  # refused: shown on the screen, the followers hold
-                    controller.error = f"{command}: {exc}"
+                    if command == "start":
+                        controller.refuse_start(
+                            msg.payload.get("id"), controller.error or f"start: {exc}"
+                        )
+                    else:
+                        controller.error = f"{command}: {exc}"
                 except Exception as exc:  # noqa: BLE001 - e.g. the policy's reset() raised
                     controller.fail(f"{command}: {type(exc).__name__}: {exc}")
             elif event_id == "tick":
@@ -1237,6 +1243,7 @@ def _policy(node, controller: PolicyController):
                 if fields.get("state") == "failed"
                 else "ok"
                 if fields.get("state") in ("ready", "running")
+                and not (controller.running and controller.stale_drops)
                 else "warn"
             )
             _send(node, "status", status.make(fields, level, now))

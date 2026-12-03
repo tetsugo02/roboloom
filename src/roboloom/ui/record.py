@@ -111,7 +111,15 @@ def progress(
 class _Progress:
     """Prints the progress line of an episode every PLAIN_PROGRESS_S (`on_tick`)."""
 
-    def __init__(self, index: int, planned: int, seconds: float, steps: int | None):
+    def __init__(
+        self,
+        session: Session,
+        index: int,
+        planned: int,
+        seconds: float,
+        steps: int | None,
+    ):
+        self.session = session
         self.index, self.planned, self.seconds, self.steps = (
             index,
             planned,
@@ -123,7 +131,7 @@ class _Progress:
         self.step = 0
 
     def __call__(self, status: dict) -> None:
-        self.step = steps_done(status)
+        self.step = steps_done(status, episode=self.session.episode_id)
         now = time.monotonic()
         if self.began is None:  # not while moving home or waiting to be ready
             self.began = self.shown = now
@@ -247,7 +255,7 @@ def _plain(
             f"{steps} steps (at most {seconds:.0f} s)" if steps else f"{seconds:g} s"
         )
         print(f"episode {k + 1}/{episodes}: recording {length}", flush=True)
-        watch = _Progress(k, episodes, seconds, steps)
+        watch = _Progress(session, k, episodes, seconds, steps)
         result = session.record(
             task,
             seconds,
@@ -364,7 +372,7 @@ def _keys(
             def tick(status: dict, k: int = k, began: float = began) -> None:
                 key()
                 elapsed = time.monotonic() - began
-                done = steps_done(status)
+                done = steps_done(status, episode=session.episode_id)
                 prompt(progress(k, episodes, elapsed, seconds, done, steps))
 
             prompt(progress(k, episodes, 0.0, seconds, 0, steps))

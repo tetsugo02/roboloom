@@ -39,7 +39,8 @@ def load(checkpoint: str) -> MyPolicy:
   - `action`：行動の各要素の名前（`left.joint1`，…，`right_gripper.gripper`）
   - `rate_hz`，`dataset_fps`
 
-  学習したときと違う構成なら例外を出してください．controllerは `failed` になり，理由を画面に出して，episodeを始めません．`roboloom infer` と `Session.wait_ready` は，待たずに理由を示して終わります．`bind` を書かない方策も，これまでどおり動きます．
+  学習時と構成が違う場合は例外を出します．controllerは `failed` になり，理由を画面に出します．失敗状態が続くと，`Session.wait_ready` は理由を含む `SessionError` を上げます．
+- **`describe() -> dict`（任意）** は，`bind` を含む初期化の後に1回呼ばれます．`{"checkpoint_step": 12000, "training_run": "pick-7"}` のような情報を返すと，保存したepisodeに記録されます．例外やdict以外の戻り値は `describe_error` に記録され，推論は続けられます．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
 
 Pythonの型と関数は [Python API：方策](../reference/python-api/policy.md) にあります．
 
@@ -90,7 +91,8 @@ hold: [follower.torso_yaw, follower.head_yaw, follower.head_pitch]  # default []
     ```
 
 - `bind(spec)` には `spec.history`，`spec.hold`，`spec.units`（行動の各要素の単位），`spec.inference`（`sync` か `async`）も渡ります．
-- **新しい観測だけを使う**：観測する入力やsensorの最新の値が，recorderの `max_age_ms.<node>` より古いと，方策を止めます（controllerの行に `stale_observation`）．指令を送らず，followerは保持します．補間の途中でも止めます．値が新しくなると，方策を `reset()` して始め直します．`max_age_ms` は [recorderの設定](../reference/configuration/recorder.md#recorder) にあります．
+- **新しい観測だけを使う**．推論を始める前に，観測する入力やsensorごとにsampleの取得時刻からの経過をrecorderの `max_age_ms.<node>` と比較します．期限を過ぎたsampleがあれば，controllerは `stale_observation` を報告し，補間の途中でも指令を止めます．新しいsampleが届いたら `reset()` して再開します．[recorderの設定](../reference/configuration/recorder.md#recorder)
+- 同期の `infer()` 中は，方策nodeのsample受信が止まります．そのchunkの行動を送るときは，推論終了後に取得されたsampleが届くまで，sourceごとに推論で受信できなかった時間を経過から引きます．sampleの更新が止まったsourceは，推論終了後，遅くとも `max_age_ms` で期限に達します．推論が遅く，その間も受信と指令を続ける必要があるmodelでは，[非同期の推論](async.md#asynchronous-inference) を使います．<span class="status status--mock">Mock only</span>
 
 ## From a recording to your own model { #from-recording-to-model }
 

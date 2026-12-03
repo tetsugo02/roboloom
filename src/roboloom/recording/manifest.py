@@ -8,7 +8,8 @@
       "sessions": [                            one entry per run that saved an episode
         {"opened": "2026-11-15T10:00:00+09:00", "roboloom": "0.1.0+g1a2b3c4",
          "options": ["gravity"], "mode": "hardware", "first_episode": 0,
-         "config": "3f2a9c0d1e4b5a67"}
+         "config": "3f2a9c0d1e4b5a67", "policy": {"factory": "my_lab:load",
+                                               "kwargs": {"checkpoint": "/models/last"}}}
       ]
     }
 
@@ -16,12 +17,15 @@
 node file's values, the options applied), so the limits, rates and gains an episode was
 recorded with can be looked up later. Files a node file points to (gravity models,
 tuning, calibration) are not copied.
+`policy` is present when a launch overrides the factory or its arguments and
+contains only the overridden keys. The episode record has the loaded policy's metadata.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -128,6 +132,19 @@ def note_session(root: Path, cfg: RobotConfig, first_episode: int) -> None:
         "mode": cfg.mode,
         "first_episode": first_episode,
     }
+    policy: dict[str, object] = {}
+    if factory := os.environ.get("ROBOLOOM_POLICY"):
+        policy["factory"] = factory
+    if kwargs := os.environ.get("ROBOLOOM_POLICY_KWARGS"):
+        try:
+            arguments = json.loads(kwargs)
+        except (ValueError, RecursionError):
+            pass
+        else:
+            if isinstance(arguments, dict):
+                policy["kwargs"] = arguments
+    if policy:
+        entry["policy"] = policy
     tree = snapshot(cfg)
     if tree is not None:
         text = json.dumps(tree, sort_keys=True, indent=1, default=str)

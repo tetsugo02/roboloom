@@ -24,6 +24,15 @@ Each controller lists the followers it drives under `followers:`. Each follower 
 
 A controller of several followers sends nothing until every one of them has reported its state. When any of its followers latches `FAULT` or `ESTOP`, or its state gets older than `follower_timeout_ms`, the controller stops commanding all of them. A follower without commands keeps holding its target. The controller sends no further command until it has re-aligned. A `policy` controller stops running the policy for the current episode when a follower's state gets stale. The controller's row on the screen shows why it stopped (`stopped_by`) and the followers it waits for (`waiting_state`).
 
+## Policy episode status { #policy-episode-status }
+
+| Field | Description |
+| --- | --- |
+| `episode` | The command ID of the start that the reported step count belongs to. A start sent without an ID reports `null`. <span class="status status--mock">Mock only</span> |
+| `step` | Policy actions executed in that episode. <span class="status status--mock">Mock only</span> |
+| `running` | True while the episode runs, including while the leader drives during an intervention. <span class="status status--mock">Mock only</span> |
+| `ended` | The episode's first end reason, retained until the next start (`stopped`, `discarded`, `interrupted`, `failed`, `estop`, `released`, or `shutdown`). A refused start reports `refused` with its `error`. <span class="status status--mock">Mock only</span> |
+
 ## joint { #joint }
 
 Maps a leader's joints onto one follower's joints. Its input is a joint input (such as `rakuda_mini`). It first aligns (waits until leader and follower are within `alignment_tolerance`), then follows with a speed limit.

@@ -48,6 +48,7 @@ from ..errors import ConfigError
 from ..hooks import Event, Hook, HookSpec, Requirements
 from ..hooks.events import EVENTS
 from . import Policy, PolicySpec, load_policy
+from .provenance import describe_policy, description_error
 
 ADDRESS = "127.0.0.1:18765"
 AUTHKEY_ENV = "ROBOLOOM_POLICY_AUTHKEY"
@@ -272,6 +273,7 @@ class RemotePolicy:
                 "or use backend: process"
             )
         self.events = tuple(k for k in capabilities.get("events", []) if k in EVENTS)
+        self.can_describe = bool(capabilities.get("describe"))
 
     def hooks(self) -> Sequence[Hook]:
         """Only lifecycle forwarding; per-step hooks always run in the local node."""
@@ -311,6 +313,20 @@ class RemotePolicy:
     def bind(self, spec: PolicySpec) -> None:
         """Forward `bind` to the served policy."""
         self._call("bind", asdict(spec))
+
+    def describe_metadata(self) -> dict[str, object]:
+        """The served policy's optional description, when the server supports it."""
+        if not self.can_describe:
+            return {}
+        try:
+            fields = json.loads(self._call("describe"))
+            return {
+                key: fields[key]
+                for key in ("describe", "describe_error", "truncated")
+                if key in fields
+            }
+        except Exception as exc:  # noqa: BLE001 - optional even if the server times out
+            return {"describe_error": description_error(exc)}
 
     def reset(self) -> None:
         """Forward `reset` to the served policy."""
@@ -371,6 +387,7 @@ class _ServerHooks:
         hooks = self.get()
         return {
             "protocol": 2,
+            "describe": True,
             "events": list(EVENTS)
             if any(callable(getattr(h, "on_event", None)) for h in hooks)
             else [],
@@ -454,6 +471,9 @@ def _answer(
     if method == "options":
         options = getattr(policy, "options", None)
         return dict(options()) if callable(options) else {}
+    if method == "describe":
+        # A JSON string keeps policy metadata separate from the wire's array markers.
+        return json.dumps(describe_policy(policy), allow_nan=False)
     if method == "bind":
         bind = getattr(policy, "bind", None)
         if callable(bind):

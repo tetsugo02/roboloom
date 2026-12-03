@@ -16,6 +16,7 @@ uv run roboloom check-dataset --with policy                                # lab
 - For episodes collected with `roboloom run`, type the same save commands in the operator screen or send `roboloom session save success` from another terminal. In Python, use `record(..., label=...)` or `save(label=...)`.
 - To set or change a verdict afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). `roboloom check-dataset` counts the verdicts ([CLI](../reference/cli.md#check-dataset)).
 - The record also holds what the policy reported for the run (inference time `infer_max_ms`, the steps asynchronous inference dropped as late `dropped`, its error) and the recorder's metrics. The keys are listed in [Episode records](../data/recording.md#episode-records).
+- Each saved policy episode includes its loaded factory and kwargs or server settings under `controllers.<controller>.policy`. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
 - A run in which the policy failed is not saved, so it has no record.
 - LeRobot does not read this file; training is unaffected.
 

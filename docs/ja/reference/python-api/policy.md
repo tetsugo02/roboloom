@@ -6,6 +6,10 @@
 
 ## The policy contract { #contract }
 
+| 任意のmethod | 記録内容 |
+| --- | --- |
+| `describe() -> dict` | `bind` を含む初期化後に1回呼ばれる．結果は [episodeのmetadata](../../policy/run.md#policy-metadata) に残る．<span class="status status--mock">Mock only</span> |
+
 ::: roboloom.policy
     options:
       heading_level: 3

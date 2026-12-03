@@ -141,6 +141,8 @@ You can append further episodes to the same dataset. On resume, FPS and feature 
 
 `meta/roboloom.json` keeps the roboloom version that created the dataset, the unit of every entry of `action` and `observation.state`, and, for every run that saved an episode, its options and configuration (`meta/roboloom_config/<name>.json`, the nodes' values as loaded). Files a node file points to (gravity models, tuning, calibration) are not copied.
 
+When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files. <span class="status status--mock">Mock only</span>
+
 ## Episode records { #episode-records }
 
 After the dataset write succeeds, the recorder attempts to append one line (JSON) to `meta/roboloom_episodes.jsonl`. The dataset commit can survive an interrupted or failed append to this file.
@@ -152,6 +154,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `task`, `frames` | The task and the number of rows |
 | `metrics` | The recorder's metrics (missing rates, the share of valid actions, the control interval) |
 | `controllers` | What each controller reported when `save` was requested. For a policy: `infer_ms` and `infer_max_ms` (inference time), `dropped` (the steps asynchronous inference dropped as late), `error`, and so on |
+| `controllers.<controller>.policy` | The loaded policy's factory, kwargs and file metadata, or the policy server's connection settings. Includes the optional `describe` output or `describe_error`. [Recorded policy metadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`, `note` | The evaluation verdict (`success` or `failure`; `null` when none was given) and a note |
 
 - A verdict is given when saving: `save(label=...)` and `record(..., label=...)` in Python ([Recording an evaluation's verdicts](../policy/evaluation.md#labels)), `save success` or `save failure` in the operator screen's command box or the `--plain` line input, `roboloom session save success` from another terminal.

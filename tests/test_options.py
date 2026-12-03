@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from conftest import mock_project, rakuda2_tree
+from conftest import make_fake_session, mock_project, rakuda2_tree
 from rich.console import Console
 from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
@@ -222,6 +222,71 @@ def test_launcher_summary_says_mock_when_the_yaml_declares_it(tmp_path: Path):
     assert "HARDWARE" in LauncherApp(path, LaunchPlan())._summary(LaunchPlan())
 
 
+def test_infer_launcher_uses_the_cli_policy_override_in_its_summary(
+    tmp_path, monkeypatch
+):
+    from roboloom import cli
+    from roboloom.ui import launcher
+
+    path = mock_project(tmp_path) / "config.yaml"
+    shown = []
+
+    def choose(path, plan, *, back, policy):
+        shown.append(LauncherApp(path, plan, policy=policy)._summary(plan))
+
+    monkeypatch.setattr(launcher, "choose", choose)
+    args = Namespace(
+        command="infer",
+        config=path,
+        policy="demo:overridden",
+        seconds=1,
+    )
+    cli._operate_robot(args, True, back=False)
+    (summary,) = shown
+    assert (
+        "Policy drives the robot when an episode starts: demo:overridden (--policy)"
+        in summary
+    )
+    assert "roboloom.policy:hold" not in summary
+
+
+def test_launcher_warns_that_policy_drives_even_without_a_resolved_factory(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump({"repo_id": "local/x", "options": {"policy": {}}}))
+    plan = LaunchPlan(mode="record", options=("policy",), task="pick", seconds=1)
+    summary = LauncherApp(path, plan)._summary(plan)
+    assert "Policy drives the robot when an episode starts" in summary.splitlines()
+
+
+@pytest.mark.parametrize("kwargs", [None, {}, {"horizon": 3}])
+def test_plain_infer_prints_the_selected_factory(tmp_path, monkeypatch, capsys, kwargs):
+    from roboloom import cli
+    from roboloom.runtime.session import Session
+    from roboloom.ui import record as record_ui
+
+    path = mock_project(tmp_path) / "config.yaml"
+    cfg = load_config(path, options=["policy"])
+    session = make_fake_session(tmp_path, cfg, close=Mock())
+    launch = Mock(return_value=session)
+    monkeypatch.setattr(Session, "launch", launch)
+    monkeypatch.setattr(record_ui, "record", Mock())
+    factory = "demo:override" if kwargs is not None else None
+    args = Namespace(policy=factory, policy_kwargs=kwargs)
+    plan = LaunchPlan(mode="infer", options=("policy",), seconds=1)
+    cli._start(args, cfg, plan, live=False, reselect=False)
+
+    line = capsys.readouterr().out.splitlines()[0]
+    if kwargs is None:
+        assert line == "policy: roboloom.policy:hold"
+    else:
+        import json
+
+        assert line == f"policy: demo:override (--policy)  kwargs: {json.dumps(kwargs)}"
+    launch.assert_called_once_with(
+        cfg, policy=factory, policy_kwargs=kwargs, screen=False
+    )
+
+
 def _two_robots(root: Path) -> None:
     for robot, repo in (("alpha", "local/a"), ("beta", "local/b")):
         (root / robot).mkdir(parents=True)
@@ -425,7 +490,10 @@ async def test_launcher_restores_policy_selection_when_leaving_infer(
         app.query_one("#mode-infer").value = True
         await pilot.pause()
         assert policy.value and "policy" in app._read().options
-        assert "Policy drives the robot when an episode starts" in str(summary.render())
+        policy_line = (
+            "Policy drives the robot when an episode starts: roboloom.policy:hold"
+        )
+        assert policy_line in str(summary.render())
         save_last(path, app._read())
 
         app.query_one("#mode-record").value = True
@@ -433,9 +501,7 @@ async def test_launcher_restores_policy_selection_when_leaving_infer(
         assert app._read().mode == "record"
         assert policy.value == chosen_before_infer
         assert ("policy" in app._read().options) == chosen_before_infer
-        assert (
-            "Policy drives the robot when an episode starts" in str(summary.render())
-        ) == chosen_before_infer
+        assert (policy_line in str(summary.render())) == chosen_before_infer
 
     saved = load_last(path, app.options)
     assert saved is not None and saved.mode == "infer"

@@ -24,6 +24,15 @@
 
 followerが複数あるcontrollerは，全followerの状態がそろうまで指令を送りません．どれかのfollowerが `FAULT` や `ESTOP` になるか，状態が `follower_timeout_ms` より古くなると，そのcontrollerは全followerへの指令を止めます．指令が途切れたfollowerは，保持している目標を保ちます．controllerは，位置を合わせ直すまで次の指令を送りません．`policy` controllerは，followerの状態が古くなると，その回のepisodeの方策の実行を止めます．画面のcontrollerの行に，止めた理由（`stopped_by`）と，状態を待っているfollower（`waiting_state`）が出ます．
 
+## 方策のepisodeの状態 { #policy-episode-status }
+
+| 項目 | 説明 |
+| --- | --- |
+| `episode` | 報告された手数に対応する開始commandのID．IDのない開始commandの場合は `null`．<span class="status status--mock">Mock only</span> |
+| `step` | そのepisode内で方策が実行した手数．<span class="status status--mock">Mock only</span> |
+| `running` | episodeの実行中は `true`．介入でleaderが操作している間も `true`．<span class="status status--mock">Mock only</span> |
+| `ended` | episodeが最初に終了した理由．次の開始まで保持する（`stopped`，`discarded`，`interrupted`，`failed`，`estop`，`released`，`shutdown`）．開始を拒否した場合は `refused` と `error` を報告する．<span class="status status--mock">Mock only</span> |
+
 ## joint { #joint }
 
 leaderの関節を1台のfollowerの関節へ対応させます．入力は関節の入力（`rakuda_mini` など）です．始めに位置を合わせ（leaderとfollowerの差が `alignment_tolerance` 以内になるまで待つ），そのあと速さを制限して追従します．

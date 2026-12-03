@@ -141,6 +141,8 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 `meta/roboloom.json` に，datasetを作ったroboloomの版，`action` と `observation.state` の各要素の単位，episodeを保存した起動ごとのoptionと設定（`meta/roboloom_config/<名前>.json`．nodeの値をそのまま写したもの）を残します．nodeのfileが指す別のfile（重力model，調整値，校正）は写しません．
 
+起動時に方策のfactoryやkwargsを上書きすると，`sessions[].policy` に上書きした `factory`・`kwargs` の項目が入ります．設定のsnapshotには設定fileの値を残します．<span class="status status--mock">Mock only</span>
+
 ## episodeごとの記録 { #episode-records }
 
 datasetへの書き込みが成功すると，recorderは `meta/roboloom_episodes.jsonl` への1行（JSON）の追記を試みます．このfileへの追記が中断・失敗した場合も，datasetへの書き込みは確定したままです．
@@ -152,6 +154,7 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `task`，`frames` | task と行数 |
 | `metrics` | recorderの指標（欠損率，有効な行動の割合，制御周期の分布） |
 | `controllers` | `save` を指示したときの各controllerの状態．方策では `infer_ms`・`infer_max_ms`（推論時間），`dropped`（非同期の推論で遅れて捨てた手数），`error` など |
+| `controllers.<controller>.policy` | 読み込んだ方策のfactory，kwargs，fileのmetadata，または方策serverの接続設定．任意の `describe` の結果か `describe_error` も入る．[記録される方策のmetadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`，`note` | 評価の成否（`success`・`failure`．付けなければ `null`）とメモ |
 
 - 成否は保存のときに付けます：Pythonの `save(label=...)`・`record(..., label=...)`（[評価の成否を残す](../policy/evaluation.md#labels)），操作画面のcommand欄や `--plain` の行入力で `save success`・`save failure`，別端末から `roboloom session save success`．

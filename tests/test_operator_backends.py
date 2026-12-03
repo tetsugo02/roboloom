@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from conftest import make_fake_session
+from conftest import make_fake_session, mock_project
 from test_control_laws import GRAVITY, FlatGravity, device
 from test_homing import home_tree
 
@@ -103,6 +103,7 @@ class FakeSession(Session):
         self._alive = True
         self.refuse = False
         self.closed: list[bool | None] = []
+        self._episode_id = None
         self.started: list[str] = []
         self.stopped = 0
         self.stop_warnings: list[str] = []
@@ -159,6 +160,7 @@ class FakeSession(Session):
             self.refuse = False
             raise SessionError("leader is still moving home; retry")
         self.started.append(task)
+        self._episode_id = len(self.started)
 
     def home(self, timeout: float | None = None, *, pose: str | None = None) -> None:
         while not self.home_gate.wait(0.01):
@@ -1331,7 +1333,10 @@ def test_an_episode_of_the_plan_ends_on_the_policys_steps(tmp_path, confirm):
 
     def status() -> dict:  # the policy executes 40 actions a second
         step = int((time.monotonic() - since[0]) * 40)
-        return {**usual(), "policy": {"fields": {"step": step}}}
+        return {
+            **usual(),
+            "policy": {"fields": {"episode": session.episode_id, "step": step}},
+        }
 
     session.status = status  # type: ignore[method-assign]
     plan = RecordingPlan("task", 30.0, 1, steps=10, confirm=confirm)
@@ -1355,6 +1360,82 @@ def test_an_episode_of_the_plan_ends_on_the_policys_steps(tmp_path, confirm):
         assert not any(
             isinstance(n, LogEvent) and "ended by time" in n.text for n in notices.items
         )
+    finally:
+        backend.shutdown()
+
+
+def test_the_second_plan_episode_waits_for_its_own_steps(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path)
+    usual = session.status
+    second_step = threading.Event()
+
+    def status():
+        episode = session.episode_id
+        if episode == 2 and not second_step.is_set():
+            episode = 1
+        return {**usual(), "policy": {"fields": {"episode": episode, "step": 300}}}
+
+    monkeypatch.setattr(session, "status", status)
+    plan = RecordingPlan("task", 10, 2, steps=300)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        backend.submit("start")
+        notices.wait_phase("ready: episode 2/2", "start")
+        backend.submit("start")
+        notices.wait(
+            lambda n: (
+                isinstance(n, Snapshot)
+                and n.phase.startswith("episode 2/2  step 0/300")
+                and n.step == 0
+            )
+        )
+        assert session.saved == session.stopped == 1
+        second_step.set()
+        notices.wait_phase("complete")
+        assert session.saved == session.stopped == 2
+        assert not any(
+            isinstance(n, LogEvent) and "ended by time" in n.text for n in notices.items
+        )
+    finally:
+        backend.shutdown()
+
+
+def test_infer_plan_discards_a_stopped_policy_and_can_retry(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path)
+    project = mock_project(tmp_path / ".roboloom")
+    session.cfg = load_config(project / "config.yaml", options=["policy"])
+    usual = session.status
+
+    def status():
+        nodes = usual()
+        fields = nodes["policy"]["fields"]
+        fields.update(episode=session.episode_id, step=5, state="ready")
+        if session.episode_id == 1:
+            fields.update(running=False, ended="interrupted", stopped_by="arm silent")
+        return nodes
+
+    monkeypatch.setattr(session, "status", status)
+    backend = SessionBackend(
+        lambda: session, mode="infer", recording=RecordingPlan("task", 5, steps=5)
+    )
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        backend.submit("start")
+        snapshot = notices.wait_phase("operation refused; retry when ready", "start")
+        message = "policy stopped during the episode: arm silent"
+        assert message in snapshot.warning
+        assert snapshot.episode == "episode 1/1"
+        assert any(isinstance(n, LogEvent) and n.text == message for n in notices.items)
+        assert session.discarded == 1 and session.saved == session.stopped == 0
+
+        backend.submit("start")
+        notices.wait_phase("complete")
+        assert session.saved == session.stopped == 1
     finally:
         backend.shutdown()
 
