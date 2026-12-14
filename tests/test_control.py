@@ -366,13 +366,13 @@ def test_a_state_that_could_not_be_read_keeps_the_time_it_was_read():
 # -- a leader with another gear ratio or unit -----------------------------------------
 
 
-def _arm(unit: str = "rad") -> Follower:
+def _arm(unit: str = "rad", name: str = "arm") -> Follower:
     limits = [
         {"name": j, "min": -4, "max": 4, "max_speed": 10, "max_jump": 4}
         for j in ("a", "b")
     ]
     return Follower(
-        "arm", {"joints": ["a", "b"], "unit": unit, "control_hz": 50, "limits": limits}
+        name, {"joints": ["a", "b"], "unit": unit, "control_hz": 50, "limits": limits}
     )
 
 
@@ -389,7 +389,7 @@ SCALED_CONTROLLER = {
 PER_COUNT = 2 * math.pi / 4096
 
 
-def _scaled(**change) -> JointController:
+def _scaled(*, name="arm", source="knob", **change) -> JointController:
     # a leader in counts (0..4095, 2048 at the follower's zero) for an arm in rad
     table = [
         {
@@ -408,8 +408,8 @@ def _scaled(**change) -> JointController:
         },
     ]
     cfg = {**SCALED_CONTROLLER, "joints": table, **change}
-    leader = Knob("knob", {"joints": ["a", "b"], "unit": "dynamixel_count"})
-    return JointController("c", cfg, leader, {"arm": _arm()})
+    leader = Knob(source, {"joints": ["a", "b"], "unit": "dynamixel_count"})
+    return JointController("c", cfg, leader, {name: _arm(name=name)})
 
 
 def test_a_scale_maps_a_leader_of_another_unit_onto_the_follower():
@@ -573,3 +573,43 @@ def test_a_joint_may_have_its_own_alignment_tolerance():
 def test_a_joint_tolerance_is_a_positive_number(tolerance):
     with pytest.raises(ValueError, match=r"joints\[b\].alignment_tolerance"):
         _gripper_arm(alignment_tolerance=tolerance)
+
+
+def test_takeover_hold_with_reordered_scaled_knobs():
+    from roboloom.controllers.base import FollowerView
+
+    knobs = Knob("knobs", {"joints": ["dial", "wheel"], "unit": "dynamixel_count"})
+    mapping = [
+        {
+            "leader": "wheel",
+            "follower": "a",
+            "sign": 1,
+            "scale": PER_COUNT,
+            "offset": -math.pi,
+        },
+        {
+            "leader": "dial",
+            "follower": "b",
+            "sign": -1,
+            "scale": PER_COUNT,
+            "offset": math.pi,
+        },
+    ]
+    controller = JointController(
+        "c", {**SCALED_CONTROLLER, "joints": mapping}, knobs, {"arm": _arm()}
+    )
+    start = time.monotonic_ns() - 100_000_000
+    views = {"arm": FollowerView([0.5, 0.0], None, None, "ACTIVE", start)}
+    controller.begin_takeover_with_hold(views, ("arm.a", "other.b"))
+    assert set(controller.status()["pickup"]) == {"b"}
+    for i, dial in enumerate([2048, 2560]):
+        now = start + (i + 1) * 20_000_000
+        intent = Envelope(
+            "joint_intent", "knobs", "boot", i, now, now, {"positions": [dial, 1024]}
+        )
+        sent = controller.update(intent, views, now)["arm"]
+        assert sent.payload["positions"] == pytest.approx([0.5, -0.2 * i])
+        assert controller.status()["state"] == "following"
+    controller.reset()
+    controller.begin_takeover(views)
+    assert set(controller.status()["pickup"]) == {"a", "b"}

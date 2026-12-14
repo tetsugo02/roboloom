@@ -207,3 +207,14 @@ class Takeover(Protocol):
     `pickup`: joint -> signed distance still to go, for the joints not caught yet."""
 
     def begin_takeover(self, views: Mapping[str, FollowerView]) -> None: ...
+
+
+@runtime_checkable
+class HeldTakeover(Takeover, Protocol):
+    """Take over while keeping selected follower targets until the next handoff."""
+
+    def begin_takeover_with_hold(
+        self, views: Mapping[str, FollowerView], hold: tuple[str, ...]
+    ) -> None:
+        """Use fully qualified follower.joint names in the controller's own units."""
+        ...

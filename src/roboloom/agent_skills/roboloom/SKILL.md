@@ -84,6 +84,7 @@ outdated, run `uv run roboloom skills install --force`.
 | RealSense RGB (`realsense_rgb`), DIGIT (`digit`) | Hardware-verified | [sensors.md](references/sensors.md) |
 | Leader joint locking (`law: position`), `couplings`, `home` moves | Mock only | [robots/rakuda2.md](references/robots/rakuda2.md) |
 | Own policies (`type: policy`): inference and intervention (`policy`, `policy_teleop`) on Rakuda2 | Hardware-verified | [policy.md](references/policy.md) |
+| Hold selected follower joints during policy teleoperation (`teleop_hold`) | Mock only | [policy.md](references/policy.md) |
 | LeRobot checkpoints (`roboloom.policy.lerobot:load`), `lerobot-train` | Mock only (PiPER + Pika) | [policy.md](references/policy.md) |
 | Background episode saving in the dora dataflow (`background_save`, `max_pending_saves`) | Mock only | [recording.md](references/recording.md#background-saving) |
 | Dora recorder start checks (`min_free_gb`, consecutive save failures) | Mock only | [recording.md](references/recording.md#background-saving) |

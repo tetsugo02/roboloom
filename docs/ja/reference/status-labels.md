@@ -18,6 +18,7 @@
 | 対象 | 状態 |
 | --- | --- |
 | Local hooks、policy teleop hooks、lifecycle events、`action.filtered` | <span class="status status--mock">Mock only</span> |
+| [`teleop_hold`](../policy/intervention.md#teleop-hold) | <span class="status status--mock">Mock only</span> |
 | Rakuda2 の teleop 収集 | <span class="status status--verified">Hardware-verified</span> |
 | 重力補償 | <span class="status status--verified">Hardware-verified</span> |
 | DIGIT を含む収集 | <span class="status status--verified">Hardware-verified</span> |

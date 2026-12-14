@@ -59,6 +59,7 @@
 | Key | Type | Default | Unit | 説明 |
 | --- | --- | --- | --- | --- |
 | `teleop` | list[path] | `—` | — | この file からの相対 path の joint-controller YAML．全 follower を各 1 回担当．feedback は不可．[Intervention](../../policy/intervention.md#teleop) |
+| `teleop_hold` | bool | `false` | — | 方策の `hold` にある関節を teleop 開始時の follower target に保つ．`true` には `teleop` が必要．[保持する関節](../../policy/intervention.md#teleop-hold) <span class="status status--mock">Mock only</span> |
 
 ## Hooks { #hooks }
 

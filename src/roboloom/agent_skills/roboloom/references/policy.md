@@ -53,6 +53,11 @@ command_deadline_ms: 300
   `infer --home [NAME]`. See [home configuration](configuration.md#controllers-and-followers).
   Every joint must come within `tolerance` within 2 s after the move (`reached`).
   Otherwise the move reports `short` and start is refused. The same applies to teleop homes.
+- `teleop_hold: true` (default false, Mock only) requires `teleop:` and keeps the effective
+  `hold` list (`follower.joint`, including overrides from policy options) at takeover targets
+  or measured positions if targets are absent. Held joints skip pickup during setup and
+  intervention. Their targets are restored after hooks before speed limiting. Use a complete
+  joint map for the input device. Custom takeover controllers must implement `HeldTakeover`.
 - `teleop: [controller.yaml]` (Rakuda2 option `policy_teleop`, dataset `-eval-teleop`):
   session commands `teleop` (outside an episode: drive with the leader, unrecorded;
   during one: an intervention), `policy` (hand back during an episode), `stop_teleop`
