@@ -37,6 +37,7 @@ the slowest follower's `control_hz`; 1 sends each action as is.
       pose: ../poses/follower/ready.yaml  # (roboloom capture-pose ready)
       max_speed: 200                    # <= max_speed; tolerance: measured, per joint
       tolerance: 30
+    teleop_hold: false                  # keep hold targets during teleoperation
     teleop: [controller.yaml]           # optional: leader teleoperation before and
                                         # during an episode (paths next to this file)
     observation_history: 1              # N > 1: the policy also gets the last N frames
@@ -117,7 +118,7 @@ from ..hooks import (
 )
 from ..hooks.config import build_hooks, parse_hooks
 from ..robots.base import Follower
-from .base import Controller, FollowerView, Takeover
+from .base import Controller, FollowerView, HeldTakeover, Takeover
 
 if TYPE_CHECKING:
     from ..core.source import Recordable
@@ -176,6 +177,7 @@ class PolicyController(Controller):
         "replan_at",
         "home",
         "teleop",
+        "teleop_hold",
         "hooks",
     )
 
@@ -244,6 +246,11 @@ class PolicyController(Controller):
         self.names = [
             f"{n}.{j}" for n, f in self.followers.items() for j in f.joint_names
         ]
+        self.teleop_hold = cfg.get("teleop_hold", False)
+        if not isinstance(self.teleop_hold, bool):
+            raise ConfigError(f"{name}.teleop_hold must be true or false")
+        if self.teleop_hold and not cfg.get("teleop"):
+            raise ConfigError(f"{name}.teleop_hold needs teleop:")
         self.hook_entries = parse_hooks(
             cfg.get("hooks", []),
             self.names,
@@ -390,6 +397,10 @@ class PolicyController(Controller):
                     f"{self.name}.teleop: {name} ({c.cfg.get('type')}) cannot take over "
                     "from a policy yet; only type: joint controllers can"
                 )
+            if self.teleop_hold and not isinstance(c, HeldTakeover):
+                raise ConfigError(
+                    f"{self.name}.teleop_hold: {name} cannot hold joints during takeover"
+                )
             if c.feedback is not None:
                 raise ConfigError(f"{self.name}.teleop: {name} must not send feedback")
             for follower in c.followers:
@@ -444,7 +455,13 @@ class PolicyController(Controller):
         if missing:
             raise RuntimeError(f"no state yet from {', '.join(missing)}")
         for c in self.teleop.values():
-            c.begin_takeover(views)  # type: ignore[attr-defined]  # Takeover, checked
+            # options() can override the YAML hold list after controllers bind.
+            if self.teleop_hold:
+                assert isinstance(c, HeldTakeover)
+                c.begin_takeover_with_hold(views, self.hold)
+            else:
+                assert isinstance(c, Takeover)
+                c.begin_takeover(views)
         self._clear()
         previous = self.control
         self.control = "teleop"

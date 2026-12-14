@@ -59,6 +59,7 @@
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `teleop` | list[path] | `—` | — | Joint-controller YAMLs relative to this file; cover all followers exactly once; no feedback; [intervention](../../policy/intervention.md#teleop) |
+| `teleop_hold` | bool | `false` | — | Keep the policy’s `hold` joints at their follower targets when teleoperation begins. Enabling requires `teleop`. [Held joints](../../policy/intervention.md#teleop-hold) <span class="status status--mock">Mock only</span> |
 
 ## Hooks { #hooks }
 

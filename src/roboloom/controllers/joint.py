@@ -204,18 +204,33 @@ class JointController(Controller):
         self.worst: tuple[str, float, float] | None = None
         # a takeover in progress (`begin_takeover`): joints hold until the leader reaches them
         self.pickup: JointPickup | None = None
+        self._fixed_targets: dict[int, float] = {}
 
     def reset(self) -> None:
         self.aligned = False
         self.pickup = None
+        self._fixed_targets.clear()
         self.state = "follower_fault"
 
     def begin_takeover(self, views: Mapping[str, FollowerView]) -> None:
         """Take the follower over from the target it holds: each joint holds until the
         leader's mapped value comes within `alignment_tolerance` of it or crosses it."""
+        self.begin_takeover_with_hold(views, ())
+
+    def begin_takeover_with_hold(
+        self, views: Mapping[str, FollowerView], hold: tuple[str, ...]
+    ) -> None:
+        """Snapshot targets in follower order, independent of the input's joint map."""
         view = views[self.follower.name]
         held = list(view.target or view.positions)
+        self._fixed_targets = {
+            i: held[i]
+            for i, joint in enumerate(self.follower.joint_names)
+            if f"{self.follower.name}.{joint}" in hold
+        }
         self.pickup = JointPickup(held, self.cfg["alignment_tolerance"])
+        for i in self._fixed_targets:
+            self.pickup.caught[i] = True
         self.aligned = True
         self.last_target, self.last_target_ns = held, time.monotonic_ns()
         self.state = "picking_up"
@@ -323,6 +338,8 @@ class JointController(Controller):
         ]
         current = positions(follower, len(self.follower.joint_names))
         target = self.couplings.apply(target, current, follower_velocity)
+        for i, value in self._fixed_targets.items():
+            target[i] = value
         if self.last_intent_ns is not None and now - self.last_intent_ns > timeout_ns:
             self.aligned = self.pickup is not None
         self.last_intent_ns = now
@@ -381,8 +398,11 @@ class JointController(Controller):
             if context is not None:
                 chosen = np.asarray(target, dtype=float)
                 result = self.step_hooks.run(chosen, context)
-                filtered = bool(np.any(result != chosen))
                 target = result.tolist()
+                # Hooks see the held targets. Enforce them before speed limiting too.
+                for i, value in self._fixed_targets.items():
+                    target[i] = value
+                filtered = not np.array_equal(target, chosen)
         limited = [
             max(p - step, min(p + step, t))
             for p, t in zip(previous, target, strict=True)

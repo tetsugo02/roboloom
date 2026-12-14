@@ -40,3 +40,17 @@ teleop: [controller.yaml]   # the controller the leader drives through (next to 
 
 - 記録では，人が動かした行を `action.intervention`（1）で区別します．`teleop:` のある構成だけにある特徴量です（[有効flag](../data/format.md#valid)）．leaderも入力として記録されるので，dataset名は別になります（Rakuda2 では `-eval-teleop`）．
 - episode の外の teleop は記録しません．episodeの最初の1〜2行は，`start` の直前の人の指令が残ることがあり，`action.intervention` が1になります．
+
+## teleop 中に保持する関節 <span class="status status--mock">Mock only</span> { #teleop-hold }
+
+開始姿勢を合わせるときや episode 中に介入するとき，特定の関節をその場に保つには，方策の YAML に次のように書きます．例では arm の wrist だけを保持します．
+
+```yaml
+teleop: [controller.yaml]
+hold: [arm.wrist]
+teleop_hold: true
+```
+
+`hold` の名前は `follower.joint` です．方策の `options()` が `hold` を返すと，そちらが優先されます．入力側の名前，並び，単位が違っても，`type: joint` の対応表を通して使えます．全関節の対応が必要です．
+
+teleop に切り替えるたびに follower の目標値（未取得なら現在位置）を保存します．保持する関節は pickup の対象から外れます．介入中の hook は保持値を受け取り，変更しても速度制限の前に保持値が再適用されます．既定の `false` では全関節が pickup 後に入力に従います．

@@ -339,3 +339,108 @@ def test_teleop_before_and_during_an_episode_is_recorded(tmp_path):
     rest = flags[lead:]
     changes = [int(v) for k, v in enumerate(rest) if k == 0 or v != rest[k - 1]]
     assert changes == [0, 1, 0], flags
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_teleop_hold_uses_effective_follower_targets_on_each_takeover(
+    tmp_path, enabled
+):
+    cfg = load_config(_project(tmp_path, teleop_hold=enabled), options=OPTIONS)
+    policy = cfg.controllers["policy"]
+    # The model can change hold after the teleop controllers have been bound.
+    policy.configure(1, ["follower.torso_yaw"], 1)
+    joints = cfg.followers["follower"].joint_names
+    index = joints.index("torso_yaw")
+    inputs = cfg.inputs["leader"].joint_names
+    leader = [2048.0] * len(inputs)
+    positions = [2048.0] * len(joints)
+    for seq, value in enumerate([1500.0, 2600.0]):
+        targets = positions.copy()
+        targets[index] = value
+        policy.observe("follower", _state(time.monotonic_ns(), positions, targets))
+        policy.begin_teleop()
+        sent = policy.teleop_update("leader", _intent(seq, None, leader))["follower"]
+        assert sent.payload["positions"][index] == value
+        assert sent.payload["intervention"]
+        assert ("torso_yaw" in policy.status().get("pickup", {})) is not enabled
+        policy.end_teleop()
+
+
+@pytest.mark.parametrize("value", ["true", 1, None])
+def test_teleop_hold_requires_a_boolean(tmp_path, value):
+    with pytest.raises(ConfigError, match="teleop_hold must be true or false"):
+        load_config(_project(tmp_path, teleop_hold=value), options=OPTIONS)
+
+
+def test_teleop_hold_requires_teleop_controllers(tmp_path):
+    path = _project(tmp_path, teleop_hold=True)
+    yaml_path = path.parent / "nodes/policy_teleop.yaml"
+    config = yaml.safe_load(yaml_path.read_text())
+    del config["teleop"]
+    yaml_path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ConfigError, match="teleop_hold needs teleop"):
+        load_config(path, options=OPTIONS)
+
+
+def test_teleop_hold_is_scoped_to_the_follower_with_scaled_inputs():
+    from test_control import _scaled
+
+    from roboloom.controllers.policy import PolicyController
+
+    left = _scaled(name="left", source="left_knob")
+    right = _scaled(name="right", source="right_knob")
+    policy = PolicyController(
+        "policy",
+        {
+            "factory": "roboloom.policy:hold",
+            "teleop": ["left.yaml", "right.yaml"],
+            "teleop_hold": True,
+            "hold": ["left.a", "right.b"],
+            "rate_hz": 10,
+            "max_speed": {"left": 10, "right": 10},
+            "command_deadline_ms": 100,
+        },
+        None,
+        {"left": left.follower, "right": right.follower},
+    )
+    policy.bind_teleop({"left": left, "right": right})
+    for name in policy.followers:
+        policy.observe(name, _state(time.monotonic_ns(), [0.0, 0.0]))
+    policy.begin_teleop()
+    for name in policy.followers:
+        policy.teleop_update(f"{name}_knob", _intent(0, None, [2048, 2048]))
+        commands = policy.teleop_update(f"{name}_knob", _intent(1, None, [2560, 2560]))
+        assert set(commands) == {name}
+        a, b = commands[name].payload["positions"]
+        if name == "left":
+            assert a == 0 and b < 0
+        else:
+            assert a > 0 and b == 0
+
+
+def test_teleop_hold_rejects_a_controller_without_hold_support(tmp_path):
+    from roboloom.controllers.base import Controller
+
+    class BasicTakeover(Controller):
+        def begin_takeover(self, views):
+            pass
+
+        def reset(self):
+            pass
+
+        def update(self, intent, views, now_ns=None):
+            return {}
+
+    for enabled in (False, True):
+        cfg = load_config(
+            _project(tmp_path / str(enabled), teleop_hold=enabled), options=OPTIONS
+        )
+        policy = cfg.controllers["policy"]
+        basic = BasicTakeover(
+            "basic", {"command_deadline_ms": 100}, cfg.inputs["leader"], cfg.followers
+        )
+        if enabled:
+            with pytest.raises(ConfigError, match="cannot hold joints during takeover"):
+                policy.bind_teleop({"basic": basic})
+        else:
+            policy.bind_teleop({"basic": basic})

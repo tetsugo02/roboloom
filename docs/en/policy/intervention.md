@@ -40,3 +40,17 @@ The toggle shows the current state. Start (`start`) begins the episode with the 
 
 - The recording marks the rows a person drove with `action.intervention` (1). The feature exists only in configurations with `teleop:` ([Validity flags](../data/format.md#valid)). The leader is recorded as an input too, so the dataset name differs (Rakuda2: `-eval-teleop`).
 - Teleop outside an episode records nothing. The first one or two rows of an episode may still carry the person's command from just before `start` and then have `action.intervention` 1.
+
+## Holding joints during teleoperation <span class="status status--mock">Mock only</span> { #teleop-hold }
+
+To keep selected joints in place during setup and interventions, add these keys to the policy YAML. This example holds the wrist of the arm follower.
+
+```yaml
+teleop: [controller.yaml]
+hold: [arm.wrist]
+teleop_hold: true
+```
+
+Use `follower.joint` names. A policy’s `options()` can override the YAML `hold` list. A complete `type: joint` mapping supports inputs with different names, order and units.
+
+Each takeover snapshots the follower target, falling back to measured position when the target is unavailable. Held joints skip pickup. Intervention hooks see the held values, and the controller restores them after hooks before speed limiting. With the default `false`, every joint follows the input after pickup.

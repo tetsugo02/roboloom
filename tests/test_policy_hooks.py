@@ -488,3 +488,26 @@ def test_failed_hook_bind_cannot_leave_a_startable_policy(tmp_path, monkeypatch)
     assert c.policy is None
     with pytest.raises(RuntimeError, match="not loaded"):
         c.start("forbidden")
+
+
+def test_teleop_hold_applies_before_and_after_hooks(tmp_path):
+    cfg = load_config(_teleop_project(tmp_path, teleop_hold=True), options=OPTIONS)
+    c = cfg.controllers["policy"]
+    c.configure(1, [c.names[0]], 1)
+    gate = Gate(value=2100.0, sources=("teleop",))
+    gate.writes = (c.names[0],)
+    entries = [{"from": "policy", "writes": list(gate.writes), "sources": ["teleop"]}]
+    c.hook_entries = parse_hooks(entries, c.names, teleop=True)
+    c.policy = Policy([gate])
+    c._bind_hooks()
+    targets = [2048.0] * len(c.names)
+    targets[0] = 2020.0
+    c.observe("follower", _teleop_state(time.monotonic_ns(), targets))
+    c.start("task")
+    c.begin_teleop()
+    lead = [2048.0] * len(cfg.inputs["leader"].joint_names)
+    sent = c.teleop_update("leader", _intent(1, None, lead))["follower"]
+    assert gate.calls[0][0][0] == 2020.0
+    assert sent.payload["positions"][0] == c.executed[0] == 2020.0
+    assert not sent.payload["filtered"]
+    c.shutdown()
