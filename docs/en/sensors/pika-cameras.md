@@ -26,6 +26,7 @@ format: MJPG             # the default; YUYV is also available
 width: 640
 height: 480
 fps: 30
+latest_frame: true
 ```
 
 | Key | Meaning |
@@ -35,7 +36,7 @@ fps: 30
 | `width`, `height`, `fps` | The size and rate to record. Opening refuses a camera that delivers different values |
 
 - Opening sets the format, size and rate and checks what the camera actually delivers. OpenCV silently falls back to other values it can deliver, so a mismatch stops the node and says why.
-- A one-frame buffer is requested; the backend may ignore it, so newest-frame delivery is not guaranteed.
+- [Latest-frame delivery](index.md#latest-frame) is enabled by default.
 - When no frame arrives for 1 s, the camera counts as lost and the node stops.
 - Frames are recorded as `observation.images.<name>` (`storage: video | image`, default `video`).
 - OpenCV is a core dependency.

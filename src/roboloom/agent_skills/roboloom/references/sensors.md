@@ -22,7 +22,7 @@ Camera access alone needs no extra and does not use pysurvive. D405 RGB still ne
 
 Common rules:
 
-- `fps` is the capture rate; `dataset_fps` in `config.yaml` is the recording rate.
+- `fps` sets the camera's requested and node publication rates. `dataset_fps` sets the recording rate.
 - Every sensor needs an entry in `nodes/recorder.yaml` `max_age_ms` (`<name>: <ms>`), or
   loading fails.
 - Serials and device paths must be explicit and unique across the configuration
@@ -103,7 +103,7 @@ fps: 30
 - Use a stable `/dev/v4l/by-path/` or `by-id/` path, not `/dev/video<n>`. A by-path and
   by-id name of the same camera count as one device.
 - Opening sets format, size and rate and refuses a camera that delivers anything else
-  (OpenCV would silently fall back). A one-frame buffer is requested (not a newest-frame guarantee); no frame for 1 s
+  (OpenCV would silently fall back). The capture thread drains incoming frames by default. A failed read after 1 s without a frame
   stops the node ("cable or camera lost").
 - Find paths and modes: `ls -l /dev/v4l/by-path/`,
   `v4l2-ctl -d <device> --list-formats-ext` (package v4l-utils; ask an administrator).
@@ -128,6 +128,23 @@ channels: 1            # required, must be 1
 New sensor types: [extending.md](extending.md); in-process readers:
 [in-process.md](in-process.md).
 
+## Latest-frame delivery
+
+`digit`, `opencv_rgb` and `v4l2_rgb` accept the boolean `latest_frame` (default `true`, Mock only).
+Each real device has a capture thread that keeps one shape-checked RGB frame. On each publication
+tick, the node sends the latest frame if it has advanced. Set `latest_frame: false` for a synchronous
+read on each tick. RealSense and mock devices use synchronous reads.
+
+`fps` sets the camera's requested rate and node publication rate. `dataset_fps` and policy timing
+are independent. The sample carries the SDK reception time, taken before RGB conversion, through to
+`Envelope.t_capture_ns` and the recorder/policy age checks. SDK reception can lag physical exposure.
+
+Status reports `capture_rate_hz` over the last second, actual publication `rate_hz`,
+`overwritten_frames` from normal frame skipping, and `latest_frame_age_ms`. DIGIT also reports
+`seams` and `recoveries` with seam checking enabled. A reopen removes any unread frame from the
+old stream. The capture thread owns device cleanup, and a stalled SDK call can cause
+`close()` to time out after two seconds.
+
 ### Image storage
 
 Set `storage: video | image` in each image sensor's node YAML (RealSense, DIGIT, V4L2 including Pika wrist cameras). The default is `video`: the existing lossy MP4 encoding. `image` embeds lossless PNG frames in Parquet; use it for DIGIT/background pixel differences. Formats can be mixed in one dataset. Invalid values are refused at configuration load, including `validate`.
@@ -151,10 +168,10 @@ warnings name the reported FOURCC); actual frame dimensions
 and uint8 RGB contract are strict. `storage: video | image` defaults to video.
 
 Use `roboloom.sensors.vision.opencv.OpenCVRGB(name, cfg).open(mock=False, dataset_fps=10)`
-as a Reader and always close it in `finally`. Mock needs no OpenCV. Reads are synchronous;
-loss is detected after >1 s only when native read returns, with no forced timeout.
-Buffer size 1 is a request, not a newest-frame guarantee. Timestamps are reception time,
-not exposure time; no synchronization/reconnection. Indices may change; prefer stable
+as a Reader and always close it in `finally`. Mock needs no OpenCV. Use
+[`latest_frame`](#latest-frame) for background capture. A failed SDK read more than one
+second after the last valid frame raises `ConnectionError`. Reconnection is manual,
+and camera timestamps use each stream's SDK reception times. Indices may change. Use stable
 Linux paths. Set Recorder `max_age_ms` for the node. Changing size/storage requires
 separate dataset output. Hardware is unverified on all three OSes; full Windows Session
 support is excluded (Unix FIFO/process APIs). Docs: `docs/*/sensors/webcam.md` (in development).

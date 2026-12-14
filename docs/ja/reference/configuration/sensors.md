@@ -7,7 +7,7 @@
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `type` | 文字列 | 必須 | — | `realsense_rgb`，`digit`，`v4l2_rgb`，`opencv_rgb`，`pcm_mono`，`mel_mono` か `module:Class` |
-| `fps` | 数値 | 画像sensorでは必須 | Hz | 読む周期（[制御周期](followers.md#control-rate) の規則に従う）．音声のsensorは持たない（書くと拒否） |
+| `fps` | 数値 | 画像sensorでは必須 | Hz | nodeの配信周期（[制御周期](followers.md#control-rate) の規則に従う）．音声のsensorは持たない（書くと拒否） |
 
 ## 画像sensorの共通のkey { #image }
 
@@ -19,6 +19,14 @@
 | `width` | 整数 | 必須 | px | 幅 |
 | `height` | 整数 | 必須 | px | 高さ |
 | `storage` | 文字列 | `video` | — | `video`（非可逆のMP4）か `image`（可逆のPNG）（[下記](#image-storage)） |
+
+## 最新frameの配信（latest_frame） <span class="status status--mock">Mock only</span> { #latest-frame }
+
+| key | 型 | 既定値 | 対象 | 説明 |
+| --- | --- | --- | --- | --- |
+| `latest_frame` | 真偽値 | `true` | `digit`，`opencv_rgb`，`v4l2_rgb` | `true` は専用threadで常時取得し，更新された最新frameを配信．`false` は配信tickごとに同期読み取り |
+
+`realsense_rgb` とmockは同期読み取りです．`fps` はcameraへの要求rateとnodeの配信周期です．記録は `dataset_fps`，推論は方策の設定に従います．取得時刻の意味とstatusの項目は [Sensors](../../sensors/index.md#latest-frame) を参照してください．
 
 ## 画像の保存形式（storage） { #image-storage }
 

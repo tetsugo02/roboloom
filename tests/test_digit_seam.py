@@ -1,6 +1,8 @@
 """DIGIT seam detection and stream recovery, without hardware or network."""
 
 import time
+from threading import Event
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -12,6 +14,7 @@ from roboloom.errors import ConfigError
 from roboloom.sensors.tactile.digit import DigitReader, DigitSensor
 from roboloom.sensors.tactile.seam import find_seam
 from roboloom.sensors.vision.base import ShapeCheckedReader
+from roboloom.sensors.vision.latest import LatestFrameReader
 from roboloom.ui.render import RENDERERS
 
 
@@ -345,3 +348,80 @@ def test_source_render_shows_seams_and_recoveries():
         {"rate_hz": 30, "age_ms": 10, "seams": 0, "recoveries": 0}
     )
     assert "seams" not in detail.plain
+
+
+def test_latest_reader_invalidates_unread_frame_during_reopen():
+    native = native_image()
+    clean = to_get_frame(native)
+    seamed = to_get_frame(np.roll(native, 37, axis=0))
+    reopening, resume = Event(), Event()
+    acquired, stop = Event(), Event()
+
+    class ReopenedDigit(FakeDigit):
+        def get_frame(self):
+            if self.calls == 2:
+                acquired.set()
+                assert stop.wait(3)
+                return clean
+            return super().get_frame()
+
+    first, second = FakeDigit([clean, clean, seamed]), ReopenedDigit([seamed, clean])
+
+    def open_digit():
+        if first.disconnects:
+            reopening.set()
+            assert resume.wait(3)
+            return second
+        return first
+
+    driver = DigitReader(open_digit, "digit", recover_after=1, warmup_frames=1)
+    reader = LatestFrameReader(
+        ShapeCheckedReader("digit", driver, clean.shape), name="digit"
+    )
+    try:
+        assert reopening.wait(2)
+        assert reader.read() is None
+        assert reader.status()["latest_frame_age_ms"] is None
+        assert reader.status()["seams"] == reader.status()["recoveries"] == 1
+        resume.set()
+        assert acquired.wait(2)
+        sample = reader.read()
+        assert sample is not None
+        np.testing.assert_array_equal(sample.value, clean[..., ::-1])
+        assert reader.status()["overwritten_frames"] == 0
+        assert reader.read() is None
+    finally:
+        resume.set()
+        stop.set()
+        reader.close()
+    assert first.disconnects == second.disconnects == 1
+
+
+def test_digit_timestamp_precedes_seam_detection(monkeypatch):
+    clean = to_get_frame(native_image())
+    clock = SimpleNamespace(ns=1)
+    monkeypatch.setattr(
+        "roboloom.sensors.tactile.digit.time",
+        SimpleNamespace(monotonic_ns=lambda: clock.ns),
+    )
+
+    def find_seam(frame):
+        assert frame is clean
+        clock.ns = 2
+
+    monkeypatch.setattr("roboloom.sensors.tactile.digit.find_seam", find_seam)
+    digit = FakeDigit([clean])
+    reader = DigitReader(lambda: digit, "digit", warmup_frames=0)
+    try:
+        sample = reader.read()
+        assert sample is not None and sample.capture_ns == 1 and clock.ns == 2
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_latest_frame_is_accepted_at_config_load(tmp_path, enabled):
+    path = write_project(tmp_path, {"latest_frame": enabled})
+    config = load_config(path)
+    sensor = config.sensors["digit"]
+    assert isinstance(sensor, DigitSensor) and sensor.latest_frame is enabled

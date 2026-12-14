@@ -100,7 +100,7 @@ def v4l2_cfg(**extra) -> dict:
 def test_backends_and_rgb(monkeypatch, platform, backend, api):
     made = fake_cv2(monkeypatch)
     monkeypatch.setattr(sys, "platform", platform)
-    camera = OpenCVRGB("camera", cfg(backend=backend))
+    camera = OpenCVRGB("camera", cfg(backend=backend, latest_frame=False))
     reader = camera.open(False, 10)
     assert isinstance(reader, ShapeCheckedReader)
     assert isinstance(reader.reader, OpenCVReader)
@@ -179,7 +179,7 @@ def test_fps_and_format_warnings(monkeypatch, delivers, extra, expected_count, m
 )
 def test_invalid_frame_shape_or_dtype_raises_and_releases(monkeypatch, frame, match):
     made = fake_cv2(monkeypatch)
-    reader = OpenCVRGB("camera", cfg()).open(False, 10)
+    reader = OpenCVRGB("camera", cfg(latest_frame=False)).open(False, 10)
     made[0].frames.append(frame)
     try:
         with pytest.raises(ValueError, match=match):
@@ -310,3 +310,26 @@ def test_v4l2_camera_that_does_not_deliver_the_settings_is_refused(monkeypatch):
     fake_cv2(monkeypatch, opened=False)
     with pytest.raises(ConnectionError, match="by-path"):
         V4l2RGB("left_wrist", v4l2_cfg()).open_device()
+
+
+def test_opencv_timestamp_precedes_rgb_conversion(monkeypatch):
+    clock = SimpleNamespace(ns=1)
+    monkeypatch.setattr(
+        "roboloom.sensors.vision._opencv.time",
+        SimpleNamespace(monotonic_ns=lambda: clock.ns),
+    )
+    capture = FakeCapture(0, 200)
+    capture.frames.append(np.zeros((2, 3, 3), np.uint8))
+
+    def convert(frame, code):
+        clock.ns = 2
+        return frame[..., ::-1]
+
+    reader = OpenCVReader(
+        capture, SimpleNamespace(COLOR_BGR2RGB=4, cvtColor=convert), "0"
+    )
+    try:
+        sample = reader.read()
+        assert sample is not None and sample.capture_ns == 1 and clock.ns == 2
+    finally:
+        reader.close()

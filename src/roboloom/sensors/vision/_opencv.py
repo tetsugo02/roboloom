@@ -1,4 +1,4 @@
-"""Shared synchronous OpenCV capture reader; importing this module needs no cv2."""
+"""Shared OpenCV device reader. Importing this module needs no cv2."""
 
 from __future__ import annotations
 
@@ -42,17 +42,18 @@ class OpenCVReader:
 
     def read(self) -> Sample | None:
         ok, frame = self.capture.read()
-        now = self.clock()
         if not ok or frame is None:
-            if now - self.last_frame > LOST_S:
+            elapsed = self.clock() - self.last_frame
+            if elapsed > LOST_S:
                 raise ConnectionError(
-                    f"{self.device}: no frame for {now - self.last_frame:.1f} s "
+                    f"{self.device}: no frame for {elapsed:.1f} s "
                     "(cable or camera lost)"
                 )
             return None
-        self.last_frame = now
+        capture_ns = time.monotonic_ns()
+        self.last_frame = self.clock()
         rgb = self.cv2.cvtColor(frame, self.cv2.COLOR_BGR2RGB)
-        return Sample(np.ascontiguousarray(rgb), time.monotonic_ns())
+        return Sample(np.ascontiguousarray(rgb), capture_ns)
 
     def close(self) -> None:
         self.capture.release()

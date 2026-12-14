@@ -194,6 +194,9 @@ Image sensor nodes accept `storage: video | image` (default `video`). Use lossle
 `image` for tactile pixel differences; changing it requires a separate dataset output.
 See [sensors](references/sensors.md#image-storage).
 
+DIGIT and USB camera nodes use `latest_frame: true` by default (Mock only). Set
+`false` for synchronous reads. See [latest-frame delivery](references/sensors.md#latest-frame).
+
 `storage: video` images are H.264 by default. Choose AV1 with `video_codec: av1` in
 `nodes/recorder.yaml`, `load_config(..., video_codec="av1")`,
 `Session.launch(..., video_codec="av1")` or `--video-codec av1` (`libsvtav1` is an

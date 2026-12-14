@@ -1,6 +1,6 @@
 # Sensors
 
-A sensor is a node that captures observations such as camera or tactile images. The recorder aligns them to the dataset rows, and a policy gets those chosen with `observe`. Images are handled as HWC, 3-channel RGB. A sensor's `fps` is its capture rate; the configuration's `dataset_fps` is the recording rate.
+A sensor is a node that captures observations such as camera or tactile images. The recorder aligns them to the dataset rows, and a policy gets those chosen with `observe`. Images are handled as HWC, 3-channel RGB. An image sensor's `fps` sets the camera's requested rate and the node's publication rate; the configuration's `dataset_fps` is the recording rate.
 
 | Sensor | `type` | Output | Status |
 | --- | --- | --- | --- |
@@ -19,6 +19,21 @@ A sensor is a node that captures observations such as camera or tactile images. 
 | [Pika Sense in the hand](../tutorials/pika-handheld.md) | — | — | — | <span class="status status--dev">In development</span> | — |
 
 Audio and the web camera can be added to any robot's configuration. The table that also covers the kinds of policies is the [Support matrix](../get-started/support-matrix.md).
+
+## Latest-frame delivery <span class="status status--mock">Mock only</span> { #latest-frame }
+
+DIGIT and OpenCV USB cameras use a dedicated thread to read as fast as each camera delivers frames. The thread checks RGB shape and dtype and keeps one valid frame. At each `fps` tick, the node publishes the newest frame if it has an update. Set [`latest_frame: false`](../reference/configuration/sensors.md#latest-frame) to read synchronously.
+
+`Envelope.t_capture_ns` records the monotonic time just after the SDK returns a frame. The interval since physical exposure includes any wait before the SDK returned it. The recorder and policy use this timestamp for `max_age_ms`.
+
+| Status field | Meaning |
+| --- | --- |
+| `capture_rate_hz` | Valid frames captured in the last second |
+| `rate_hz` | Actual node publication rate |
+| `overwritten_frames` | Total frames replaced before publication. Normal frame skipping also increases this count |
+| `latest_frame_age_ms` | Time since the SDK returned the latest frame |
+
+Capture errors propagate to the node on its next read. The capture thread releases the camera when it exits. Shutdown raises `TimeoutError` if the SDK call keeps the thread from exiting within two seconds.
 
 ## Recorder entry { #recorder }
 

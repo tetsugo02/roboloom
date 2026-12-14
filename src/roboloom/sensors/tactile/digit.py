@@ -65,6 +65,11 @@ class DigitReader:
         for _ in range(self.warmup_frames):
             self.digit.get_frame()
 
+    @property
+    def stream_epoch(self) -> int:
+        # Incremented before disconnecting or waiting for the new stream.
+        return self.recoveries
+
     def _try_reopen(self) -> bool:
         """One open attempt while the stream is closed; True when it is open again."""
         now = self.clock()
@@ -91,6 +96,7 @@ class DigitReader:
             if not self._try_reopen():
                 return None
         frame = self.digit.get_frame()  # OpenCV BGR
+        capture_ns = time.monotonic_ns()
         if self.seam_check:
             row = find_seam(frame)
             if row is not None:
@@ -111,7 +117,7 @@ class DigitReader:
                     self._try_reopen()
                 return None
         self._consecutive = 0
-        return Sample(np.ascontiguousarray(frame[..., ::-1]), time.monotonic_ns())
+        return Sample(np.ascontiguousarray(frame[..., ::-1]), capture_ns)
 
     def status(self) -> dict:
         if not self.seam_check:
@@ -128,8 +134,10 @@ class DigitReader:
 
 
 class DigitSensor(TactileImageSensor):
+    latest_frame_default = True
     keys = (
         *TactileImageSensor.keys,
+        "latest_frame",
         "resolution",
         "serial",
         "name",
