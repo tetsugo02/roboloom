@@ -9,6 +9,7 @@ import numpy as np
 from ...core.checks import positive
 from ...core.protocol import Envelope
 from ...core.source import ConstantReader, Features, Reader, Sample, Source
+from .latest import LatestFrameReader
 
 
 class ShapeCheckedReader:
@@ -27,7 +28,11 @@ class ShapeCheckedReader:
             )
         return sample
 
-    def status(self) -> dict:
+    @property
+    def stream_epoch(self) -> int:
+        return int(getattr(self.reader, "stream_epoch", 0))
+
+    def status(self) -> dict[str, object]:
         inner = getattr(self.reader, "status", None)
         return inner() if callable(inner) else {}
 
@@ -40,9 +45,14 @@ class ImageSensor(Source):
 
     kind = "image"
     keys: ClassVar[tuple[str, ...]] = ("type", "fps", "storage", "height", "width")
+    latest_frame_default: ClassVar[bool] = False
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg)
+        latest_frame = cfg.get("latest_frame", self.latest_frame_default)
+        if not isinstance(latest_frame, bool):
+            raise TypeError(f"{name}.latest_frame must be a bool")
+        self.latest_frame = latest_frame
         self.storage = cfg.get("storage", "video")
         if self.storage not in ("video", "image"):
             raise ValueError(
@@ -60,7 +70,10 @@ class ImageSensor(Source):
             if mock
             else self.open_device()
         )
-        return ShapeCheckedReader(self.name, reader, self.shape)
+        checked = ShapeCheckedReader(self.name, reader, self.shape)
+        if not mock and self.latest_frame:
+            return LatestFrameReader(checked, name=self.name)
+        return checked
 
     def open_device(self) -> Reader:
         raise RuntimeError(f"{self.name}: no device driver; pass a reader instead")

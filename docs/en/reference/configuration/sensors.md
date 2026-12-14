@@ -7,7 +7,7 @@ Keys of the node YAML under `sensors:`. A sensor is only recorded; listed in `ob
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `type` | text | required | — | `realsense_rgb`, `digit`, `v4l2_rgb`, `opencv_rgb`, `pcm_mono`, `mel_mono` or `module:Class` |
-| `fps` | number | required for image sensors | Hz | Rate at which it is read (follows the rules of [Control rate](followers.md#control-rate)); audio sensors have none (refused) |
+| `fps` | number | required for image sensors | Hz | Sensor node publication rate (follows the rules of [Control rate](followers.md#control-rate)); audio sensors have none (refused) |
 
 ## Keys of image sensors { #image }
 
@@ -19,6 +19,14 @@ The keys `realsense_rgb`, `digit`, `v4l2_rgb` and `opencv_rgb` read. Images are 
 | `width` | integer | required | px | Width |
 | `height` | integer | required | px | Height |
 | `storage` | text | `video` | — | `video` (lossy MP4) or `image` (lossless PNG) ([below](#image-storage)) |
+
+## Latest-frame delivery (latest_frame) <span class="status status--mock">Mock only</span> { #latest-frame }
+
+| Key | Type | Default | Applies to | Description |
+| --- | --- | --- | --- | --- |
+| `latest_frame` | boolean | `true` | `digit`, `opencv_rgb`, `v4l2_rgb` | `true` captures continuously on a dedicated thread and publishes the newest unread frame. `false` reads synchronously on each publication tick |
+
+`realsense_rgb` and mock devices read synchronously. `fps` sets the camera's requested rate and the sensor node's publication rate. Recording follows `dataset_fps`, and inference follows the policy configuration. See [Sensors](../../sensors/index.md#latest-frame) for timestamps and status fields.
 
 ## Image storage (storage) { #image-storage }
 

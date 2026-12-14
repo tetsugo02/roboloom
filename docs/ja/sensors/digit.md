@@ -13,6 +13,7 @@ resolution: QVGA
 height: 320
 width: 240
 fps: 30
+latest_frame: true
 ```
 
 | `resolution` | `height` | `width` |
@@ -47,6 +48,7 @@ flowchart LR
 
 - seamのあるframeは破棄します：nodeはsampleを送りません．記録されたdatasetでは，その行は直前の有効なDIGIT画像を繰り返し，`observation.meta.<sensor>.valid` は 0 です（[Recorderの設定](index.md#recorder)）．
 - seamのあるframeが `recover_after` 回連続すると，streamを閉じて開き直し，`warmup_frames` frameを破棄します（最初のopenでも同じ）．seamのないframeが来ると連続数は0に戻ります．
+- [最新frame配信](index.md#latest-frame) では，再接続を始めた時点で前のstreamのframeを配信対象から外します．
 - 開き直しが5秒間失敗し続けると，nodeはerrorで停止します．
 - `seam_check: false` は従来の動作です：すべてのframeを送り，seamは数えません．
 

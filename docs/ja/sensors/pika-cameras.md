@@ -26,6 +26,7 @@ format: MJPG             # 既定．YUYV も選べる
 width: 640
 height: 480
 fps: 30
+latest_frame: true
 ```
 
 | key | 意味 |
@@ -35,7 +36,7 @@ fps: 30
 | `width`，`height`，`fps` | 記録する大きさと周期．cameraが実際に出す値と違えば，開くときに拒否します |
 
 - 開くときに，形式・大きさ・周期を設定し，実際の値を確かめます．OpenCVは出せない値を黙って別の値に変えるので，違えば理由を示して止めます．
-- buffer 1枚を要求しますが，backendによって無視されるため，常に最新画像とは限りません．
+- 既定は [最新frame配信](index.md#latest-frame) です．
 - 画像が1 sのあいだ届かなければ，cameraを失ったとしてnodeを止めます．
 - 記録には `observation.images.<名前>`（`storage: video | image`，既定 `video`）として入ります．
 - OpenCVは共通依存に含まれます．

@@ -1,6 +1,6 @@
 # Sensors
 
-sensorは，cameraや触覚などの観測を取得するnodeです．recorderが記録の行にそろえ，方策には `observe` で選んだものを渡します．画像はHWC・3 channel RGBで扱います．sensorの `fps` は取得周期，設定の `dataset_fps` は記録周期です．
+sensorは，cameraや触覚などの観測を取得するnodeです．recorderが記録の行にそろえ，方策には `observe` で選んだものを渡します．画像はHWC・3 channel RGBで扱います．画像sensorの `fps` はcameraへの要求rateとnodeの配信周期，設定の `dataset_fps` は記録周期です．
 
 | sensor | `type` | 出力 | 状態 |
 | --- | --- | --- | --- |
@@ -19,6 +19,21 @@ sensorは，cameraや触覚などの観測を取得するnodeです．recorder�
 | [Pika Senseを手に持つ](../tutorials/pika-handheld.md) | — | — | — | <span class="status status--dev">開発中</span> | — |
 
 音声とWeb cameraは，どの機体の設定にも足せる種類です．方策の種類まで含めた表は [対応表](../get-started/support-matrix.md) にあります．
+
+## 最新frameの配信 <span class="status status--mock">Mock only</span> { #latest-frame }
+
+DIGITとOpenCV経由のUSB cameraは，専用threadでcameraから読み取れる速度で画像を取得します．RGBの形状とdtypeを確認し，最新の有効なframeを１枚保持します．nodeは `fps` のtickで新しいframeがあるときに１枚配信します．同期読み取りに戻すには [`latest_frame: false`](../reference/configuration/sensors.md#latest-frame) を設定します．
+
+`Envelope.t_capture_ns` はSDKからframeを受け取った直後の単調時計の時刻です．物理的な露光時刻とのずれには，SDKから受け取るまでの待ち時間も含まれます．Recorderと方策の `max_age_ms` はこの取得時刻を使います．
+
+| Statusの項目 | 意味 |
+| --- | --- |
+| `capture_rate_hz` | 直近１秒で取得した有効frame数 |
+| `rate_hz` | nodeが実際に配信した頻度 |
+| `overwritten_frames` | 配信前に新しいframeで上書きされた累計．正常な間引きでも増える |
+| `latest_frame_age_ms` | 最新frameのSDK受信時刻からstatus取得までの経過時間 |
+
+取得threadの例外は次の読み取りでnodeに伝わります．終了時は取得threadがcameraを解放します．SDKの読み取りが戻らず，終了待ちが２秒を超えると `TimeoutError` になります．
 
 ## Recorderの設定 { #recorder }
 

@@ -45,7 +45,8 @@ class OpenCVRGB(ImageSensor):
     Constructing or opening in mock mode never imports OpenCV or opens a camera.
     """
 
-    keys = (*ImageSensor.keys, "device", "backend", "format")
+    keys = (*ImageSensor.keys, "device", "backend", "format", "latest_frame")
+    latest_frame_default = True
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg)

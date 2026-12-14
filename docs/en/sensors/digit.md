@@ -13,6 +13,7 @@ resolution: QVGA
 height: 320
 width: 240
 fps: 30
+latest_frame: true
 ```
 
 | `resolution` | `height` | `width` |
@@ -47,6 +48,7 @@ flowchart LR
 
 - A seamed frame is dropped: the node sends no sample. In the recorded dataset that row repeats the last valid DIGIT image with `observation.meta.<sensor>.valid` 0 ([Recorder entry](index.md#recorder)).
 - After `recover_after` consecutive seamed frames the stream is closed and reopened, and `warmup_frames` frames are discarded (also at the first open). A clean frame resets the consecutive count.
+- With [latest-frame delivery](index.md#latest-frame), starting a reopen discards any pending frame from the previous stream.
 - A reopen that keeps failing for 5 s stops the node with an error.
 - `seam_check: false` keeps the previous behaviour: every frame is sent and seams are not counted.
 

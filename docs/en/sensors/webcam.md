@@ -17,6 +17,7 @@ backend: auto
 width: 640
 height: 480
 fps: 30
+latest_frame: true
 storage: video
 ```
 
@@ -70,6 +71,6 @@ This example opens only the camera. `mock=True` returns black frames without imp
 
 Frames are HWC uint8 RGB, under `observation.images.<name>`. Timestamps use the monotonic clock after reception, not exposure time. Cameras are not synchronized. `fps` is the requested capture rate; `dataset_fps` is the recording rate.
 
-Reads are synchronous. A read without a frame returns `None`; after more than one second without a frame, the next read that returns raises `ConnectionError`. A stalled OpenCV `read()` is not forcibly timed out. A one-frame buffer is requested, but backends may ignore it, so the newest frame is not guaranteed. There is no automatic reconnection.
+[Latest-frame delivery](index.md#latest-frame) is enabled by default. `read()` returns `None` when no new frame is available. If an SDK read fails more than one second after the last successful frame, the reader raises `ConnectionError`. Reconnect the camera manually after a disconnect.
 
 The existing `v4l2_rgb` keeps its strict format, size and fps checks on Linux. This adds no RealSense depth or calibration, exposure controls, or GUI preview.

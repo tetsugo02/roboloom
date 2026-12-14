@@ -17,6 +17,7 @@ backend: auto
 width: 640
 height: 480
 fps: 30
+latest_frame: true
 storage: video
 ```
 
@@ -70,6 +71,6 @@ finally:
 
 画像はHWC・uint8・RGBで，featureは `observation.images.<名前>` です．時刻は受信後の単調時計で，露光の時刻ではありません．camera間の同期は保証しません．`fps` は取得の要求，`dataset_fps` は記録周期です．
 
-読み取りは同期式です．frameが取れなければ `None` を返し，1秒を超えて取れないと，次に読み取りが戻ったときに `ConnectionError` になります．OpenCVの `read()` が戻らない場合に強制的に打ち切る仕組みはありません．bufferを1枚に要求しますが，backendが無視することがあるため，いつも最新の画像である保証はありません．切断時に自動では再接続しません．
+既定は [最新frame配信](index.md#latest-frame) です．新しいframeが来ていなければ `read()` は `None` を返します．SDKの読み取りが失敗し，最後の成功から１秒を超えていれば `ConnectionError` が伝わります．切断後の再接続は手動です．
 
 既存の `v4l2_rgb` は，Linuxでの形式・大きさ・fpsの厳格な検査を保ちます．RealSenseの深度や校正情報，露光の設定，GUIでのpreviewは追加しません．
