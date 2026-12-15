@@ -1213,3 +1213,89 @@ def test_a_sync_release_starts_a_fade_that_a_cancel_ends_immediately(monkeypatch
     reader.on_session("policy")
     assert device.home is None
     assert device.enabled
+
+
+CANCEL = {"cancel": True}
+
+
+def test_reset_during_a_sync_cancels_each_synced_leader_once():
+    policy, joint, _ = takeover(parse_config(tree()))
+    policy.begin_teleop()
+    assert joint.state == "syncing"
+    policy.reset("follower FAULT")
+    cancels = policy.take_sync_cancels()
+    assert {name: msg.payload for name, msg in cancels.items()} == {"leader": CANCEL}
+    assert policy.take_sync_cancels() == {}
+    assert policy.take_sync_releases() == {}  # the cancel supersedes a pending release
+    policy.reset("again")  # nothing synced since the cancel
+    assert policy.take_sync_cancels() == {}
+
+
+def test_reset_without_a_sync_sends_no_cancel():
+    policy, _, _ = takeover(parse_config(tree()))
+    policy.reset("no takeover yet")
+    assert policy.take_sync_cancels() == {}
+    policy, _, _ = takeover(parse_config(tree(sync=False)))
+    policy.begin_teleop()
+    policy.reset("no teleop_sync")
+    assert policy.take_sync_cancels() == {}
+
+
+def test_cancel_ends_a_held_sync_at_once_and_restores_the_trigger_rest(monkeypatch):
+    device, _, reader, _ = _held_sync(monkeypatch, release_s=0.25)
+    reader.on_sync(Publisher("policy").make("sync", dict(CANCEL)))
+    assert device.home is None and reader._sync_window is None  # no fade
+    assert "sync_rejected" not in reader.status()
+    device, bus = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(request(leader=TRIGGERS, rest={"e": 2100.0}))
+    reader.on_sync(Publisher("policy").make("sync", dict(CANCEL)))
+    assert "trigger_rest" not in reader.status() and device.enabled
+    device.read_state()
+    device.command(None)
+    assert bus.values[4] == 2500  # back to the configured rest, torque still on
+
+
+def test_cancel_without_a_sync_is_a_noop_and_malformed_cancels_are_rejected():
+    device, _ = leader_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(Publisher("policy").make("sync", dict(CANCEL)))
+    assert device.home is None and "sync_rejected" not in reader.status()
+    for payload in ({"cancel": False}, {"cancel": True, "release": True}):
+        reader.on_sync(Publisher("policy").make("sync", payload))
+        assert "cancel" in reader.status()["sync_rejected"]
+
+
+def test_policy_node_cancels_the_sync_when_the_follower_faults(monkeypatch):
+    policy, joint, held = takeover(parse_config(tree()))
+    session = Publisher("session")
+    take = session.make("session", {"command": "teleop"})
+    quit = session.make("session", {"command": "quit"})
+    monkeypatch.setattr(runtime, "_prepare", lambda *args, **kwargs: True)
+    sent = []
+    monkeypatch.setattr(
+        runtime, "_send", lambda node, port, msg: sent.append((port, msg))
+    )
+    now = time.monotonic_ns()
+    fault = Envelope(
+        "follower_state",
+        "follower",
+        "boot",
+        1,
+        now,
+        now,
+        {"positions": [2048.0] * len(held), "target": held, "mode": "FAULT"},
+    )
+    events = iter(
+        [
+            ("session", take),
+            (f"{runtime.STATE_PREFIX}follower", fault),
+            ("session", quit),
+        ]
+    )
+    monkeypatch.setattr(runtime, "_event", lambda node: next(events))
+    runtime._policy(object(), policy)
+    syncs = [msg.payload for port, msg in sent if port == "sync"]
+    assert syncs[0].get("joints") is not None  # the request on t
+    assert syncs[-1] == CANCEL  # the follower FAULT cancelled it
+    assert joint.state == "follower_fault"

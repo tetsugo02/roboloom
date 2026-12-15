@@ -86,11 +86,11 @@ sequenceDiagram
 - **Timeout.** If `timeout_s` elapses before settling, pickup can begin on a fresh sample. An active hold runs to completion while all synced joints remain within tolerance. The usual joint-by-joint pickup rules apply.
 - **Release.** With `hold_s` set above zero, the policy releases the leader once all joint controllers sharing it finish syncing. If the message never arrives, the leader ends the hold after `timeout_s + settle_s + hold_s + 2` seconds. At zero hold, the leader ends the move after its own home settle or timeout. `release_s` fades out the current-law sync springs, and the leader's home status shows `releasing` during the fade.
 - **Trigger rest.** With `leader.triggers: true`, each mapped return spring outside `teleop_hold` moves its rest to the held gripper pose using its own current cap. These joints join the settle check. Each teleop joint controller needs at least one eligible mapping. The override survives sync release, appears as `trigger_rest` in the leader status, and is replaced at the next sync.
-- **Cancel.** `start`, `policy`, `stop_teleop`, `stop`, `discard`, `home`, `estop`, `release`, and `quit` end sync immediately and restore the configured trigger rests.
+- **Cancel.** `start`, `policy`, `stop_teleop`, `stop`, `discard`, `home`, `estop`, `release`, and `quit` end sync immediately and restore the configured trigger rests. A follower in FAULT or ESTOP, or a silent follower, resets the policy's teleop and cancels the sync the same way; the leader keeps torque on.
 
 ### For leader developers { #leader-developers }
 
-Implement [`TakeoverSyncInput`](../reference/python-api/policy.md#leader-sync) with `takeover_sync_plan(options) -> SyncPlan` on the input and `on_sync` on its reader. The plan identifies drive and rest joints by leader name. The policy maps the held follower targets back to leader units and sends them in the `sync` message. Its optional `rest` mapping carries the new rests by leader joint name.
+Implement [`TakeoverSyncInput`](../reference/python-api/policy.md#leader-sync) with `takeover_sync_plan(options) -> SyncPlan` on the input and `on_sync` on its reader. The plan identifies drive and rest joints by leader name. The policy maps the held follower targets back to leader units and sends them in the `sync` message. Its optional `rest` mapping carries the new rests by leader joint name. `on_sync` also receives `{release: true}` (let the springs go, fading over `release_s`) and `{cancel: true}` (end the move at once and restore the rests, torque stays on).
 
 ## What is recorded { #recording }
 

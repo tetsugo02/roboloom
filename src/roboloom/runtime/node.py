@@ -1144,6 +1144,9 @@ def _policy(node, controller: PolicyController):
                         stopped = f"{follower} {msg.payload.get('mode')}"
                         # teleop re-aligns after a latched follower
                         controller.reset(stopped)
+                        # a leader still syncing stops too (and its triggers rest)
+                        for leader, cancel in controller.take_sync_cancels().items():
+                            _send(node, sync_outputs[leader], cancel)
             elif (
                 event_id is not None
                 and event_id.startswith("observe_")
@@ -1228,6 +1231,8 @@ def _policy(node, controller: PolicyController):
                         # a frozen state would make the policy act on a robot that is not there
                         stopped = f"{silent[0]} silent"
                         controller.reset(stopped)
+                        for leader, cancel in controller.take_sync_cancels().items():
+                            _send(node, sync_outputs[leader], cancel)
                         sent = {}
                 else:
                     began_tick = now

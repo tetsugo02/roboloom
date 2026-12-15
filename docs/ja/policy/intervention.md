@@ -86,11 +86,11 @@ sequenceDiagram
 - **Timeout.** settle 前に `timeout_s` が経つと，新しい sample が届いた時点で pickup を始められます．全対象関節が許容差内にある間は，hold が終わるまで待ちます．その後は関節ごとに通常の pickup を行います．
 - **Release.** `hold_s` が正の場合，同じ leader を使う全 joint controller の同期が終わると，方策が leader の保持を解放します．指令が届かない場合，leader は `timeout_s + settle_s + hold_s + 2` 秒で保持を終えます．`hold_s` が 0 のときは leader 自身が home の settle または timeout で動作を終えます．`release_s` を設定すると，電流制御の同期 spring の力を徐々に弱めます．その間の home 状態は `releasing` です．
 - **Trigger rest.** `leader.triggers: true` では，対応表にあり `teleop_hold` で保持しない戻り spring の rest を，その関節の電流上限で gripper の保持姿勢へ動かします．これらの関節も settle の判定に入ります．teleop の joint controller ごとに対象の関節が 1 つ以上必要です．同期の release 後も上書きが残り，leader の status に `trigger_rest` として表示されます．次の同期が上書きを置き換えます．
-- **Cancel.** `start`，`policy`，`stop_teleop`，`stop`，`discard`，`home`，`estop`，`release`，`quit` は同期をすぐに終え，trigger を設定した rest に戻します．
+- **Cancel.** `start`，`policy`，`stop_teleop`，`stop`，`discard`，`home`，`estop`，`release`，`quit` は同期をすぐに終え，trigger を設定した rest に戻します．follower が FAULT や ESTOP になったときや，follower の応答が途絶えたときも，方策の teleop を reset して同じように同期を取り消します．このとき leader の torque はオンのままです．
 
 ### leader の開発者向け { #leader-developers }
 
-入力に [`TakeoverSyncInput`](../reference/python-api/policy.md#leader-sync) の `takeover_sync_plan(options) -> SyncPlan` を実装し，reader に `on_sync` を実装します．plan は駆動する関節と rest を変更する関節を leader 側の名前で返します．方策は保持した follower の目標値を leader の単位に逆変換して，`sync` message で送ります．rest を変更する場合は `rest` mapping に leader の関節名と値を入れます．
+入力に [`TakeoverSyncInput`](../reference/python-api/policy.md#leader-sync) の `takeover_sync_plan(options) -> SyncPlan` を実装し，reader に `on_sync` を実装します．plan は駆動する関節と rest を変更する関節を leader 側の名前で返します．方策は保持した follower の目標値を leader の単位に逆変換して，`sync` message で送ります．rest を変更する場合は `rest` mapping に leader の関節名と値を入れます．`on_sync` は `{release: true}`（spring を `release_s` かけて離す）と `{cancel: true}`（動きをすぐに終えて rest を戻す．torque はオンのまま）も受け取ります．
 
 ## 記録のされ方 { #recording }
 

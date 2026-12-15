@@ -373,6 +373,11 @@ class PolicyController(Controller):
         self.infer_ms: deque[float] = deque(maxlen=20)
         self.last_ns = 0
         self.control = ""  # who commands the followers: "", "policy" or "teleop"
+        # teleop_sync: leader inputs sent a sync since the last cancel, and the inputs
+        # whose cancel is due (a reset: follower FAULT/ESTOP or silent), see
+        # take_sync_cancels
+        self._synced_inputs: set[str] = set()
+        self._sync_cancels: set[str] = set()
         self.received: dict[str, int] = {}  # when each follower's state arrived
 
     def configure(self, history: object, hold: object, horizon: object) -> None:
@@ -566,6 +571,8 @@ class PolicyController(Controller):
         if missing:
             raise RuntimeError(f"no state yet from {', '.join(missing)}")
         requests = self._sync_requests(views, capture_ns)
+        if requests is not None:
+            self._synced_inputs.update(requests)
         for c in self.teleop.values():
             # options() can override the YAML hold list after controllers bind.
             if requests is not None:
@@ -656,6 +663,17 @@ class PolicyController(Controller):
                 if c.take_sync_release() and name not in out:
                     out[name] = self.publisher.make("sync", {"release": True})
         return out
+
+    def take_sync_cancels(self) -> dict[str, Envelope]:
+        """One cancel per leader input synced since the last cancel, once `reset` has
+        dropped the teleop state (a follower FAULT/ESTOP or a silent follower): the
+        leader ends the move or hold at once and restores its spring rests. A cancel
+        reaching a leader with nothing to cancel does nothing."""
+        cancels, self._sync_cancels = self._sync_cancels, set()
+        return {
+            name: self.publisher.make("sync", {"cancel": True})
+            for name in sorted(cancels)
+        }
 
     def resume_policy(self) -> None:
         """Hand back to the policy during an episode; it restarts from the held targets
@@ -1024,9 +1042,13 @@ class PolicyController(Controller):
         self.state, self.error = "failed", error
 
     def reset(self, why: str = "") -> None:
+        """Stop and drop the teleop state. A leader still syncing (or with a synced
+        spring rest) gets a cancel through `take_sync_cancels`."""
         self.stop("interrupted", why)
         for c in self.teleop.values():
             c.reset()
+        self._sync_cancels |= self._synced_inputs
+        self._synced_inputs.clear()
 
     def shutdown(self) -> None:
         """End a running episode, drain events (60 s cap), then close hooks."""

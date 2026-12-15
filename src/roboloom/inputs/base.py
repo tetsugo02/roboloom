@@ -255,15 +255,26 @@ class ActuatedReader:
             law.set_rest({i: overrides[i] for i in law.joints if i in overrides})
 
     def on_sync(self, msg: Envelope) -> None:
-        """Move the leader to the held pose or release a sync hold.
+        """Move the leader to the held pose, release a sync hold, or cancel the sync.
 
         A release keeps the requested spring rests until the next move or session cancel.
+        A cancel (the policy reset its teleop, e.g. a follower FAULT) ends the move at
+        once and restores the spring rests, as a cancelling session command does, but
+        keeps torque on.
         """
         try:
             if msg.kind != "sync":
                 raise ValueError(f"unexpected message kind {msg.kind!r}")
             if not isinstance(msg.payload, Mapping):
                 raise TypeError("sync needs a payload mapping")
+            if "cancel" in msg.payload:
+                if msg.payload.get("cancel") is not True or len(msg.payload) != 1:
+                    raise ValueError("sync cancel needs exactly cancel: true")
+                # a cancel without an active sync or rest override does nothing
+                self._set_trigger_rest({})
+                self._end_sync()
+                self.sync_rejected = ""
+                return
             if "release" in msg.payload:
                 if msg.payload.get("release") is not True or len(msg.payload) != 1:
                     raise ValueError("sync release needs exactly release: true")
