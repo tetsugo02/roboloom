@@ -44,7 +44,7 @@ from typing import ClassVar
 import numpy as np
 
 from ..control.homing import HomeSpec, parse_home
-from ..control.takeover import JointPickup
+from ..control.takeover import JointPickup, TakeoverSync
 from ..core.checks import positions, positive, unknown_keys
 from ..core.protocol import Envelope
 from ..errors import ConfigError
@@ -220,21 +220,59 @@ class JointController(Controller):
         # a takeover in progress (`begin_takeover`): joints hold until the leader reaches them
         self.pickup: JointPickup | None = None
         self._fixed_targets: dict[int, float] = {}
+        self.sync: TakeoverSync | None = None
+        self.sync_indices: tuple[int, ...] = ()
+        self.sync_tolerance = 0.0
+        self.sync_timeout_s = 0.0
+        self.sync_settle_s = 0.0
+        self.sync_hold_s = 0.0
 
     def reset(self) -> None:
         self.aligned = False
         self.pickup = None
         self._fixed_targets.clear()
+        self.sync = None
         self.state = "follower_fault"
 
-    def begin_takeover(self, views: Mapping[str, FollowerView]) -> None:
+    def configure_sync(
+        self,
+        indices: tuple[int, ...],
+        tolerance: float,
+        timeout_s: float,
+        settle_s: float,
+        hold_s: float,
+    ) -> None:
+        """Set the follower indices and timing selected by the policy."""
+        self.sync_indices = indices
+        self.sync_tolerance = tolerance
+        self.sync_timeout_s = timeout_s
+        self.sync_settle_s = settle_s
+        self.sync_hold_s = hold_s
+
+    @property
+    def sync_active(self) -> bool:
+        return self.sync is not None and self.sync.active
+
+    def take_sync_release(self) -> bool:
+        """Consume the pending release after all controllers on the leader finish."""
+        if self.sync is None or not self.sync.release_due:
+            return False
+        self.sync.release_due = False
+        return True
+
+    def begin_takeover(
+        self, views: Mapping[str, FollowerView], sync: bool = False
+    ) -> None:
         """Take the follower over from the target it holds: each joint holds until the
         leader's mapped value comes within `alignment_tolerance` of it or crosses it,
         then eases onto the leader over `pickup_blend_s`."""
-        self.begin_takeover_with_hold(views, ())
+        self.begin_takeover_with_hold(views, (), sync=sync)
 
     def begin_takeover_with_hold(
-        self, views: Mapping[str, FollowerView], hold: tuple[str, ...]
+        self,
+        views: Mapping[str, FollowerView],
+        hold: tuple[str, ...],
+        sync: bool = False,
     ) -> None:
         """Snapshot targets in follower order, independent of the input's joint map."""
         view = views[self.follower.name]
@@ -244,14 +282,31 @@ class JointController(Controller):
             for i, joint in enumerate(self.follower.joint_names)
             if f"{self.follower.name}.{joint}" in hold
         }
+        self.aligned = True
+        self.last_target, self.last_target_ns = held, time.monotonic_ns()
+        self.sync = None
+        if sync:
+            self.sync = TakeoverSync(
+                held,
+                self.sync_indices,
+                self.sync_tolerance,
+                self.sync_timeout_s,
+                self.sync_settle_s,
+                self.sync_hold_s,
+                self.last_target_ns,
+            )
+            self.pickup = None
+            self.state = "syncing"
+        else:
+            self._begin_pickup(held)
+
+    def _begin_pickup(self, held: list[float]) -> None:
         self.pickup = JointPickup(
             held, self.cfg["alignment_tolerance"], self.pickup_blend_s
         )
         # Fixed joints skip the catch and keep their initial zero offsets.
         for i in self._fixed_targets:
             self.pickup.caught[i] = True
-        self.aligned = True
-        self.last_target, self.last_target_ns = held, time.monotonic_ns()
         self.state = "picking_up"
 
     def leader_pose(self, follower: list[float]) -> dict[str, float]:
@@ -295,6 +350,17 @@ class JointController(Controller):
                 for i, d in enumerate(self.pickup.remaining)
                 if not self.pickup.caught[i]
             }
+        sync = self.sync
+        if sync is not None:
+            if sync.active:
+                out["syncing"] = {
+                    self.follower.joint_names[i]: float(f"{diff:.4g}")
+                    for i, diff in sync.remaining.items()
+                }
+                if (left := sync.hold_left_s(time.monotonic_ns())) is not None:
+                    out["sync_hold_s"] = round(left, 1)
+            if sync.timed_out and sync.remaining:
+                out["sync_timeout"] = True  # the leader was still out of tolerance
         if self.worst is not None and self.state in ("aligning", "following"):
             out["worst_joint"], out["worst_diff"] = (
                 self.worst[0],
@@ -334,18 +400,20 @@ class JointController(Controller):
         move (input stale, not aligned yet)."""
         now = time.monotonic_ns() if now_ns is None else now_ns
         timeout_ns = self.cfg["input_timeout_ms"] * 1e6
+        sync = self.sync if self.sync_active else None
         if (
             intent.kind != JointInput.kind
             or now - intent.t_ready_ns > timeout_ns
             or intent.t_ready_ns > now
+            or (sync is not None and intent.t_capture_ns < sync.since_ns)
         ):
             # a takeover keeps holding its joints; it resumes when the input is back
-            self.aligned = self.pickup is not None
+            self.aligned = self.pickup is not None or sync is not None
             self.state = "input_stale"
             return None
         if intent.boot_id != self.last_boot:
             self.last_boot, self.last_seq = intent.boot_id, -1
-            self.aligned = self.pickup is not None
+            self.aligned = self.pickup is not None or sync is not None
         if intent.seq <= self.last_seq:
             return None
         self.last_seq = intent.seq
@@ -360,8 +428,20 @@ class JointController(Controller):
         for i, value in self._fixed_targets.items():
             target[i] = value
         if self.last_intent_ns is not None and now - self.last_intent_ns > timeout_ns:
-            self.aligned = self.pickup is not None
+            self.aligned = self.pickup is not None or sync is not None
         self.last_intent_ns = now
+        if sync is not None:
+            if sync.step(target, now):
+                self.last_target, self.last_target_ns = sync.held, now
+                self.state = "syncing"
+                return self.command(
+                    self.follower.name,
+                    sync.held,
+                    now,
+                    input_seq=intent.seq,
+                    intervention=False,
+                )
+            self._begin_pickup(sync.held)
         if self.pickup is not None:  # joints not reached yet keep their held value
             target = self.pickup.apply(target, now)
             if self.pickup.done:

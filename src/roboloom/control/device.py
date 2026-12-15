@@ -33,7 +33,7 @@ from ..dynamics.base import GravityModel, load_gravity_model
 from . import LAWS
 from .feedback import FeedbackCommand, FeedbackTerm
 from .homing import Trajectory
-from .laws import ControlLaw, CurrentLaw, CurrentPosition, Position, _per_joint
+from .laws import ControlLaw, CurrentLaw, CurrentPosition, Position, Spring, _per_joint
 from .trace import Trace
 
 
@@ -86,6 +86,15 @@ def parse_groups(
 def law_class(law: str) -> type[ControlLaw]:
     module, _, cls = LAWS[law].partition(":")
     return getattr(import_module(module), cls)
+
+
+def takeover_home_law(law: type[ControlLaw], cfg: Mapping[str, object]) -> bool:
+    """Whether takeover can move this law, with a `homing` spring for current laws."""
+    return issubclass(law, CurrentLaw) or (
+        issubclass(law, Position)
+        and not issubclass(law, Spring)
+        and not (issubclass(law, CurrentPosition) and cfg.get("target") is not None)
+    )
 
 
 def build_laws(

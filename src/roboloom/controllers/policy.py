@@ -87,7 +87,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -99,7 +99,7 @@ from ..control.interpolation import (
     auto_multiplier,
     whole_hz,
 )
-from ..core.checks import positive
+from ..core.checks import finite, positive, unknown_keys
 from ..core.protocol import Envelope
 from ..errors import ConfigError
 from ..hooks import (
@@ -117,8 +117,10 @@ from ..hooks import (
     StepContext,
 )
 from ..hooks.config import build_hooks, parse_hooks
+from ..inputs.base import TakeoverSyncInput
 from ..robots.base import Follower
 from .base import Controller, FollowerView, HeldTakeover, Takeover
+from .joint import JointController
 
 if TYPE_CHECKING:
     from ..core.source import Recordable
@@ -155,6 +157,40 @@ log = logging.getLogger(__name__)
 SETTLE_S = 10.0  # how long a reset waits for an inference that is still running
 
 
+@dataclass(frozen=True)
+class TeleopSync:
+    max_speed: float
+    settle_tolerance: float
+    timeout_s: float
+    settle_s: float = 0.3
+    hold_s: float = 0.0
+    release_s: float = 0.0
+    leader: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_config(cls, raw: object, where: str) -> TeleopSync:
+        if not isinstance(raw, Mapping):
+            raise ConfigError(f"{where}: expected a mapping")
+        required = ("max_speed", "settle_tolerance", "timeout_s")
+        durations = {"settle_s": 0.3, "hold_s": 0.0, "release_s": 0.0}
+        unknown_keys(raw, (*required, *durations, "leader"), where)
+        try:
+            max_speed, tolerance, timeout = (
+                positive(raw.get(key), f"{where}.{key}") for key in required
+            )
+            for key, default in durations.items():
+                value = raw.get(key, default)
+                if not finite(value) or value < 0:
+                    raise ValueError(f"{where}.{key}: expected a finite number >= 0")
+                durations[key] = float(value)
+        except (ValueError, OverflowError) as exc:
+            raise ConfigError(str(exc)) from exc
+        leader = raw.get("leader", {})
+        if not isinstance(leader, Mapping):
+            raise ConfigError(f"{where}.leader: expected a mapping")
+        return cls(max_speed, tolerance, timeout, **durations, leader=dict(leader))
+
+
 class PolicyController(Controller):
     uses_input: ClassVar[bool] = False
     accepts_hooks: ClassVar[bool] = True
@@ -178,6 +214,7 @@ class PolicyController(Controller):
         "home",
         "teleop",
         "teleop_hold",
+        "teleop_sync",
         "hooks",
     )
 
@@ -251,6 +288,14 @@ class PolicyController(Controller):
             raise ConfigError(f"{name}.teleop_hold must be true or false")
         if self.teleop_hold and not cfg.get("teleop"):
             raise ConfigError(f"{name}.teleop_hold needs teleop:")
+        self.teleop: dict[str, Controller] = {}  # set by bind_teleop
+        self.teleop_sync: TeleopSync | None = None
+        if "teleop_sync" in cfg:
+            if not cfg.get("teleop"):
+                raise ConfigError(f"{name}.teleop_sync needs teleop:")
+            self.teleop_sync = TeleopSync.from_config(
+                cfg["teleop_sync"], f"{name}.teleop_sync"
+            )
         self.hook_entries = parse_hooks(
             cfg.get("hooks", []),
             self.names,
@@ -327,8 +372,6 @@ class PolicyController(Controller):
         self.error = ""
         self.infer_ms: deque[float] = deque(maxlen=20)
         self.last_ns = 0
-        # teleoperation (`teleop:`): set by `bind_teleop`
-        self.teleop: dict[str, Controller] = {}
         self.control = ""  # who commands the followers: "", "policy" or "teleop"
         self.received: dict[str, int] = {}  # when each follower's state arrived
 
@@ -350,6 +393,8 @@ class PolicyController(Controller):
                 f"{name}.hold: {unknown or 'repeated names'}; the action's entries are "
                 f"{', '.join(self.names)}"
             )
+        if tuple(hold) != self.hold:
+            self._configure_teleop_sync(self.teleop, hold)
         self.history = history
         self.hold = tuple(hold)
         self.hold_index = [self.names.index(x) for x in self.hold]
@@ -420,6 +465,7 @@ class PolicyController(Controller):
             raise ConfigError(
                 f"{self.name}.teleop: no teleop controller drives {', '.join(missing)}"
             )
+        self._configure_teleop_sync(controllers, self.hold)
         for c in controllers.values():
             c.publisher = self.publisher  # one command sequence per follower
             c.command_extra = {"intervention": True}
@@ -431,6 +477,63 @@ class PolicyController(Controller):
     def teleop_inputs(self) -> list[str]:
         """The inputs the teleop controllers follow (not observed by the policy)."""
         return [c.source.name for c in self.teleop.values() if c.source is not None]
+
+    def _configure_teleop_sync(
+        self, controllers: Mapping[str, Controller], hold: Sequence[str]
+    ) -> None:
+        sync = self.teleop_sync
+        if sync is None:
+            return
+        where = f"{self.name}.teleop_sync"
+        joints: dict[JointController, tuple[int, ...]] = {}
+        for name, controller in controllers.items():
+            source = controller.source
+            if not isinstance(controller, JointController) or not isinstance(
+                source, TakeoverSyncInput
+            ):
+                raise ConfigError(
+                    f"{where}: teleop.{name} needs a joint controller whose input "
+                    "can be moved (an actuated joint leader)"
+                )
+            try:
+                plan = source.takeover_sync_plan(sync.leader)
+            except (ValueError, OverflowError) as exc:
+                raise ConfigError(f"{where}: {exc}") from exc
+            follower = controller.follower
+            drive = set(plan.drive)
+            indices = []
+            for i, entry in enumerate(controller.mapping):
+                if (
+                    self.teleop_hold
+                    and f"{follower.name}.{follower.joint_names[i]}" in hold
+                ):
+                    continue
+                leader_joint = entry["leader"]
+                if leader_joint in plan.unavailable:
+                    raise ConfigError(
+                        f"{where}: leader {source.name}.{leader_joint}: "
+                        f"{plan.unavailable[leader_joint]}"
+                    )
+                if leader_joint in drive:
+                    indices.append(i)
+            joints[controller] = tuple(indices)
+        for controller, indices in joints.items():
+            controller.configure_sync(
+                indices,
+                sync.settle_tolerance,
+                sync.timeout_s,
+                sync.settle_s,
+                sync.hold_s,
+            )
+
+    def sync_outputs(self) -> dict[str, str]:
+        """One latest-value sync output per leader input."""
+        if self.teleop_sync is None:
+            return {}
+        return {
+            name: "sync" if i == 0 else f"sync_{name}"
+            for i, name in enumerate(dict.fromkeys(self.teleop_inputs()))
+        }
 
     def nested(self) -> list[Controller]:
         return list(self.teleop.values())
@@ -445,18 +548,22 @@ class PolicyController(Controller):
             if name in self.followers
         }
 
-    def begin_teleop(self) -> None:
-        """Hand the followers to the teleop controllers, joint by joint from where they
-        are held (before an episode, or during one: an intervention)."""
+    def begin_teleop(self, capture_ns: int | None = None) -> dict[str, Envelope] | None:
+        """Hand off from the held targets and return any sync requests by input name."""
         if not self.teleop:
             raise RuntimeError(f"{self.name} has no teleop controllers (teleop:)")
         views = self._views()
         missing = [f for f in self.followers if f not in views]
         if missing:
             raise RuntimeError(f"no state yet from {', '.join(missing)}")
+        requests = self._sync_requests(views, capture_ns)
         for c in self.teleop.values():
             # options() can override the YAML hold list after controllers bind.
-            if self.teleop_hold:
+            if requests is not None:
+                assert isinstance(c, JointController)
+                hold = self.hold if self.teleop_hold else ()
+                c.begin_takeover_with_hold(views, hold, sync=True)
+            elif self.teleop_hold:
                 assert isinstance(c, HeldTakeover)
                 c.begin_takeover_with_hold(views, self.hold)
             else:
@@ -470,6 +577,65 @@ class PolicyController(Controller):
                 self.episode["interventions"] += 1
                 self.episode["teleop_since"] = time.monotonic()
             self._event(ControlChanged(previous, "teleop", "takeover"))
+
+        return requests
+
+    def _sync_requests(
+        self, views: Mapping[str, FollowerView], capture_ns: int | None
+    ) -> dict[str, Envelope] | None:
+        sync = self.teleop_sync
+        if sync is None:
+            return None
+        goals: dict[str, dict[str, float]] = {}
+        for c in self.teleop.values():
+            assert isinstance(c, JointController) and c.source is not None
+            goal = goals.setdefault(c.source.name, {})
+            view = views[c.follower.name]
+            pose = c.leader_pose(view.target or view.positions)
+            for i in c.sync_indices:
+                joint = c.mapping[i]["leader"]
+                if joint in goal and goal[joint] != pose[joint]:
+                    raise RuntimeError(
+                        f"{c.source.name}.{joint}: conflicting sync goals"
+                    )
+                goal[joint] = pose[joint]
+
+        options: dict[str, Any] = {
+            "max_speed": sync.max_speed,
+            "timeout_s": sync.timeout_s,
+        }
+        if sync.leader:
+            options["leader"] = dict(sync.leader)
+        if sync.release_s > 0:
+            options["release_s"] = sync.release_s
+        if sync.hold_s > 0:
+            options.update(hold=True, settle_s=sync.settle_s, hold_s=sync.hold_s)
+        return {
+            name: self.publisher.make(
+                "sync",
+                {"joints": list(goal), "goal": list(goal.values()), **options},
+                capture_ns,
+            )
+            for name, goal in goals.items()
+        }
+
+    def take_sync_releases(self) -> dict[str, Envelope]:
+        """Release a leader once every controller sharing it has finished syncing."""
+        sync = self.teleop_sync
+        if sync is None or sync.hold_s <= 0:
+            return {}
+        by_input: dict[str, list[JointController]] = {}
+        for c in self.teleop.values():
+            assert isinstance(c, JointController) and c.source is not None
+            by_input.setdefault(c.source.name, []).append(c)
+        out: dict[str, Envelope] = {}
+        for name, controllers in by_input.items():
+            if any(c.sync_active for c in controllers):
+                continue
+            for c in controllers:
+                if c.take_sync_release() and name not in out:
+                    out[name] = self.publisher.make("sync", {"release": True})
+        return out
 
     def resume_policy(self) -> None:
         """Hand back to the policy during an episode; it restarts from the held targets
@@ -1184,9 +1350,22 @@ class PolicyController(Controller):
             out["control"] = self.control or "hold"
             if self.control == "teleop":
                 pickup: dict[str, float] = {}
+                syncing: dict[str, float] = {}
+                sync_in_progress = False
                 for c in self.teleop.values():
-                    pickup.update(c.status().get("pickup", {}))
-                    out["teleop_state"] = c.status().get("state")
+                    status = c.status()
+                    pickup.update(status.get("pickup", {}))
+                    out["teleop_state"] = status.get("state")
+                    if "syncing" in status:
+                        syncing.update(status["syncing"])
+                        sync_in_progress |= status["state"] == "syncing"
+                    if "sync_hold_s" in status:
+                        out["sync_hold_s"] = status["sync_hold_s"]
+                    if status.get("sync_timeout"):
+                        out["sync_timeout"] = True
+                if sync_in_progress:
+                    out["teleop_state"] = "syncing"
+                    out["syncing"] = syncing
                 if pickup:
                     out["pickup"] = pickup
         if self.error:

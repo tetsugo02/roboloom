@@ -196,6 +196,13 @@ def controller(f: dict) -> tuple[str, Text]:
             detail = Text("no recent follower status", style=WATCH)
         else:
             detail = Text("follower latched; restart required", style=BAD)
+    elif f.get("teleop_state", state) == "syncing":
+        far = ", ".join(f"{j} {d:+g}" for j, d in f.get("syncing", {}).items())
+        detail = Text(
+            "teleop: syncing leader" + (f" ({far})" if far else ""), style=WATCH
+        )
+        if (left := f.get("sync_hold_s")) is not None:
+            detail.append(f" (hold {left:g} s)", WATCH)
     elif f.get("pickup"):  # a policy's teleop takes the joints over one by one
         far = ", ".join(f"{j} {d:+g}" for j, d in f["pickup"].items())
         detail = Text(f"teleop: move the leader to the held joints: {far}", style=WATCH)
@@ -228,6 +235,8 @@ def controller(f: dict) -> tuple[str, Text]:
         detail = joined([detail, Text(f"stale drops: {drops}", style=WATCH)])
     if f.get("home"):  # the saved pose `home` moves this pair to
         detail = joined([detail, Text("home pose: ") + Text(f"{f['home']}.yaml", HOME)])
+    if f.get("sync_timeout"):
+        detail = joined([detail, Text("teleop sync timed out", style=WATCH)])
     return state, detail
 
 
@@ -242,6 +251,9 @@ def _source(f: dict, work: bool = False) -> tuple[str, Text]:
             _home(f) if f.get("home") else None,
             Text(f"home error: {f['home_error']}", style=BAD)
             if f.get("home_error")
+            else None,
+            Text(f"sync rejected: {f['sync_rejected']}", style=BAD)
+            if f.get("sync_rejected")
             else None,
             Text(f"misses {f['misses']}", style=WATCH) if f.get("misses") else None,
             Text(f"seams {f['seams']}  recoveries {f['recoveries']}", style=WATCH)
