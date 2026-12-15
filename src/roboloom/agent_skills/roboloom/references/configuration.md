@@ -43,7 +43,7 @@ options: {}                     # see below
 
 | Controller | Drives | Notes |
 | --- | --- | --- |
-| `joint` | exactly one follower | follower joints follow the input joints of the same name (optional `joints` table of `{leader, follower, sign, offset}` for other names/signs/offsets, plus `scale` on every joint for a leader of another gear ratio or unit: target = sign × scale × leader + offset; an entry may set its own `alignment_tolerance`, e.g. a gripper holding an object; optional `unit`, the follower's); `alignment_tolerance`, `max_speed`, `command_deadline_ms`, `input_timeout_ms`, `follower_timeout_ms` (150), optional `couplings`, `home` |
+| `joint` | exactly one follower | follower joints follow the input joints of the same name (optional `joints` table of `{leader, follower, sign, offset}` for other names/signs/offsets, plus `scale` on every joint for a leader of another gear ratio or unit: target = sign × scale × leader + offset; an entry may set its own `alignment_tolerance`, e.g. a gripper holding an object; optional `unit`, the follower's); `alignment_tolerance`, `pickup_blend_s` (0 s, Mock only, fades the catch gap during takeover), `max_speed`, `command_deadline_ms`, `input_timeout_ms`, `follower_timeout_ms` (150), optional `couplings`, `home` |
 | `pose_ik` | one arm + optional gripper | hand-held pose → IK (in development) |
 | `parts` | exactly one, split into parts (mock-verified only) | `parts: [a.yaml, b.yaml]` (inner controller files); each inner controller has `followers: [<follower>.<part>, ...]` and its own `input`; parts come from the follower model (Rakuda2: `body`, `right_arm`, `right_gripper`, `left_arm`, `left_gripper`) or the follower YAML's `parts: {name: [joints]}`; a joint has at most one inner controller, undriven joints hold, and a part whose controller stopped commanding (input lost, released, or past its `command_deadline_ms`) gets the follower's held target, not its old one; no inner `home`/`feedback` |
 | `policy` | every follower, in configuration order | `factory`, `kwargs`, `observe`, `rate_hz`, `interpolation_multiplier`, `action_horizon`, `max_speed` per follower, `command_deadline_ms`, optional `observation_history` (1), `hold` ([]), `inference` (sync\|async), `replan_at` (auto), `interpolation` (linear\|pchip) |
@@ -52,6 +52,12 @@ Teleop outside an episode is available when every controller follows operator in
 (Mock only). This covers `joint`, `pose_ik`, `parts` with operator-driven inner
 controllers, and custom controllers with `follows_operator()` returning true.
 A policy with `teleop:` supports taking over and handing back to the policy.
+Its optional [`teleop_sync`](policy.md#leader-sync) mapping (Mock only) requires
+`teleop` with actuated joint leaders. The generic keys are `max_speed`,
+`settle_tolerance`, `timeout_s`, `settle_s`, `hold_s`, and `release_s`.
+Nest `kp_mA_per_count`, `max_mA`, and `kd_mA_per_count_s` under `leader:` for
+driveable current-law groups. `leader.triggers: true` requires mapped return-spring
+joints outside `teleop_hold`. With a passive joint leader, use `pickup_blend_s`.
 
 A multi-follower controller sends nothing until every follower reported state, and stops
 commanding all of them when one latches `FAULT`/`ESTOP` or goes stale; it waits to
@@ -68,7 +74,8 @@ Every follower and input declares its joint unit (no default). Rakuda2:
 `dynamixel_count`; PiPER and Pika Gripper: `rad`. A controller's `unit` must equal its
 input's and follower's; a follower refuses commands in another unit.
 
-`max_speed` is always in the follower's unit per second:
+Speed limits use the follower's unit per second. The leader sync trajectory
+uses the leader's unit per second.
 
 | Where | Limits |
 | --- | --- |
@@ -76,6 +83,7 @@ input's and follower's; a follower refuses commands in another unit.
 | `joint` controller `max_speed` | teleoperation target change per period |
 | `policy` controller `max_speed: {follower: value}` | policy target change per period |
 | controller `home.max_speed` | move to a saved pose (≤ controller `max_speed`); `home.tolerance` required |
+| policy `teleop_sync.max_speed` | leader's sync trajectory, in leader units/s (Mock only) |
 
 ## Node files built on another (`extends`)
 

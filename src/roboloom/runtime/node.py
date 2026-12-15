@@ -27,6 +27,7 @@ from roboloom.core.status import GcPauses, StatusReporter, format_free_gb
 from roboloom.errors import ConfigError
 from roboloom.estimators.base import Estimate, Estimator
 from roboloom.hooks import EndReason
+from roboloom.inputs.base import SYNC_CANCEL_COMMANDS
 from roboloom.recording import ACTION, EpisodeRecorder, SaveFailed, spool
 from roboloom.recording.episodes import check_label
 from roboloom.recording.saver import BackgroundSaver
@@ -622,6 +623,8 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
     status = StatusReporter(Publisher(source.name), role)
     on_session = getattr(reader, "on_session", None)
     on_feedback = getattr(reader, "on_feedback", None)
+    on_sync = getattr(reader, "on_sync", None)
+    sync_cancelled_ns = -1
     on_tracker = getattr(reader, "on_tracker", None)
     gc_pauses = GcPauses()
     samples: deque[int] = deque(maxlen=60)
@@ -631,8 +634,11 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
         while True:
             event_id, msg = _event(node)
             if event_id == "session" and msg is not None:
-                if on_session is not None:
+                if on_session is not None or on_sync is not None:
                     command = msg.payload["command"]
+                    if on_sync is not None and command in SYNC_CANCEL_COMMANDS:
+                        sync_cancelled_ns = msg.t_ready_ns
+                if on_session is not None:
                     argument = (
                         _home_pose_arg(msg.payload)
                         if command == "home"
@@ -645,6 +651,11 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
             if event_id == "feedback" and msg is not None:
                 if on_feedback is not None:
                     on_feedback(msg)
+                continue
+            if event_id == "sync" and msg is not None:
+                # A request can arrive after the session command that cancelled it.
+                if on_sync is not None and msg.t_capture_ns > sync_cancelled_ns:
+                    on_sync(msg)
                 continue
             if event_id == "tracker" and msg is not None:
                 if on_tracker is not None:
@@ -1112,6 +1123,7 @@ def _policy(node, controller: PolicyController):
     stale_ns = int(controller.cfg.get("follower_timeout_ms", 150) * 1e6)
     stopped = ""  # why the running episode was stopped: a silent follower
     tick_done_ns: int | None = None
+    sync_outputs = controller.sync_outputs()
     while True:
         for event_id, msg in _events(node):
             if _quit(event_id, msg):
@@ -1132,6 +1144,9 @@ def _policy(node, controller: PolicyController):
                         stopped = f"{follower} {msg.payload.get('mode')}"
                         # teleop re-aligns after a latched follower
                         controller.reset(stopped)
+                        # a leader still syncing stops too (and its triggers rest)
+                        for leader, cancel in controller.take_sync_cancels().items():
+                            _send(node, sync_outputs[leader], cancel)
             elif (
                 event_id is not None
                 and event_id.startswith("observe_")
@@ -1150,6 +1165,8 @@ def _policy(node, controller: PolicyController):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+                for leader, release in controller.take_sync_releases().items():
+                    _send(node, sync_outputs[leader], release)
             elif event_id == "session" and msg is not None:
                 command = msg.payload["command"]
                 if command == "start":
@@ -1175,7 +1192,9 @@ def _policy(node, controller: PolicyController):
                     elif (
                         command == "teleop"
                     ):  # works also when the policy failed to load
-                        controller.begin_teleop()
+                        requests = controller.begin_teleop(msg.t_ready_ns)
+                        for leader, request in (requests or {}).items():
+                            _send(node, sync_outputs[leader], request)
                         stopped = ""
                     elif command == "stop_teleop":
                         controller.end_teleop()
@@ -1212,6 +1231,8 @@ def _policy(node, controller: PolicyController):
                         # a frozen state would make the policy act on a robot that is not there
                         stopped = f"{silent[0]} silent"
                         controller.reset(stopped)
+                        for leader, cancel in controller.take_sync_cancels().items():
+                            _send(node, sync_outputs[leader], cancel)
                         sent = {}
                 else:
                     began_tick = now

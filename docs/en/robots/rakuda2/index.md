@@ -43,7 +43,7 @@ The recorded dataset and the policy's inputs and outputs share the same order an
 | `observation.meta.<node>.seq`, `capture_ns`, `ready_ns`, `receive_ns` | 1 each (int64), same nodes | sequence number, monotonic-clock ns |
 | `action.valid`, `action.clamped` | 1 each (float32) | 0/1 |
 | `action.meta.follower.valid`, `clamped`, `seq`, `sent_ns` | 1 each (`valid`, `clamped` float32; `seq`, `sent_ns` int64) | 0/1, command number, monotonic-clock ns |
-| `action.intervention` | 1 (float32; only with option `policy_teleop`) | 1 in rows a person drove with the leader |
+| `action.intervention` | 1 (float32; only with option `policy_teleop`) | 1 for teleop commands from pickup onward. [Recording](../../policy/intervention.md#recording) |
 | `observation.audio.audio` | only when the sensor `audio` is selected; shape in [Audio](../../sensors/audio.md) | mel spectrogram |
 
 - What `observation.leader`, `observation.meta.<node>.*`, `action.valid`, `action.clamped` and `action.meta.follower.*` mean, how missing samples are recorded, and what `action` holds in rows without a command are described in [Dataset format](../../data/format.md); they are the same for every robot.

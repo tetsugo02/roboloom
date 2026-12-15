@@ -899,12 +899,23 @@ def _bind_teleop(
 ) -> None:
     """Build the teleop controllers of a policy (`teleop:`) as controllers of their own
     type, inside the policy (one controller per follower stays the rule)."""
+    from .controllers.joint import JointController
+    from .inputs.base import TakeoverSyncInput
+
     nodes = controller.cfg.get("teleop") or {}
     built = {}
     for inner, c in nodes.items():
         cls = CONTROLLERS.get(c.get("type"), _search(c))
         targets = c.get("followers")
         source = inputs.get(c.get("input"))
+        if "teleop_sync" in controller.cfg and (
+            not issubclass(cls, JointController)
+            or not isinstance(source, TakeoverSyncInput)
+        ):
+            raise ConfigError(
+                f"controllers.{name}.teleop_sync: teleop.{inner} needs a joint "
+                "controller whose input can be moved (an actuated joint leader)"
+            )
         if not cls.uses_input or source is None:
             raise ConfigError(
                 f"controllers.{name}.teleop.{inner} must follow a configured input "

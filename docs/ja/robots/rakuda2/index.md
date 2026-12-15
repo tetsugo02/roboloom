@@ -43,7 +43,7 @@ followerは `type: rakuda2_follower`，操作入力（`leader` の役割）はRa
 | `observation.meta.<node>.seq`，`capture_ns`，`ready_ns`，`receive_ns` | 各1（int64）．同じnode | 通し番号，単調時計のns |
 | `action.valid`，`action.clamped` | 各1（float32） | 0/1 |
 | `action.meta.follower.valid`，`clamped`，`seq`，`sent_ns` | 各1（`valid`，`clamped` はfloat32，`seq`，`sent_ns` はint64） | 0/1，指令の番号，単調時計のns |
-| `action.intervention` | 1（float32．option `policy_teleop` のときだけ） | 人がleaderで動かした行は1 |
+| `action.intervention` | 1（float32．option `policy_teleop` のときだけ） | pickup 以降の teleop 指令は 1．[記録のされ方](../../policy/intervention.md#recording) |
 | `observation.audio.audio` | sensor `audio` を選んだときだけ．大きさは[音声](../../sensors/audio.md)を参照 | mel spectrogram |
 
 - `observation.leader`，`observation.meta.<node>.*`，`action.valid`，`action.clamped`，`action.meta.follower.*` の意味，欠測の記録のしかた，指令のなかった行の `action` の中身は，[dataの形式](../../data/format.md) で説明しています．どのrobotでも同じです．

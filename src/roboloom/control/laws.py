@@ -8,7 +8,7 @@ and clip to `max_current_mA` per joint.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -118,11 +118,19 @@ class CurrentPosition(Position):
             if cfg.get("target") is None
             else _per_joint(cfg["target"], len(joints), f"{name}.target")
         )
+        self.rest_override: dict[int, float] = {}
+
+    def set_rest(self, overrides: Mapping[int, float] | None) -> None:
+        """Replace the runtime spring rests by device index. Clear to use the configured rests."""
+        self.rest_override = dict(overrides) if overrides else {}
 
     def compute(self, state, target, dt):
         if self.fixed is not None:
             target = None
-            self.goal = dict(zip(self.joints, self.fixed, strict=True))
+            self.goal = {
+                i: self.rest_override.get(i, value)
+                for i, value in zip(self.joints, self.fixed, strict=True)
+            }
         goals = super().compute(state, target, dt)
         goals.currents_mA = dict(zip(self.joints, self.limit, strict=True))
         return goals

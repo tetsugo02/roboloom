@@ -80,7 +80,7 @@ uv run roboloom check-dataset --experiment cup-teleop
 
 | feature | 中身 |
 | --- | --- |
-| `action.intervention` | 人がleaderで動かした行は1 |
+| `action.intervention` | pickup 以降の teleop 指令は 1．[記録のされ方](../../policy/intervention.md#recording) |
 | `observation.leader` | leaderの関節位置（17） |
 
 - episodeの外のTeleopは記録しません．

@@ -42,6 +42,8 @@ policy 自身の hook と async `infer` が共有する state は hook worker �
 
 ## Lifecycle and failure { #lifecycle }
 
+[`teleop_sync`](../policy/intervention.md#teleop-sync) では同期を始める時点で `ControlChanged(takeover)` を送ります．teleop の step hook は pickup から再開します．<span class="status status--mock">Mock only</span>
+
 step は running episode 中だけです．takeover は ControlChanged(takeover) を送り，以後は effective sources に teleop を含む hook だけを実行します．handback は ControlChanged(handback)，PolicyRestarted(handback) の順です．stale observation では action を pop せず ObservationStale を 1 回送り，回復時は inference を reset して PolicyRestarted(stale_recovered) を送ります．FAULT/ESTOP の tick は command も step も実行しません．stop/discard/estop/release/failure/interruption/shutdown では EpisodeEnded を 1 回だけ送り，task，index，dataset root，時刻，step/command/intervention の数，filtered_steps を渡します．
 
 writing hook の default は fail です．Episode を失敗させ follower は hold します．observe-only hook は pass が default です．明示的な hold はその周期だけ hook の writable entry を held target に置換し，pass は入力をそのまま通します．error は count します．置換値の判断は HookChain の 1 つの error-value function にまとめ，将来の failure policy を追加できるようにしています．V1 に fallback value や on_overrun はありません．Requirements の追加 field は default 付きにし，HOOKS_API は既存の意味を変える場合だけ上げます．新しい API を要求する hook は load 時に拒否します．

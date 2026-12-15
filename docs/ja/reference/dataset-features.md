@@ -39,7 +39,7 @@
 | `action` | float32 | (全followerの関節数,) | followerがある | 各followerが行の時間 [t_k, t_{k+1}) に最初に送った指令．`observation.state` と同じ並びと単位．指令を送らなかったfollowerは，保持していた目標（なければ位置）で埋める．policy の `hold` に挙げた joint も入る．明示的な write claim を持つ hook は held target を変更できる |
 | `action.valid` | float32 | (1,) | followerがある | すべてのfollowerがその行で指令を送ったら1 |
 | `action.clamped` | float32 | (1,) | followerがある | どれかのfollowerの指令が制限で切り詰められたら1 |
-| `action.intervention` | float32 | (1,) | 方策に `teleop:` がある（option `policy_teleop`） | その行を人が leader で動かしたら1（[teleopと介入](../policy/intervention.md#teleop)） |
+| `action.intervention` | float32 | (1,) | 方策に `teleop:` がある（option `policy_teleop`） | pickup 以降の teleop 指令は 1．自動[同期中の保持](../policy/intervention.md#teleop-sync)は 0 <span class="status status--mock">Mock only</span> |
 | `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | policy YAML の `hooks:` entry に空でない `writes` がある（factory または `from: policy`） | 行内の全 follower の valid command のいずれかが hook で変更された場合 1．speed/safety limit の前の変化で，policy teleop を含む全 command の OR．write claim がなければ column は作らない |
 
 ## Metadata { #meta }

@@ -98,7 +98,8 @@ teleop: [controller.yaml]  # leaderで動かすときの joint controller
 uv run roboloom run --with policy,policy_teleop
 ```
 
-- 人が動かした行は `action.intervention` が1になります．dataset名は `-eval-teleop` です．
+- pickup 以降の teleop 指令は `action.intervention` が 1 になります．dataset 名は `-eval-teleop` です．
+- `nodes/policy_teleop.yaml` に [`teleop_sync: {max_speed: 400, settle_tolerance: 100, timeout_s: 5, leader: {triggers: true}}`](../../policy/intervention.md#teleop-sync) を追加すると，`rakuda_mini` の trigger を同期できます．template の既定の leader 設定では腕の関節は free です．<span class="status status--mock">Mock only</span>
 - 共通の説明：[teleopと介入](../../policy/intervention.md)．手順：[Rakuda2：介入しながら評価する](../../tutorials/rakuda2/intervention.md)．
 
 ## Pika SenseとIK { #pika }

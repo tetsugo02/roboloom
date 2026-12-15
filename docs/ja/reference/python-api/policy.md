@@ -28,6 +28,18 @@
     options:
       heading_level: 3
 
+## Leader sync { #leader-sync }
+
+<span class="status status--mock">Mock only</span>
+
+::: roboloom.inputs.base.SyncPlan
+    options:
+      heading_level: 3
+
+::: roboloom.inputs.base.TakeoverSyncInput
+    options:
+      heading_level: 3
+
 ## A policy that holds { #hold }
 
 ::: roboloom.policy.hold

@@ -55,6 +55,8 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | Header and status banner | Three lines. The first shows robot and mode beside the red `[e] ESTOP` button. The second shows state and progress. During recording in `run`, it shows elapsed time, rows, saved episodes, and task. The third shows the `Driver: POLICY` or `Driver: LEADER` badge when applicable, warnings, and node indicators. `start` readiness appears in Operations |
 | Status tab | The node list and details, side by side at widths of 100 columns or more; below that, use Details to inspect the selected node |
+| Policy row with `teleop_sync` | `teleop: syncing leader` shows signed distances for synced joints outside tolerance. `hold N s` counts down the remaining hold (`sync_hold_s`). `teleop sync timed out` appears if sync times out before pickup. [Leader sync](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
+| Leader row with `teleop_sync` | The home state shows `holding` or `releasing` as applicable. `sync rejected` includes the reason a request was refused. `trigger_rest` lists active rest overrides by leader joint. <span class="status status--mock">Mock only</span> |
 | Recorder row | Shows the recorder state and `saving N queued` when saves are pending, including the active one. Details include `pending_saves` and `max_pending_saves`. [Background saving](../data/recording.md#background-saving) <span class="status status--mock">Mock only</span> |
 | Details tab | The selected node's state, fields, units, and update age. Node selection changes the display; operations still target the whole dataflow |
 | Logs tab | Hidden until its tab is selected. Scrolls independently; messages arriving while it is hidden are retained, and new entries preserve your position while reading older logs. Retains up to 10,000 lines; the full dora log stays in `logs/` beside the configuration |
@@ -76,6 +78,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Header warning, `UNSAVED` | Yellow |
 | `HOLD`, `TELEOP`, `● REC` | Success, accent, and error colors, respectively |
 | `STOPPED`, `HOMING` | Warning color |
+| Home details (`holding`, `releasing`) | Warning color <span class="status status--mock">Mock only</span> |
 | `ESTOP`, `FOLLOWER LATCHED` | White on red for `ESTOP`, error color for `FAULT` and `RELEASED`. The banner shows the condition that requires a restart <span class="status status--mock">Mock only</span> |
 | Unavailable operations | Dimmed |
 | Log lines | Keep the color of each report (recording, emergency stop and so on) |

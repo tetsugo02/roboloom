@@ -10,6 +10,7 @@ import yaml
 
 from ..config import RobotConfig
 from ..control.interpolation import whole_hz
+from ..controllers.policy import PolicyController
 from ..errors import ConfigError
 from ..recording import ACTION, action_stream
 
@@ -89,6 +90,16 @@ def build_flow(cfg: RobotConfig) -> dict:
         for name, c in cfg.controllers.items()
         if c.feedback is not None and c.source is not None
     }
+    sync_outputs = {
+        name: c.sync_outputs()
+        for name, c in cfg.controllers.items()
+        if isinstance(c, PolicyController) and c.teleop_sync is not None
+    }
+    sync = {
+        leader: f"{name}/{output}"
+        for name, outputs in sync_outputs.items()
+        for leader, output in outputs.items()
+    }
     # tracking systems: one node each serves the inputs that hold its tracked objects
     readers = {
         name: getattr(source, "tracker_system", lambda: None)()
@@ -117,6 +128,7 @@ def build_flow(cfg: RobotConfig) -> dict:
                     if name in feedback
                     else {}
                 ),
+                **({"sync": latest(sync[name])} if name in sync else {}),
                 **(
                     {"tracker": latest(f"{readers[name]}/poses")}
                     if readers[name] is not None
@@ -144,6 +156,7 @@ def build_flow(cfg: RobotConfig) -> dict:
         if c.feedback is not None:
             inputs["estimate"] = latest(f"{c.feedback.estimator_name}/estimate")
             outputs.append("feedback")
+        outputs.extend(sync_outputs.get(name, {}).values())
         # a policy runs at its command rate (rate_hz * interpolation_multiplier)
         nodes.append(node(name, inputs, outputs, getattr(c, "command_hz", None)))
     # estimators run on each follower state they receive, so they need no timer
