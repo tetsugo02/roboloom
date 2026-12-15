@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4](https://github.com/tetsugo02/roboloom/releases/tag/v0.2.4) - 2026-12-15
+
+### Features
+
+- **policy, controllers, inputs**: teleop_sync and pickup_blend_s for smooth policy takeovers ([#104](https://github.com/tetsugo02/roboloom/pull/104)) ([`43b7ebe`](https://github.com/tetsugo02/roboloom/commit/43b7ebeb5776445f7416ea86898a50fe30a55bab))
+- **controllers**: keep selected follower joints in place during policy teleoperation ([#103](https://github.com/tetsugo02/roboloom/pull/103)) ([`95bf0d4`](https://github.com/tetsugo02/roboloom/commit/95bf0d46d4a8f9cf2987087b6b608243e7f9042e))
+- **sensors**: continuously capture DIGIT and USB camera frames and publish the latest sample ([#102](https://github.com/tetsugo02/roboloom/pull/102)) ([`b1f56d4`](https://github.com/tetsugo02/roboloom/commit/b1f56d4a175c599531e103e0f79af74687be8db5))
+
+### Bug Fixes
+
+- **policy, runtime, ui**: Issue #72 inference evaluation (current-episode steps, fail on policy stop, policy provenance, sync inference vs max_age_ms) ([#101](https://github.com/tetsugo02/roboloom/pull/101)) ([`bafd818`](https://github.com/tetsugo02/roboloom/commit/bafd8183dfe109dea5b6fe6431d7742c534f2493))
+
+### Documentation
+
+- **agents**: write commit messages and pull requests in English ([`5e696c9`](https://github.com/tetsugo02/roboloom/commit/5e696c97e54bb64a447117d97cf9cdcfbc1a1fa8))
+
 ## [0.2.3](https://github.com/tetsugo02/roboloom/releases/tag/v0.2.3) - 2026-12-02
 
 ### Features
