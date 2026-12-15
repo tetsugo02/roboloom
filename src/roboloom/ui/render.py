@@ -148,6 +148,8 @@ def _home(f: dict) -> Text:
     state = f.get("home_state")
     if state == "moving":
         text.append(f"moving {round(100 * (f.get('home_progress') or 0))}%", WATCH)
+    elif state in ("holding", "releasing"):
+        text.append(state, WATCH)
     elif state == "settling":  # the move ended; the joints are not within tolerance yet
         text.append("settling", WATCH)
     elif state == "short":  # friction stopped a spring short of the pose (a leader),

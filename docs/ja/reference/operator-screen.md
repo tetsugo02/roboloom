@@ -76,6 +76,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | headerの警告，未保存（`UNSAVED`） | 黄 |
 | `HOLD`・`TELEOP`・`● REC` | 順に success・accent・error の色 |
 | `STOPPED`・`HOMING` | warning の色 |
+| home の詳細（`holding`・`releasing`） | warning の色 <span class="status status--mock">Mock only</span> |
 | `ESTOP`・`FOLLOWER LATCHED` | `ESTOP` は赤地に白，`FAULT` と `RELEASED` は error の色．状態 banner に再起動が必要な状態を示す <span class="status status--mock">Mock only</span> |
 | 使えない操作 | 薄く表示 |
 | log | 記録や非常停止などの報告ごとの色を保つ |

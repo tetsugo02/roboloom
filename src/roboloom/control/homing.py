@@ -41,6 +41,17 @@ class Trajectory:
         phase = (1 - math.cos(math.pi * max(0.0, elapsed_s) / self.duration_s)) / 2
         return [s + (g - s) * phase for s, g in zip(self.start, self.goal, strict=True)]
 
+    def velocity(self, elapsed_s: float) -> list[float]:
+        """The reference's velocity (units/s) at `elapsed_s`; zero before and after."""
+        if self.duration_s <= 0 or not 0 <= elapsed_s < self.duration_s:
+            return [0.0] * len(self.goal)
+        rate = (
+            math.pi
+            / (2 * self.duration_s)
+            * math.sin(math.pi * elapsed_s / self.duration_s)
+        )
+        return [(g - s) * rate for s, g in zip(self.start, self.goal, strict=True)]
+
     def progress(self, elapsed_s: float) -> float:
         return (
             1.0

@@ -16,6 +16,7 @@ and hold their last goal, so a follower does not drop; `disable_torque` releases
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -224,6 +225,9 @@ POSITION_MODES = {
 }
 
 
+HOME_SETTLE_S = 1.0  # springs keep pulling this long after the move, then normal laws
+
+
 @dataclass
 class HomeRun:
     """A move of a JointDevice to a saved pose, kept until `end_home` (episode start)."""
@@ -233,19 +237,38 @@ class HomeRun:
     since_ns: int
     joints: list[int]  # device indices moved, in trajectory order
     springs: dict[
-        int, tuple[float, float, float]
-    ]  # current joint -> (kp, max_mA, limit)
+        int, tuple[float, float, float, float]
+    ]  # current joint -> (kp, max_mA, limit, kd)
     positions: set[int]  # position-law joints: goal follows the move
     free: list[int]  # free joints in a position mode: torque on during the move
     skipped: list[str]  # joints the move cannot drive
     tolerance: float
+    # how long the springs keep pulling after the move; None: until `end_home`
+    settle_s: float | None = HOME_SETTLE_S
+    # how long the springs fade out when they let go (`end_home(fade=True)` or the end
+    # of settle_s); 0: at once
+    release_s: float = 0.0
+    # while they fade out: (since_ns, hold_current, home result to keep at the end)
+    releasing: tuple[int, bool, dict] | None = None
+
+    def release_weight(self, now_ns: int) -> float:
+        """How much of the springs' pull is left: 1 until they let go, then a half
+        cosine down to 0 over `release_s`."""
+        if self.releasing is None:
+            return 1.0
+        elapsed = (now_ns - self.releasing[0]) / 1e9
+        if elapsed >= self.release_s:
+            return 0.0
+        return 0.5 * (1.0 + math.cos(math.pi * max(0.0, elapsed) / self.release_s))
 
     def reference(self, now_ns: int) -> dict[int, float]:
         ref = self.trajectory.at((now_ns - self.since_ns) / 1e9)
         return dict(zip(self.joints, ref, strict=True))
 
+    def reference_velocity(self, now_ns: int) -> dict[int, float]:
+        ref = self.trajectory.velocity((now_ns - self.since_ns) / 1e9)
+        return dict(zip(self.joints, ref, strict=True))
 
-HOME_SETTLE_S = 1.0  # springs keep pulling this long after the move, then normal laws
 
 WATCHDOG_CHECK_MS = 100  # Bus Watchdog read at least this often while currents are sent
 
@@ -470,10 +493,16 @@ class JointDevice:
                 currents.update(goals.currents_mA)
             if self.home is not None:
                 self._home_goals(now, positions, currents)
-                if (now - self.home.since_ns) / 1e9 >= (
-                    self.home.trajectory.duration_s + HOME_SETTLE_S
+                run = self.home
+                if run.releasing is not None:
+                    since, hold_current, result = run.releasing
+                    if (now - since) / 1e9 >= run.release_s:  # faded out (pull 0)
+                        self.end_home(hold_current=hold_current)
+                        self.home_result = result
+                elif run.settle_s is not None and (now - run.since_ns) / 1e9 >= (
+                    run.trajectory.duration_s + run.settle_s
                 ):
-                    self._finish_home()
+                    self._finish_home(now)
             self.last_currents = currents
             if self.trace is not None:
                 model = {
@@ -506,11 +535,22 @@ class JointDevice:
         tolerance: float,
         name: str,
         now_ns: int | None = None,
+        spring: tuple[float, float] | None = None,
+        damping: float = 0.0,
+        settle_s: float | None = HOME_SETTLE_S,
+        release_s: float = 0.0,
     ) -> None:
         """Move every joint this device can drive to `goal` (joint name -> value), slowly:
         current laws with `homing` by a capped spring added to their output, position laws
         by their goal, free joints whose motor is in a position mode with torque on. The springs
-        keep pulling HOME_SETTLE_S after the move, then the normal laws resume."""
+        keep pulling `settle_s` (HOME_SETTLE_S) after the move, then the normal laws resume;
+        None keeps them pulling until `end_home`. `spring` (kp_mA_per_count, max_mA)
+        replaces the configured `homing` spring for this move. The law's max current
+        still caps the total.
+        `damping` (mA per count/s) adds kd * (reference velocity - velocity) to those
+        springs for this move, against overshoot (0: none, as `home`).
+        `release_s` fades the springs out over that long when they let go (after
+        `settle_s`, or `end_home(fade=True)`) instead of at once (0, as `home`)."""
         if not self.enabled or self.state is None:
             raise RuntimeError(f"{self.name}: torque is not enabled")
         self.end_home()
@@ -525,7 +565,7 @@ class JointDevice:
                     if law.homing is None:
                         skipped.append(f"{joint} (no homing in {law.name})")
                         continue
-                    springs[i] = (*law.homing, law.max_current[k])
+                    springs[i] = (*(spring or law.homing), law.max_current[k], damping)
                 elif isinstance(law, CurrentPosition) and law.fixed is not None:
                     continue  # a return spring (trigger) keeps its rest
                 elif isinstance(law, Position):
@@ -555,19 +595,47 @@ class JointDevice:
             free,
             skipped,
             tolerance,
+            settle_s,
+            release_s,
         )
         if free:
             self.bus.write_goal_positions(free, [self.state.positions[i] for i in free])
             self.bus.set_torque(free, True)
 
-    def end_home(self) -> None:
+    def end_home(
+        self,
+        *,
+        hold_current: bool = False,
+        fade: bool = False,
+        now_ns: int | None = None,
+    ) -> None:
         """Back to the normal laws (after arriving, or at start): position laws keep the
-        pose, free joints go limp again, breakaway holds anchor where the arm is."""
+        pose (or the measured position when cancelling with `hold_current`), free
+        joints go limp again, breakaway holds anchor where the arm is. With `fade` and a
+        move begun with `release_s`, the springs first fade out over `release_s`
+        (the control ticks end the move then); without, they let go at once."""
+        run = self.home
+        if (
+            fade
+            and run is not None
+            and run.release_s > 0
+            and run.springs
+            and self.enabled
+        ):
+            if run.releasing is None:
+                now = time.monotonic_ns() if now_ns is None else now_ns
+                run.releasing = (now, hold_current, {})
+            return
         run, self.home = self.home, None
         self.home_result = {}
         if run is None:
             return
-        goal = dict(zip(run.joints, run.trajectory.goal, strict=True))
+        values = (
+            [self.state.positions[i] for i in run.joints]
+            if hold_current and self.state is not None
+            else run.trajectory.goal
+        )
+        goal = dict(zip(run.joints, values, strict=True))
         for law in self.laws:
             if isinstance(law, Position):
                 law.goal.update({i: goal[i] for i in law.joints if i in run.positions})
@@ -578,8 +646,10 @@ class JointDevice:
             self.bus.set_torque(run.free, False)
 
     def home_status(self, now_ns: int | None = None) -> dict:
-        """`moving` during the move and its settling; then the result (`reached`, or
-        `short` with the differences) until the next start or home."""
+        """`moving` during the move and its settling; `holding` once the move is over
+        and the springs wait for a release (`settle_s=None`); `releasing` while the
+        springs fade out. A completed move reports `reached` or `short` with the
+        differences until the next start or home."""
         run = self.home
         if run is None:
             return dict(self.home_result)
@@ -592,13 +662,18 @@ class JointDevice:
             "home_since_ns": run.since_ns,
         }
         out["home_progress"] = round(progress, 2)
+        if run.releasing is not None:
+            out["home_state"] = "releasing"
+        elif run.settle_s is None and progress >= 1.0:
+            out["home_state"] = "holding"
         if run.skipped:
             out["home_skipped"] = run.skipped
         return out
 
-    def _finish_home(self) -> None:
+    def _finish_home(self, now_ns: int) -> None:
         """The move and its settling are over: keep the result, back to the normal laws
-        (gravity compensation, breakaway hold) while the operator waits to start."""
+        (gravity compensation, breakaway hold) while the operator waits to start; with
+        `release_s` once the springs have faded out."""
         run = self.home
         assert run is not None and self.state is not None
         # Springs can stop short where static friction beats them; the start check
@@ -617,6 +692,9 @@ class JointDevice:
             result["home_far"] = far
         if run.skipped:
             result["home_skipped"] = run.skipped
+        if run.release_s > 0 and run.springs:
+            run.releasing = (now_ns, False, result)
+            return
         self.end_home()
         self.home_result = result
 
@@ -630,10 +708,16 @@ class JointDevice:
         run = self.home
         assert run is not None and self.state is not None
         reference = run.reference(now)
+        speeds = run.reference_velocity(now)
+        weight = run.release_weight(now)
+        velocities = self.state.velocities or [0.0] * len(self.state.positions)
         for i, ref in reference.items():
             if i in run.springs:
-                kp, cap, limit = run.springs[i]
-                pull = max(-cap, min(cap, kp * (ref - self.state.positions[i])))
+                kp, cap, limit, kd = run.springs[i]
+                push = kp * (ref - self.state.positions[i])
+                if kd:
+                    push += kd * (speeds[i] - velocities[i])
+                pull = weight * max(-cap, min(cap, push))
                 currents[i] = max(-limit, min(limit, currents.get(i, 0.0) + pull))
             else:
                 positions[i] = ref

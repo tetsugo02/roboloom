@@ -76,6 +76,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Header warning, `UNSAVED` | Yellow |
 | `HOLD`, `TELEOP`, `● REC` | Success, accent, and error colors, respectively |
 | `STOPPED`, `HOMING` | Warning color |
+| Home details (`holding`, `releasing`) | Warning color <span class="status status--mock">Mock only</span> |
 | `ESTOP`, `FOLLOWER LATCHED` | White on red for `ESTOP`, error color for `FAULT` and `RELEASED`. The banner shows the condition that requires a restart <span class="status status--mock">Mock only</span> |
 | Unavailable operations | Dimmed |
 | Log lines | Keep the color of each report (recording, emergency stop and so on) |
