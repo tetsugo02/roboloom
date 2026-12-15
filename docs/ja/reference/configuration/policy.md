@@ -60,6 +60,18 @@
 | --- | --- | --- | --- | --- |
 | `teleop` | list[path] | `—` | — | この file からの相対 path の joint-controller YAML．全 follower を各 1 回担当．feedback は不可．[Intervention](../../policy/intervention.md#teleop) |
 | `teleop_hold` | bool | `false` | — | 方策の `hold` にある関節を teleop 開始時の follower target に保つ．`true` には `teleop` が必要．[保持する関節](../../policy/intervention.md#teleop-hold) <span class="status status--mock">Mock only</span> |
+| `teleop_sync` | mapping | 省略（無効） | — | [pickup 前に leader を同期](../../policy/intervention.md#teleop-sync)．`teleop` と駆動できる関節入力の leader が必要 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.max_speed` | 正の数値 | 必須 | leader の単位/s | leader の同期軌道の最高速度 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.settle_tolerance` | 正の数値 | 必須 | follower の単位 | settle 判定で許容する，変換後の leader の値と follower の保持目標の差 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.timeout_s` | 正の数値 | 必須 | s | settle を待つ上限．許容差内にいる間は進行中の hold を継続 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.settle_s` | 0 以上の有限な数値 | `0.3` | s | 同期対象の全関節が許容差内にとどまる時間 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.hold_s` | 0 以上の有限な数値 | `0` | s | settle 後に保持する時間．許容差を外れると settle と hold をやり直す <span class="status status--mock">Mock only</span> |
+| `teleop_sync.release_s` | 0 以上の有限な数値 | `0` | s | 通常の解放時に電流制御の同期 spring の力を弱める時間 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader` | mapping | `{}` | — | leader の入力が検証する option <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.kp_mA_per_count` | 正の数値 | group の `homing` の gain | mA/count | 電流制御の同期 spring の gain を上書き．`leader.max_mA` と一緒に設定 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.max_mA` | 正の数値 | group の `homing` の上限 | mA | 電流制御の同期 spring の電流上限を上書き．`leader.kp_mA_per_count` と一緒に設定．合計は group の `max_current_mA` で制限 <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.kd_mA_per_count_s` | 0 以上の有限な数値 | `0` | mA/(count/s) | 目標速度と実測速度の差に基づく，電流制御の同期 spring の damping <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.triggers` | bool | `false` | — | 対応する戻り spring の rest を同期し，settle の判定に含める．teleop の joint controller ごとに `teleop_hold` の対象外の戻り spring 関節が 1 つ以上必要 <span class="status status--mock">Mock only</span> |
 
 ## Hooks { #hooks }
 

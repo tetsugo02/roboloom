@@ -63,7 +63,7 @@ sequenceDiagram
 | `action.valid` | Every follower sent a command in the row's interval | At least one follower sent none |
 | `action.meta.<follower>.valid` | That follower sent a command | That follower sent none; its part holds the target it kept |
 | `action.clamped`, `action.meta.<follower>.clamped` | The safety checks of a follower (or of that follower) brought the command within the joint limits or the speed limit | The command was not limited |
-| `action.intervention` | A person drove the row with the leader (only with `teleop:`) | The policy drove the row |
+| `action.intervention` | Teleop command from pickup onward (only with `teleop:`) | Policy command or automatic [sync hold](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
 
 ## Missing data { #missing-data }
 

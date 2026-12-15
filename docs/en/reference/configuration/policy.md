@@ -60,6 +60,18 @@
 | --- | --- | --- | --- | --- |
 | `teleop` | list[path] | `—` | — | Joint-controller YAMLs relative to this file; cover all followers exactly once; no feedback; [intervention](../../policy/intervention.md#teleop) |
 | `teleop_hold` | bool | `false` | — | Keep the policy’s `hold` joints at their follower targets when teleoperation begins. Enabling requires `teleop`. [Held joints](../../policy/intervention.md#teleop-hold) <span class="status status--mock">Mock only</span> |
+| `teleop_sync` | mapping | omitted (disabled) | — | [Move the leader before pickup](../../policy/intervention.md#teleop-sync). Requires `teleop` with actuated joint leaders. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.max_speed` | positive number | required | leader unit/s | Maximum speed of the leader's sync trajectory. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.settle_tolerance` | positive number | required | follower unit | Maximum difference between a mapped leader value and the held follower target for settling. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.timeout_s` | positive number | required | s | Maximum wait for settling. An active hold continues while the joints stay within tolerance. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.settle_s` | finite number ≥ 0 | `0.3` | s | Time every synced joint must stay within tolerance. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.hold_s` | finite number ≥ 0 | `0` | s | Additional hold after settling. Leaving tolerance restarts settling and the hold. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.release_s` | finite number ≥ 0 | `0` | s | Time to fade out the current-law sync springs on normal release. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader` | mapping | `{}` | — | Options validated by the leader input. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.kp_mA_per_count` | positive number | group's `homing` gain | mA/count | Override the current-law sync spring gain. Set with `leader.max_mA`. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.max_mA` | positive number | group's `homing` cap | mA | Override the current-law sync spring cap. Set with `leader.kp_mA_per_count`. The group's `max_current_mA` caps the total. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.kd_mA_per_count_s` | finite number ≥ 0 | `0` | mA/(count/s) | Current-law sync spring damping based on reference minus measured velocity. <span class="status status--mock">Mock only</span> |
+| `teleop_sync.leader.triggers` | bool | `false` | — | Sync the rest of mapped return-spring joints and include them in the settle check. Each teleop joint controller needs at least one such joint outside `teleop_hold`. <span class="status status--mock">Mock only</span> |
 
 ## Hooks { #hooks }
 

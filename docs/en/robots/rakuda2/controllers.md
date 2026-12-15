@@ -98,7 +98,8 @@ teleop: [controller.yaml]  # the joint controller the leader drives through
 uv run roboloom run --with policy,policy_teleop
 ```
 
-- Rows a person drove have `action.intervention` 1. The dataset name gets `-eval-teleop`.
+- Teleop commands from pickup onward carry `action.intervention` 1. The dataset name gets `-eval-teleop`.
+- In `nodes/policy_teleop.yaml`, add [`teleop_sync: {max_speed: 400, settle_tolerance: 100, timeout_s: 5, leader: {triggers: true}}`](../../policy/intervention.md#teleop-sync) to sync the `rakuda_mini` triggers. With the template's default leader configuration, the arm joints are free. <span class="status status--mock">Mock only</span>
 - Shared description: [Teleoperation and interventions](../../policy/intervention.md). Steps: [Rakuda2: evaluating with interventions](../../tutorials/rakuda2/intervention.md).
 
 ## Pika Sense and IK { #pika }

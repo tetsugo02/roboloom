@@ -154,6 +154,10 @@ input_timeout_ms: 150
 
 学習した方策がcontrollerになります．全followerを設定の順に動かし（[followerとcontroller](#followers)），入力は持ちません．keyは [方策のcontroller](policy.md) にまとめています．
 
+| key | 説明 |
+| --- | --- |
+| [`teleop_sync`](policy.md#teleop) | pickup 前に駆動できる関節入力の leader を同期する．`teleop` に joint controller が必要．<span class="status status--mock">Mock only</span> |
+
 ## 力の逆送（feedback） <span class="status status--mock">模擬のみ</span> { #feedback }
 
 !!! warning "実機では未検証"

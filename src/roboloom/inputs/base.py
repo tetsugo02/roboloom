@@ -18,6 +18,7 @@ from ..control.device import (
     check_hardware,
     law_class,
     parse_groups,
+    return_spring_law,
     takeover_home_law,
 )
 from ..control.homing import HomeSpec
@@ -46,7 +47,12 @@ SYNC_HOME_TOLERANCE = 1.0  # leader units, for the home result only
 
 @dataclass(frozen=True)
 class SyncPlan:
-    """Leader joints classified for a policy takeover."""
+    """Leader joints classified for a policy takeover.
+
+    `drive` joints move to a target. `rest` joints move their resting position
+    and require a mapping to at least one follower joint outside the takeover hold.
+    `unavailable` explains why a joint cannot sync when mapped.
+    """
 
     drive: tuple[str, ...]
     rest: tuple[str, ...] = ()
@@ -88,8 +94,6 @@ def parse_leader_sync(options: Mapping[str, Any], where: str) -> LeaderSync:
     triggers = options.get("triggers", False)
     if not isinstance(triggers, bool):
         raise ConfigError(f"{where}.triggers must be true or false")
-    if triggers:
-        raise ValueError(f"{where}.triggers is not supported yet")
     return LeaderSync(spring, float(damping), triggers)
 
 
@@ -190,12 +194,10 @@ class ActuatedReader:
         )
 
     def on_session(self, command: str, argument: str = "") -> None:
-        if command in SYNC_CANCEL_COMMANDS and command not in (
-            "estop",
-            "release",
-            "quit",
-        ):
-            self._end_sync()
+        if command in SYNC_CANCEL_COMMANDS:
+            self._set_trigger_rest({})
+            if command not in ("estop", "release", "quit"):
+                self._end_sync()
         if command in ("estop", "release", "quit"):
             self._sync_window = None
             self.device.disable_torque()
@@ -229,8 +231,34 @@ class ActuatedReader:
             if self.device.home is None:
                 self._sync_window = None
 
+    def _parse_trigger_rest(self, raw: object) -> dict[int, float]:
+        """Validate sync rest values and translate joint names to device indices."""
+        if not isinstance(raw, Mapping) or not raw:
+            raise ValueError("sync.rest must be a non-empty mapping of joint to value")
+        springs = {
+            self.device.joint_names[i]: i
+            for law in self.device.return_springs()
+            for i in law.joints
+        }
+        overrides: dict[int, float] = {}
+        for joint, value in raw.items():
+            if joint not in springs:
+                raise ValueError(f"sync.rest: {joint!r} is not a return-spring joint")
+            if not finite(value):
+                raise ValueError(f"sync.rest.{joint} must be a finite number")
+            overrides[springs[joint]] = float(value)
+        return overrides
+
+    def _set_trigger_rest(self, overrides: Mapping[int, float]) -> None:
+        """Replace every return-spring override, restoring rests omitted by this sync."""
+        for law in self.device.return_springs():
+            law.set_rest({i: overrides[i] for i in law.joints if i in overrides})
+
     def on_sync(self, msg: Envelope) -> None:
-        """Move the selected leader joints to the held pose, or release a sync hold."""
+        """Move the leader to the held pose or release a sync hold.
+
+        A release keeps the requested spring rests until the next move or session cancel.
+        """
         try:
             if msg.kind != "sync":
                 raise ValueError(f"unexpected message kind {msg.kind!r}")
@@ -255,6 +283,7 @@ class ActuatedReader:
                     "hold_s",
                     "release_s",
                     "leader",
+                    "rest",
                 ),
                 "sync",
             )
@@ -269,6 +298,11 @@ class ActuatedReader:
             if not isinstance(options, Mapping):
                 raise TypeError("sync.leader: expected a mapping")
             leader = parse_leader_sync(options, "sync.leader")
+            rest: dict[int, float] = {}
+            if "rest" in msg.payload:
+                if not leader.triggers:
+                    raise ValueError("sync.rest needs sync.leader.triggers: true")
+                rest = self._parse_trigger_rest(msg.payload["rest"])
             hold = msg.payload.get("hold", False)
             if not isinstance(hold, bool):
                 raise TypeError("sync.hold must be true or false")
@@ -320,6 +354,7 @@ class ActuatedReader:
                     msg.t_ready_ns,
                     timeout + settle_s + hold_s + 2.0 if hold else timeout,
                 )
+            self._set_trigger_rest(rest)
         except (TypeError, RuntimeError, ValueError, OSError, OverflowError) as exc:
             self.sync_rejected = str(exc)
             return
@@ -376,10 +411,12 @@ class ActuatedReader:
             if self.feedback_units
             else {}
         )
+        trigger_rest = self.device.trigger_rest()
         return {
             **self.device.home_status(),
             **({"home_error": self.home_error} if self.home_error else {}),
             **({"sync_rejected": self.sync_rejected} if self.sync_rejected else {}),
+            **({"trigger_rest": trigger_rest} if trigger_rest else {}),
             **feedback,
             "current_mA": {
                 self.device.joint_names[i]: [
@@ -472,8 +509,9 @@ class JointInput(InputDevice):
                 "a passive leader can use the joint controller's pickup_blend_s"
             )
         where = f"{self.name} sync.leader"
-        parse_leader_sync(options, where)
+        leader = parse_leader_sync(options, where)
         drive: list[str] = []
+        rest: list[str] = []
         unavailable: dict[str, str] = {}
         current = False
         for group in self.control or []:
@@ -481,11 +519,17 @@ class JointInput(InputDevice):
             if _sync_driveable(law, group.cfg, group.cfg.get("homing")):
                 drive.extend(group.joints)
                 current |= law.current_mode
+            elif leader.triggers and return_spring_law(law, group.cfg):
+                rest.extend(group.joints)
             elif takeover_home_law(law, group.cfg) and law.current_mode:
                 reason = f"group {group.name} needs homing: {{kp_mA_per_count, max_mA}}"
                 unavailable.update(dict.fromkeys(group.joints, reason))
         _check_sync_current_options(options, current, where)
-        return SyncPlan(tuple(drive), unavailable=unavailable)
+        if leader.triggers and not rest:
+            raise ValueError(
+                f"teleop_sync.leader.triggers: leader {self.name} has no return-spring joint"
+            )
+        return SyncPlan(tuple(drive), tuple(rest), unavailable=unavailable)
 
     def feedback_units(self) -> dict[str, str]:
         """Joints that take force feedback (current-mode groups with `feedback:`) -> unit."""

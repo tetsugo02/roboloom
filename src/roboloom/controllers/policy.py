@@ -485,7 +485,7 @@ class PolicyController(Controller):
         if sync is None:
             return
         where = f"{self.name}.teleop_sync"
-        joints: dict[JointController, tuple[int, ...]] = {}
+        joints: dict[JointController, tuple[tuple[int, ...], tuple[int, ...]]] = {}
         for name, controller in controllers.items():
             source = controller.source
             if not isinstance(controller, JointController) or not isinstance(
@@ -500,8 +500,9 @@ class PolicyController(Controller):
             except (ValueError, OverflowError) as exc:
                 raise ConfigError(f"{where}: {exc}") from exc
             follower = controller.follower
-            drive = set(plan.drive)
-            indices = []
+            drive, rest = set(plan.drive), set(plan.rest)
+            indices: list[int] = []
+            rest_indices: list[int] = []
             for i, entry in enumerate(controller.mapping):
                 if (
                     self.teleop_hold
@@ -516,14 +517,22 @@ class PolicyController(Controller):
                     )
                 if leader_joint in drive:
                     indices.append(i)
-            joints[controller] = tuple(indices)
-        for controller, indices in joints.items():
+                if leader_joint in rest:
+                    rest_indices.append(i)
+            if rest and not rest_indices:
+                raise ConfigError(
+                    f"{where}: leader {source.name} has no mapped rest joint "
+                    f"outside teleop_hold for {follower.name}"
+                )
+            joints[controller] = tuple(indices), tuple(rest_indices)
+        for controller, (drive_joints, rest_joints) in joints.items():
             controller.configure_sync(
-                indices,
+                drive_joints,
                 sync.settle_tolerance,
                 sync.timeout_s,
                 sync.settle_s,
                 sync.hold_s,
+                rest_indices=rest_joints,
             )
 
     def sync_outputs(self) -> dict[str, str]:
@@ -587,18 +596,24 @@ class PolicyController(Controller):
         if sync is None:
             return None
         goals: dict[str, dict[str, float]] = {}
+        rests: dict[str, dict[str, float]] = {}
         for c in self.teleop.values():
             assert isinstance(c, JointController) and c.source is not None
             goal = goals.setdefault(c.source.name, {})
+            rest = rests.setdefault(c.source.name, {})
             view = views[c.follower.name]
             pose = c.leader_pose(view.target or view.positions)
-            for i in c.sync_indices:
-                joint = c.mapping[i]["leader"]
-                if joint in goal and goal[joint] != pose[joint]:
-                    raise RuntimeError(
-                        f"{c.source.name}.{joint}: conflicting sync goals"
-                    )
-                goal[joint] = pose[joint]
+            for indices, targets, kind in (
+                (c.sync_indices, goal, "goals"),
+                (c.sync_rest_indices, rest, "rest goals"),
+            ):
+                for i in indices:
+                    joint = c.mapping[i]["leader"]
+                    if joint in targets and targets[joint] != pose[joint]:
+                        raise RuntimeError(
+                            f"{c.source.name}.{joint}: conflicting sync {kind}"
+                        )
+                    targets[joint] = pose[joint]
 
         options: dict[str, Any] = {
             "max_speed": sync.max_speed,
@@ -613,7 +628,12 @@ class PolicyController(Controller):
         return {
             name: self.publisher.make(
                 "sync",
-                {"joints": list(goal), "goal": list(goal.values()), **options},
+                {
+                    "joints": list(goal),
+                    "goal": list(goal.values()),
+                    **({"rest": rests[name]} if rests[name] else {}),
+                    **options,
+                },
                 capture_ns,
             )
             for name, goal in goals.items()

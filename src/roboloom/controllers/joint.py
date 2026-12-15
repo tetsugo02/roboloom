@@ -222,6 +222,7 @@ class JointController(Controller):
         self._fixed_targets: dict[int, float] = {}
         self.sync: TakeoverSync | None = None
         self.sync_indices: tuple[int, ...] = ()
+        self.sync_rest_indices: tuple[int, ...] = ()
         self.sync_tolerance = 0.0
         self.sync_timeout_s = 0.0
         self.sync_settle_s = 0.0
@@ -241,9 +242,12 @@ class JointController(Controller):
         timeout_s: float,
         settle_s: float,
         hold_s: float,
+        *,
+        rest_indices: tuple[int, ...] = (),
     ) -> None:
         """Set the follower indices and timing selected by the policy."""
         self.sync_indices = indices
+        self.sync_rest_indices = rest_indices
         self.sync_tolerance = tolerance
         self.sync_timeout_s = timeout_s
         self.sync_settle_s = settle_s
@@ -288,7 +292,7 @@ class JointController(Controller):
         if sync:
             self.sync = TakeoverSync(
                 held,
-                self.sync_indices,
+                self.sync_indices + self.sync_rest_indices,
                 self.sync_tolerance,
                 self.sync_timeout_s,
                 self.sync_settle_s,

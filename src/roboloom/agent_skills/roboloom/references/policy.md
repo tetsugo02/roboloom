@@ -66,7 +66,7 @@ command_deadline_ms: 300
   `Session.stop_teleop()` returns once every follower holds.
   Joints are taken over one by one: each holds until the leader is within the teleop
   controller's `alignment_tolerance` or crosses it (a gripper stays closed until the
-  trigger reaches it). Rows a person drove: `action.intervention` = 1. Only `type: joint`
+  trigger reaches it). Teleop commands from pickup onward carry `action.intervention` = 1. Only `type: joint`
   teleop controllers (pose_ik refused). Handing back calls `policy.reset()`.
 
 - `observation_history: N` (default 1): the observation is sampled once per action and
@@ -114,6 +114,40 @@ command_deadline_ms: 300
   joints in a `law: position` group stay there afterwards (e.g. torso and head, to keep
   the camera angle while the leader moves the arms). Order: `home`, toggle teleop on
   if needed, then `start`.
+
+## Leader sync
+
+`teleop_sync` (Mock only) goes alongside `teleop` in the policy YAML. It moves
+mapped joints on actuated joint leaders to the follower's held targets before
+pickup. Position-law groups can move directly. Current-law groups need `homing`.
+Passive joint leaders can use the joint controller's `pickup_blend_s`.
+
+```yaml
+teleop: [controller.yaml]
+teleop_sync:
+  max_speed: 400
+  settle_tolerance: 100
+  timeout_s: 5
+  hold_s: 2
+  release_s: 0.25
+  leader:
+    triggers: true
+```
+
+- Required keys are `max_speed` (leader unit/s), `settle_tolerance` (follower unit),
+  and `timeout_s` (s). Every synced joint stays within tolerance for `settle_s`
+  (0.3 s by default) before the optional `hold_s` (0 s) begins. An unsettled
+  sync can time out. `release_s` (0 s) fades out the current-law sync springs.
+- The optional `leader` mapping defaults to `{}`. `kp_mA_per_count` and `max_mA`
+  go together and override the current-law group's `homing` gain and cap during
+  sync. `kd_mA_per_count_s` defaults to 0 and damps current-law sync springs.
+- `leader.triggers` defaults to false. It relocates the rest of return springs
+  (`spring` or fixed-target `current_position`) to the held gripper pose.
+  Each teleop joint controller needs an eligible mapped joint outside `teleop_hold`.
+  Rest joints join the settle check. The override appears as `trigger_rest` in
+  leader status and persists after sync release until cancellation or the next sync.
+- Sync hold commands carry `action.intervention` 0. Pickup and subsequent teleop
+  commands carry 1.
 
 ## Writing a policy
 

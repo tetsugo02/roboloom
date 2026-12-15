@@ -154,6 +154,10 @@ Turns a hand-held device's pose into arm joints through inverse kinematics. Its 
 
 A learned policy is the controller. It drives every follower in configuration order ([Followers and controllers](#followers)) and has no input. Its keys are on [The policy controller](policy.md).
 
+| Key | Description |
+| --- | --- |
+| [`teleop_sync`](policy.md#teleop) | Sync actuated joint leaders before pickup. Requires joint controllers under `teleop`. <span class="status status--mock">Mock only</span> |
+
 ## Force feedback (feedback) <span class="status status--mock">Mock only</span> { #feedback }
 
 !!! warning "Not verified on hardware"

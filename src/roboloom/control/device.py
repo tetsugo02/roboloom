@@ -91,9 +91,14 @@ def law_class(law: str) -> type[ControlLaw]:
 def takeover_home_law(law: type[ControlLaw], cfg: Mapping[str, object]) -> bool:
     """Whether takeover can move this law, with a `homing` spring for current laws."""
     return issubclass(law, CurrentLaw) or (
-        issubclass(law, Position)
-        and not issubclass(law, Spring)
-        and not (issubclass(law, CurrentPosition) and cfg.get("target") is not None)
+        issubclass(law, Position) and not return_spring_law(law, cfg)
+    )
+
+
+def return_spring_law(law: type[ControlLaw], cfg: Mapping[str, object]) -> bool:
+    """Whether this law is a current-position law with a fixed rest."""
+    return issubclass(law, CurrentPosition) and (
+        issubclass(law, Spring) or cfg.get("target") is not None
     )
 
 
@@ -355,6 +360,22 @@ class JointDevice:
 
     def _indices(self, predicate) -> list[int]:
         return sorted(i for law in self.laws if predicate(law) for i in law.joints)
+
+    def return_springs(self) -> list[CurrentPosition]:
+        """The current-position laws with a fixed rest."""
+        return [
+            law
+            for law in self.laws
+            if isinstance(law, CurrentPosition) and law.fixed is not None
+        ]
+
+    def trigger_rest(self) -> dict[str, float]:
+        """Active return-spring rest overrides by joint name."""
+        return {
+            self.joint_names[i]: value
+            for law in self.return_springs()
+            for i, value in sorted(law.rest_override.items())
+        }
 
     # -- bus contract ------------------------------------------------------------
 

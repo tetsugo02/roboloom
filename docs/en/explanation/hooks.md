@@ -42,6 +42,8 @@ A policy’s contributed hook can still share state with async `infer`, which is
 
 ## Lifecycle and failure { #lifecycle }
 
+With [`teleop_sync`](../policy/intervention.md#teleop-sync), takeover emits `ControlChanged(takeover)` when sync begins. Teleop step hooks resume at pickup. <span class="status status--mock">Mock only</span>
+
 Only running episodes invoke steps. Takeover emits ControlChanged(takeover), then only hooks whose effective sources include teleop run. Handback emits ControlChanged(handback), then PolicyRestarted(handback). A stale observation pops no action and sends ObservationStale once; recovery resets policy inference and emits PolicyRestarted(stale_recovered). FAULT/ESTOP ticks send no commands or steps. Stop/discard/estop/release/failure/interruption/shutdown deliver EpisodeEnded once, with task, index, dataset root, times, step/command/intervention counts and filtered_steps.
 
 A writing hook defaults to fail: the episode fails and followers hold. Observe-only hooks default to pass. Explicit hold substitutes only the hook’s writable entries with held targets for that period; pass keeps its input. Errors are counted. The replacement decision lives in HookChain’s single error-value function so future failure policies can be added without changing these meanings. V1 has no fallback value or on_overrun setting. Requirements additions must be defaulted; HOOKS_API changes only when an existing meaning changes, and newer requirements are refused at load.

@@ -96,7 +96,7 @@ node名はdoraのIDとdatasetのfeature名に使われます．役割をまた�
 
 関節の位置の単位は，followerとleader（`inputs`）がそれぞれ宣言します．既定値はありません．Rakuda2は `dynamixel_count` です．controllerの `unit` は，書くならleaderとfollowerの単位と一致させます（`joint` controllerは，全関節に `scale` があれば入力の単位が違ってよい．[関節の対応](controllers.md#joint-map)）．指令にも単位が入り，followerは自分の単位と違う指令を受け取りません．
 
-速度の上限 `max_speed` は次の場所にあり，どれもfollowerの単位/sです．
+速度の上限は follower の単位/s で指定します．leader の同期軌道には leader の単位/s を使います．
 
 | 場所 | 役割 |
 | --- | --- |
@@ -104,6 +104,7 @@ node名はdoraのIDとdatasetのfeature名に使われます．役割をまた�
 | `joint` controllerの `max_speed` | 遠隔操作の目標を1周期に動かせる幅 |
 | `policy` controllerと `pose_ik` controllerの `max_speed` | 目標を1周期に動かせる幅．followerごとに `{follower: value}` で書く（単位がfollowerごとに違うため） |
 | controllerの `home.max_speed` | 保存した姿勢へ動くときの速さ．controllerの `max_speed` 以下（[home](control.md#home)） |
+| 方策の controller の `teleop_sync.max_speed` | leader の単位/s で指定する同期軌道の速度．[leader の同期](policy.md#teleop) <span class="status status--mock">Mock only</span> |
 
 `home.tolerance`（到着とみなす差）も，followerの単位で必ず書きます．
 

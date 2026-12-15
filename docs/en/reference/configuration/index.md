@@ -96,7 +96,7 @@ Each node's `type` selects the implementation: a type name of roboloom (such as 
 
 Followers and leaders (`inputs`) each declare the unit of their joint positions; there is no default. Rakuda2 uses `dynamixel_count`. A controller's `unit`, if written, must equal its leader's and follower's (a `joint` controller with a `scale` on every joint may take an input in another unit; [Joint map](controllers.md#joint-map)). Commands carry the unit too, and a follower refuses a command in another unit.
 
-The speed limit `max_speed` appears in these places, always in the follower's unit/s:
+Speed limits use the follower's unit/s. The leader sync trajectory uses the leader's unit/s.
 
 | Where | What it limits |
 | --- | --- |
@@ -104,6 +104,7 @@ The speed limit `max_speed` appears in these places, always in the follower's un
 | A `joint` controller's `max_speed` | How far a teleoperation target may move per period |
 | The `max_speed` of a `policy` or `pose_ik` controller | How far a target may move per period, one value per follower as `{follower: value}` (followers differ in unit) |
 | A controller's `home.max_speed` | The speed of the move to a saved pose; at most the controller's `max_speed` ([home](control.md#home)) |
+| A policy controller's `teleop_sync.max_speed` | The speed of the sync trajectory, in leader units/s. [Leader sync](policy.md#teleop) <span class="status status--mock">Mock only</span> |
 
 `home.tolerance` (how close counts as arrived) is required, also in the follower's unit.
 

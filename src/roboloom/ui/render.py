@@ -268,6 +268,11 @@ def _source(f: dict, work: bool = False) -> tuple[str, Text]:
             + "  ".join(f"{j} {c[0]}/{c[1]}" for j, c in f["current_mA"].items()),
             style="dim",
         )
+    if rest := f.get("trigger_rest"):
+        detail.append(
+            "\ntrigger_rest: " + ", ".join(f"{j} {v:g}" for j, v in rest.items()),
+            style="dim",
+        )
     return state, detail
 
 

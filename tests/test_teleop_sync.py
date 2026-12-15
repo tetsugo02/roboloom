@@ -8,21 +8,24 @@ from dataclasses import replace
 
 import pytest
 from conftest import rakuda2_tree
+from test_control_laws import GRAVITY, FlatGravity
 from test_homing import SECOND, leader_device
 from test_policy_takeover import Plus
 
 from roboloom.config import parse_config
-from roboloom.control.device import HOME_SETTLE_S
+from roboloom.control.device import HOME_SETTLE_S, JointDevice, build_laws, parse_groups
 from roboloom.control.takeover import TakeoverSync
 from roboloom.controllers.joint import JointController
 from roboloom.controllers.policy import PolicyController
 from roboloom.core.protocol import Envelope, Publisher
+from roboloom.drivers.mock import MockBus
 from roboloom.errors import ConfigError
-from roboloom.inputs.base import ActuatedReader
+from roboloom.inputs.base import SYNC_CANCEL_COMMANDS, ActuatedReader
 from roboloom.runtime import node as runtime
 from roboloom.runtime.flow import build_flow
 
 SYNC = {"max_speed": 400, "settle_tolerance": 10, "timeout_s": 5}
+TRIGGERS = {"triggers": True}
 LOCKED = "torso_yaw"
 OTHER = "head_yaw"
 HELD = "head_pitch"
@@ -905,7 +908,6 @@ def test_position_leader_works_without_leader_options():
         ({"kd_mA_per_count_s": 0}, "driveable current-mode group"),
         ({"kp_mA_per_count": 2, "max_mA": 60}, "driveable current-mode group"),
         ({"kd_mA_per_count_s": -1}, r"sync.leader.kd_mA_per_count_s"),
-        ({"triggers": True}, "not supported yet"),
         ({"triggers": "yes"}, "must be true or false"),
     ],
 )
@@ -924,6 +926,207 @@ def test_invalid_leader_options_fail_in_config_and_at_the_reader(options, reason
         assert reason.replace(r"\.", ".") in reader.status()["sync_rejected"]
     finally:
         reader.close()
+
+
+def trigger_device(law: str = "spring") -> tuple[JointDevice, MockBus]:
+    """a, b gravity-compensated (current), c locked (position), d free, e a trigger spring."""
+    rest_key = "rest" if law == "spring" else "target"
+    groups = [
+        {**GRAVITY, "homing": {"kp_mA_per_count": 1.0, "max_mA": 20}},
+        {"group": "c", "law": "position", "joints": ["c"]},
+        {"group": "d", "law": "free", "joints": ["d"]},
+        {
+            "group": "trigger",
+            "law": law,
+            "joints": ["e"],
+            rest_key: 2500,
+            "goal_current_mA": 30,
+        },
+    ]
+    joints = ("a", "b", "c", "d", "e")
+    specs = parse_groups(groups, joints, "dev")
+    laws = build_laws(specs, joints, models={"arm": FlatGravity()})
+    bus = MockBus(dimension=5, modes=[0, 0, 3, 3, 5])
+    device = JointDevice(bus, joints, laws, "leader")
+    device.read_state()
+    device.enable_torque()
+    return device, bus
+
+
+def test_sync_triggers_default_off():
+    policy, joint, _ = takeover(parse_config(tree()))
+    assert joint.sync_rest_indices == ()
+    assert "rest" not in policy.begin_teleop()["leader"].payload
+
+
+def test_sync_triggers_need_a_return_spring():
+    cfg = tree()
+    cfg["controllers"]["policy"]["teleop_sync"]["leader"] = TRIGGERS
+    trigger = next(
+        g for g in cfg["inputs"]["leader"]["control"] if g["group"] == "trigger"
+    )
+    trigger.clear()  # no longer a return spring: a free group
+    trigger.update(group="trigger", law="free", joints=[GRIP, "l_arm_grip"])
+    with pytest.raises(ConfigError, match="no return-spring"):
+        parse_config(cfg)
+
+
+@pytest.mark.parametrize("law", ["spring", "current_position"])
+def test_policy_sends_trigger_goals_from_the_held_gripper(law):
+    cfg = tree()
+    raw_policy = cfg["controllers"]["policy"]
+    raw_policy["teleop_sync"]["leader"] = TRIGGERS
+    for entry in raw_policy["teleop"]["controller"]["joints"]:
+        if entry["leader"] == GRIP:
+            entry.update(sign=-1, offset=6200, scale=2)
+    if law == "current_position":
+        trigger = next(
+            g for g in cfg["inputs"]["leader"]["control"] if g["group"] == "trigger"
+        )
+        trigger.update(law=law, target=trigger.pop("rest"))
+    policy, joint, _ = takeover(parse_config(cfg))
+    names = joint.follower.joint_names
+    assert joint.sync_rest_indices == (names.index(GRIP), names.index("l_arm_grip"))
+    payload = policy.begin_teleop()["leader"].payload
+    assert payload["joints"] == [LOCKED, OTHER]  # the arm move is unchanged
+    assert payload["goal"] == [2050.0, 2100.0]
+    assert payload["rest"] == {GRIP: 2050.0, "l_arm_grip": 2100.0}
+
+
+def test_teleop_hold_excludes_held_triggers():
+    cfg = tree()
+    cfg["controllers"]["policy"]["teleop_sync"]["leader"] = TRIGGERS
+    cfg["controllers"]["policy"]["hold"].append(f"follower.{GRIP}")
+    policy, joint, _ = takeover(parse_config(cfg))
+    names = joint.follower.joint_names
+    assert joint.sync_rest_indices == (names.index("l_arm_grip"),)
+    assert policy.begin_teleop()["leader"].payload["rest"] == {"l_arm_grip": 2100.0}
+
+
+def test_trigger_joints_join_the_settle_check(monkeypatch):
+    cfg = tree()
+    cfg["controllers"]["policy"]["teleop_sync"]["leader"] = TRIGGERS
+    policy, joint, held = takeover(parse_config(cfg))
+    policy.begin_teleop()
+    grip = joint.follower.joint_names.index(GRIP)
+    t0 = time.monotonic_ns()
+    monkeypatch.setattr(time, "monotonic_ns", lambda: t0)
+    mapped = list(held)
+    mapped[grip] = held[grip] + 100  # arms at the held pose, trigger still squeezed
+    command = policy.teleop_update("leader", intent(joint, 0, t0, mapped))["follower"]
+    assert command.payload["intervention"] is False and joint.state == "syncing"
+    assert joint.status()["syncing"][GRIP] == 100
+    mapped[grip] = held[grip]  # let the trigger go: it rests at the held value now
+    command = policy.teleop_update("leader", intent(joint, 1, t0, mapped))["follower"]
+    assert command.payload["intervention"] is False and joint.state == "syncing"
+    now = t0 + SECOND  # within the tolerance for settle_s (0.3 s): the pickup starts
+    monkeypatch.setattr(time, "monotonic_ns", lambda: now)
+    command = policy.teleop_update("leader", intent(joint, 2, now, mapped))["follower"]
+    assert command.payload["intervention"] is True
+    assert joint.state in ("picking_up", "following")
+
+
+@pytest.mark.parametrize("law", ["spring", "current_position"])
+def test_trigger_rest_override_moves_the_trigger_goal(law):
+    device, bus = trigger_device(law)
+    reader = ActuatedReader(device)
+    assert bus.values[4] == 2500  # the configured rest
+    reader.on_sync(request(leader=TRIGGERS, rest={"e": 2100.0}))
+    assert device.home is not None and "sync_rejected" not in reader.status()
+    assert reader.status()["trigger_rest"] == {"e": 2100.0}
+    device.read_state()
+    device.command(None)
+    assert bus.values[4] == 2100  # the spring now rests at the synced value
+    assert bus.goal_current[4] == 30  # moved by its own current cap
+
+
+def test_trigger_rest_survives_the_release():
+    device, bus = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(
+        request(
+            leader=TRIGGERS, rest={"e": 2100.0}, hold=True, settle_s=0.3, hold_s=2.0
+        )
+    )
+    reader.on_sync(Publisher("policy").make("sync", {"release": True}))
+    assert device.home is None  # the arm move ended
+    assert reader.status()["trigger_rest"] == {"e": 2100.0}  # the override stays
+    device.read_state()
+    device.command(None)
+    assert bus.values[4] == 2100
+
+
+def test_next_sync_replaces_the_trigger_rest():
+    device, _ = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(request(leader=TRIGGERS, rest={"e": 2100.0}))
+    reader.on_sync(request(leader=TRIGGERS, rest={"e": 2200.0}))
+    assert reader.status()["trigger_rest"] == {"e": 2200.0}
+
+
+@pytest.mark.parametrize("command", SYNC_CANCEL_COMMANDS)
+def test_session_restores_the_trigger_rest(command):
+    device, bus = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(request(leader=TRIGGERS, rest={"e": 2100.0}))
+    assert reader.status()["trigger_rest"] == {"e": 2100.0}
+    reader.on_session(command)
+    assert "trigger_rest" not in reader.status()
+    if device.enabled:
+        device.read_state()
+        device.command(None)
+        assert bus.values[4] == 2500  # back to the configured rest
+    else:
+        assert not any(bus.torque)
+
+
+@pytest.mark.parametrize(
+    ("updates", "reason"),
+    [
+        ({"rest": {}}, "sync.rest"),
+        ({"rest": [2100]}, "sync.rest"),
+        ({"rest": {"e": float("inf")}}, "finite"),
+        ({"rest": {"e": True}}, "finite"),
+        ({"rest": {"a": 2100}}, "not a return-spring"),
+        ({"rest": {"zzz": 2100}}, "not a return-spring"),
+    ],
+)
+def test_actuated_input_rejects_malformed_triggers(updates, reason):
+    device, _ = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(request(leader=TRIGGERS, **updates))
+    assert device.home is None and reason in reader.status()["sync_rejected"]
+    assert "trigger_rest" not in reader.status()
+
+
+def test_sync_triggers_need_a_mapped_rest_joint_outside_teleop_hold():
+    cfg = tree()
+    policy = cfg["controllers"]["policy"]
+    policy["teleop_sync"]["leader"] = TRIGGERS
+    policy["hold"].extend((f"follower.{GRIP}", "follower.l_arm_grip"))
+    with pytest.raises(ConfigError, match="no mapped rest joint outside teleop_hold"):
+        parse_config(cfg)
+
+
+def test_trigger_rest_can_sync_without_drive_joints_and_is_cleared_by_next_move():
+    device, bus = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(request(joints=[], goal=[], leader=TRIGGERS, rest={"e": 2100}))
+    reader.read()
+    assert device.home is None and bus.values[4] == 2100
+
+    reader.on_sync(request())
+    reader.read()
+    assert device.home is not None and bus.values[4] == 2500
+    assert "trigger_rest" not in reader.status()
+
+
+def test_trigger_rest_requires_the_leader_option():
+    device, _ = trigger_device()
+    reader = ActuatedReader(device)
+    reader.on_sync(request(rest={"e": 2100}))
+    assert "sync.leader.triggers" in reader.status()["sync_rejected"]
+    assert device.home is None and "trigger_rest" not in reader.status()
 
 
 def test_sync_only_adds_ports_to_the_flow():

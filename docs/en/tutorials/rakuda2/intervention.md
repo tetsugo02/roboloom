@@ -80,7 +80,7 @@ uv run roboloom check-dataset --experiment cup-teleop
 
 | Feature | Content |
 | --- | --- |
-| `action.intervention` | 1 in the rows a person drove with the leader |
+| `action.intervention` | 1 for teleop commands from pickup onward. [Recording](../../policy/intervention.md#recording) |
 | `observation.leader` | the leader's joint positions (17) |
 
 - Teleop outside an episode is not recorded.

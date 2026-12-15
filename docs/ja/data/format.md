@@ -63,7 +63,7 @@ sequenceDiagram
 | `action.valid` | 全followerがその行の区間に指令を送った | どれかのfollowerが指令を送らなかった |
 | `action.meta.<follower>.valid` | そのfollowerが指令を送った | そのfollowerは指令を送らず，その部分は保持していた目標で埋めた |
 | `action.clamped`，`action.meta.<follower>.clamped` | どれかのfollower（またはそのfollower）の安全の検査が，指令を可動域か速度の上限に収めた | 制限しなかった |
-| `action.intervention` | 人がleaderで動かした行（`teleop:` のある構成だけ） | 方策が動かした行 |
+| `action.intervention` | pickup 以降の teleop 指令（`teleop:` のある構成だけ） | 方策の指令，または自動[同期中の保持](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
 
 ## 欠損の扱い { #missing-data }
 
