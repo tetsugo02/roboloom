@@ -27,6 +27,11 @@ for that joint instead of the controller's in the first alignment and in the che
 every start: a gripper holding an object stops at the object, short of a squeezed leader,
 so it needs a wider one than the arm joints. A takeover (`begin_takeover`) keeps the
 controller's value for every joint.
+
+`pickup_blend_s` (0) eases each joint of a takeover onto the leader. When the joint is
+caught, it starts from the held value and the catch gap fades out over that many seconds
+while the joint already follows the leader's moves (`control.takeover.JointPickup`).
+With 0 it follows the mapped value immediately, subject to `max_speed`.
 """
 
 from __future__ import annotations
@@ -68,6 +73,7 @@ class JointController(Controller):
         "couplings",
         "home",
         "feedback",
+        "pickup_blend_s",
     )
 
     def __init__(
@@ -162,6 +168,15 @@ class JointController(Controller):
             )
         for field in ("alignment_tolerance", "max_speed", "input_timeout_ms"):
             positive(cfg.get(field), f"{name}.{field}")
+        blend = cfg.get("pickup_blend_s", 0.0)
+        if (
+            isinstance(blend, bool)
+            or not isinstance(blend, (int, float))
+            or not math.isfinite(blend)
+            or blend < 0
+        ):
+            raise ValueError(f"{name}.pickup_blend_s must be a finite number >= 0")
+        self.pickup_blend_s = float(blend)
         self.mapping: list[dict] = mapping
         # per follower joint: its own alignment_tolerance, or the controller's
         self.tolerances = [
@@ -214,7 +229,8 @@ class JointController(Controller):
 
     def begin_takeover(self, views: Mapping[str, FollowerView]) -> None:
         """Take the follower over from the target it holds: each joint holds until the
-        leader's mapped value comes within `alignment_tolerance` of it or crosses it."""
+        leader's mapped value comes within `alignment_tolerance` of it or crosses it,
+        then eases onto the leader over `pickup_blend_s`."""
         self.begin_takeover_with_hold(views, ())
 
     def begin_takeover_with_hold(
@@ -228,7 +244,10 @@ class JointController(Controller):
             for i, joint in enumerate(self.follower.joint_names)
             if f"{self.follower.name}.{joint}" in hold
         }
-        self.pickup = JointPickup(held, self.cfg["alignment_tolerance"])
+        self.pickup = JointPickup(
+            held, self.cfg["alignment_tolerance"], self.pickup_blend_s
+        )
+        # Fixed joints skip the catch and keep their initial zero offsets.
         for i in self._fixed_targets:
             self.pickup.caught[i] = True
         self.aligned = True
@@ -344,7 +363,7 @@ class JointController(Controller):
             self.aligned = self.pickup is not None
         self.last_intent_ns = now
         if self.pickup is not None:  # joints not reached yet keep their held value
-            target = self.pickup.apply(target)
+            target = self.pickup.apply(target, now)
             if self.pickup.done:
                 self.pickup = None
         diffs = [abs(a - b) for a, b in zip(target, current, strict=True)]

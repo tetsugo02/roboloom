@@ -22,6 +22,7 @@ The toggle shows the current state. Start (`start`) begins the episode with the 
 ## Handing over { #behavior }
 
 - **Joint by joint**: when switching to the leader every follower joint stops at its current target. Once the leader's joint comes within `alignment_tolerance` (of the teleop controller) of it, or crosses it, that joint follows the leader. The policy's row on the operator screen lists the joints not caught yet and their remaining difference (`pickup`).
+- With a positive [`pickup_blend_s`](../reference/configuration/controllers.md#joint) on the teleop controller, a caught joint starts at the held value. It follows the leader's motion immediately while the gap at the catch fades out over the configured time. This works with any joint leader, including passive leaders. <span class="status status--mock">Mock only</span>
 - A gripper does not move until you squeeze the trigger to where the gripper is, so taking over never drops what it holds.
 - Switching back to the policy clears the policy's history (`policy.reset()`) and restarts the interpolation from the targets the followers hold.
 - **`home` takes the leader along**: when the policy has `home:` ([home](run.md#home)), `home` moves the leader of the teleop controller to the same pose as the follower. A leader joint in a position group (`law: position`) goes to the `home` pose and is held there. Put the torso and head, which set the camera's direction, into such a group, and the camera angle stays while the leader moves only the arms.

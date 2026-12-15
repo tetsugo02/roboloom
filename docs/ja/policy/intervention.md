@@ -22,6 +22,7 @@ teleop: [controller.yaml]   # the controller the leader drives through (next to 
 ## 切り替えの動き { #behavior }
 
 - **関節ごとにつかまえる**：leader に切り替えると，followerの関節はすべて今の目標で止まります．leaderの関節が，その関節の値に `alignment_tolerance`（teleop の controller の値）以内まで近づくか，値をまたぐと，その関節から順にleaderに追従します．操作画面の方策の行に，まだつかまえていない関節と残りの差（`pickup`）が出ます．
+- teleop の controller で [`pickup_blend_s`](../reference/configuration/controllers.md#joint) を正の値にすると，つかまえた関節は保持値から動き始めます．すぐに leader の動きに追従しながら，つかまえたときの差が設定した時間をかけて消えます．駆動機構のないものも含め，関節の値を送る leader なら使えます．<span class="status status--mock">Mock only</span>
 - gripperは，triggerをfollowerの開き具合まで握り込むまで動きません．介入した瞬間に，つかんでいる物を落とすことはありません．
 - 方策へ切り替えると，方策の履歴を消し（`policy.reset()`），followerが保持している目標から補間を始め直します．
 - **`home` はleaderも一緒に動かします**：方策に `home:` があると（[home](run.md#home)），`home` はfollowerと同時に，teleop の controller のleaderも同じ姿勢へ動かします．leaderの関節を位置制御（`law: position`）のgroupにしておくと，その関節は `home` の姿勢へ動いたあと，そこで固定されます．cameraの向きを決める胴体と頭をこのgroupにすれば，leader で腕だけを動かしても，cameraの角度は変わりません．

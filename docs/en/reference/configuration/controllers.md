@@ -41,6 +41,7 @@ Maps a leader's joints onto one follower's joints. Its input is a joint input (s
 | --- | --- | --- | --- | --- |
 | `input` | text | required | — | Name of the input node |
 | `alignment_tolerance` | number | required | follower unit | Leader-follower difference allowed before following starts and at every episode start; a joint of `joints` may set its own |
+| `pickup_blend_s` | finite number ≥ 0 | `0` | s | Fade the joint's catch gap over this time during takeover. At `0`, follow the mapped value as soon as it is caught, subject to `max_speed` <span class="status status--mock">Mock only</span> |
 | `max_speed` | number | required | follower unit/s | How far a teleoperation target may move per period ([Units](index.md#units)) |
 | `input_timeout_ms` | number | required | ms | Commands stop when the input is older than this. After a gap longer than this, the controller re-aligns before following again <span class="status status--mock">Mock only</span> |
 | `unit` | text | — | — | If written, the input's and the follower's unit; with a `scale` on every joint the input's unit may differ |

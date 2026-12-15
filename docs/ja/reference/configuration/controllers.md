@@ -41,6 +41,7 @@ leaderの関節を1台のfollowerの関節へ対応させます．入力は関�
 | --- | --- | --- | --- | --- |
 | `input` | 文字列 | 必須 | — | 入力のnode名 |
 | `alignment_tolerance` | 数値 | 必須 | followerの単位 | 追従を始める前と，episodeを始めるたびに許すleaderとfollowerの差．`joints` の関節ごとにも書ける |
+| `pickup_blend_s` | 0 以上の有限な数値 | `0` | s | 引き継ぎで関節をつかまえたときの差が消えるまでの時間．`0` では，つかまえた時点から `max_speed` の範囲で対応先の値に従う <span class="status status--mock">Mock only</span> |
 | `max_speed` | 数値 | 必須 | followerの単位/s | 遠隔操作の目標を1周期に動かせる幅（[単位](index.md#units)） |
 | `input_timeout_ms` | 数値 | 必須 | ms | 入力がこれより古くなると指令を止める．入力がこの時間を超えて途切れた場合は，位置を合わせ直してから追従を再開する <span class="status status--mock">Mock only</span> |
 | `unit` | 文字列 | — | — | 書くなら入力とfollowerの単位．全関節に `scale` があれば入力の単位は違ってよい |
