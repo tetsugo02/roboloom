@@ -52,12 +52,13 @@ Tactile images of a DIGIT ([DIGIT](../../sensors/digit.md)).
 | --- | --- | --- | --- | --- |
 | `serial` | text | required | — | Serial number |
 | `resolution` | text | `QVGA` | — | `QVGA` or `VGA`; `height` and `width` must match it (`QVGA`: `height: 320`, `width: 240`; `VGA`: `height: 640`, `width: 480`) |
-| `name` | text | the `serial` value | — | Name passed to `digit_interface` |
-| `seam_check` | boolean | `true` | — | Check every frame for a row seam; drop seamed frames and reopen a rolled stream ([DIGIT](../../sensors/digit.md#row-seam)). `false` keeps the previous behaviour <span class="status status--mock">Mock only</span> |
-| `recover_after` | integer ≥ 1 | `3` | — | Consecutive seamed frames before the stream is closed and reopened <span class="status status--mock">Mock only</span> |
+| `name` | text | the `serial` value | — | Name passed to `digit_interface` (`backend: sdk` only) |
+| `backend` | text | `v4l2` on Linux, `sdk` elsewhere | — | `v4l2` (OpenCV V4L2; size, YUYV and `fps` are set and checked) or `sdk` (`digit_interface`, `digit` extra; the requested `fps` does not take effect) ([DIGIT](../../sensors/digit.md#backend)) |
+| `seam_check` | boolean | `true` | — | Check every frame for a row seam and for a band of pasted rows; drop such frames and reopen a rolled stream ([DIGIT](../../sensors/digit.md#row-seam)). `false` keeps the previous behaviour <span class="status status--mock">Mock only</span> |
+| `recover_after` | integer ≥ 1 | `3` | — | Consecutive seamed frames before the stream is closed and reopened; band frames do not count ([DIGIT](../../sensors/digit.md#band)) <span class="status status--mock">Mock only</span> |
 | `warmup_frames` | integer ≥ 0 | `10` | — | Frames discarded after each open, including a reopen <span class="status status--mock">Mock only</span> |
 
-`fps` must be a rate the device supports at that resolution (checked when it opens).
+`fps` must be a rate the device supports at that resolution (QVGA: 60 or 30, VGA: 30 or 15; checked when it opens with `sdk`, at load with `v4l2`).
 
 ## v4l2_rgb <span class="status status--dev">In development</span> { #v4l2 }
 

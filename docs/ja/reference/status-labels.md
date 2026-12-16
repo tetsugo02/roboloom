@@ -25,6 +25,8 @@
 | 重力補償 | <span class="status status--verified">Hardware-verified</span> |
 | DIGIT を含む収集 | <span class="status status--verified">Hardware-verified</span> |
 | [DIGIT の継ぎ目のある frame への対策](../sensors/digit.md#row-seam)（`seam_check`，`recover_after`，`warmup_frames`） | <span class="status status--mock">Mock only</span> |
+| [DIGIT の貼り付けられた行の帯の破棄](../sensors/digit.md#band)（`find_band`，`bands`．QVGA は Rakuda2 で確認，VGA は未検証） | <span class="status status--verified">Hardware-verified</span> |
+| [DIGIT の V4L2 backend](../sensors/digit.md#backend)（`backend: v4l2`．Linux での既定．QVGA の 60 fps と 30 fps を Rakuda2 で確認，VGA は未検証） | <span class="status status--verified">Hardware-verified</span> |
 | [DIGITとUSB cameraの最新frame配信](../sensors/index.md#latest-frame) (`latest_frame`) | <span class="status status--mock">Mock only</span> |
 | Rakuda2 での自作の方策による推論と介入（`policy`，`policy_teleop`） | <span class="status status--verified">Hardware-verified</span> |
 | LeRobot のcheckpoint（`roboloom.policy.lerobot:load`），`lerobot-train` | <span class="status status--mock">Mock only</span>（PiPER＋Pika） |
