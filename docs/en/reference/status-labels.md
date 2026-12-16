@@ -25,6 +25,8 @@
 | Gravity compensation | <span class="status status--verified">Hardware-verified</span> |
 | Collection with DIGIT | <span class="status status--verified">Hardware-verified</span> |
 | [DIGIT row-seam recovery](../sensors/digit.md#row-seam) (`seam_check`, `recover_after`, `warmup_frames`) | <span class="status status--mock">Mock only</span> |
+| [DIGIT band-of-pasted-rows drop](../sensors/digit.md#band) (`find_band`, `bands`; QVGA checked on Rakuda2, VGA unverified) | <span class="status status--verified">Hardware-verified</span> |
+| [DIGIT V4L2 backend](../sensors/digit.md#backend) (`backend: v4l2`, the default on Linux; QVGA 60 and 30 fps checked on Rakuda2, VGA unverified) | <span class="status status--verified">Hardware-verified</span> |
 | [Latest-frame delivery for DIGIT and USB cameras](../sensors/index.md#latest-frame) (`latest_frame`) | <span class="status status--mock">Mock only</span> |
 | Policy inference and intervention on Rakuda2 with your own policy (`policy`, `policy_teleop`) | <span class="status status--verified">Hardware-verified</span> |
 | LeRobot checkpoints (`roboloom.policy.lerobot:load`), `lerobot-train` | <span class="status status--mock">Mock only</span> (PiPER + Pika) |

@@ -83,7 +83,7 @@ def test_recording_roundtrip(tmp_path, storages):
             {
                 "height": 320,
                 "width": 240,
-                "fps": 10,
+                "fps": 30,
                 "serial": "mock",
                 "storage": storages[0],
             },

@@ -259,6 +259,7 @@ def _source(f: dict, work: bool = False) -> tuple[str, Text]:
             Text(f"seams {f['seams']}  recoveries {f['recoveries']}", style=WATCH)
             if f.get("seams") or f.get("recoveries")
             else None,
+            Text(f"bands {f['bands']}", style=WATCH) if f.get("bands") else None,
             _gc(f),
         ]
     )

@@ -54,23 +54,35 @@ fps: 30                        # required
 ```yaml
 type: digit
 serial: SET_DIGIT_LEFT_SERIAL  # required; left and right differ
-name: left                     # optional label passed to digit-interface
+name: left                     # optional label passed to digit-interface (sdk only)
+backend: v4l2                  # v4l2 (default on Linux) or sdk (digit-interface, digit extra; default elsewhere)
 resolution: QVGA               # QVGA (default) or VGA
 height: 320                    # must match resolution
 width: 240
-fps: 30
+fps: 60                        # the real stream rate with v4l2
 seam_check: true               # drop seamed frames, reopen a rolled stream (default true)
 recover_after: 3               # consecutive seamed frames before a reopen (default 3)
 warmup_frames: 10              # frames discarded after each open (default 10)
 ```
 
-| `resolution` | `height` | `width` | `fps` (digit-interface) |
+| `resolution` | `height` | `width` | `fps` (both backends) |
 | --- | --- | --- | --- |
 | `QVGA` | 320 | 240 | 30, 60 |
 | `VGA` | 640 | 480 | 15, 30 |
 
 - `height`/`width` are transposed on purpose (`get_frame()` transposes); do not "fix"
-  them. A mismatch is refused at load; an unsupported `fps` is refused on connect.
+  them. A mismatch is refused at load; an unsupported `fps` is refused on connect
+  (`sdk`) or at load (`v4l2`).
+- `backend: sdk` (default outside Linux): digit-interface opens the device through OpenCV without a
+  backend; OpenCV 4.13 picks FFmpeg and every setting fails in silence, so the stream runs
+  at QVGA 60 fps whatever `fps` says. Existing recordings were made this way.
+- `backend: v4l2` (default on Linux; Hardware-verified on Rakuda2 at QVGA 60 and 30 fps, VGA
+  unverified): OpenCV's V4L2 backend on the
+  `/dev/videoN` whose USB parent has this `serial` (`/sys/class/video4linux`, `index` 0);
+  sets YUYV, the stream size and `fps`, reads them back and refuses a mismatch. Buffer
+  count and LED stay at the device defaults; does not import digit-interface. Keep
+  `latest_frame: true` (4 driver buffers read once per tick build up delay). `fps` is
+  the real stream rate (`sdk` recordings ran at 60 fps whatever `fps` said; `fps: 60` keeps it).
 - Frames are converted BGR → RGB.
 - Serial: the label on the sensor, or
   `uv run python -c "from digit_interface import DigitHandler; print(DigitHandler.list_digits())"`.
@@ -83,8 +95,17 @@ warmup_frames: 10              # frames discarded after each open (default 10)
   `warmup_frames` frames (also at the first open); a reopen that keeps failing for 5 s stops
   the node. `seam_check: false` keeps the previous behaviour. Thresholds were chosen on
   36,524 recorded Rakuda2 DIGIT frames; the reopen path is tested with a fake device only.
-- The sensor status shows `seams N  recoveries M` once either is non-zero; each reopen logs
-  `<name>: row seam at <row>, reopening the DIGIT stream (recovery <n>)`. The cause is
+- Band drop (Hardware-verified on Rakuda2 at QVGA, VGA unverified): with `seam_check`, a frame
+  whose native rows repeat the rows 50/100/150/200 further on (circularly) in the same frame
+  (`roboloom.sensors.tactile.seam.find_band`, also compared with the last accepted frame) is
+  dropped too. It lasts one frame, so it does not count towards `recover_after`; status key
+  `bands`.
+- The sensor status shows `seams N  recoveries M` once either is non-zero and `bands N` once a
+  band was dropped. Lines go to stderr and to `digit.log` in the run's log directory (dora drops
+  a running node's stderr at the end): each reopen logs
+  `<name>: row seam at <row>, reopening the DIGIT stream (recovery <n>)`; the first band and
+  then at most one line per 10 s log `<name>: dropped a frame with pasted rows: ...` with the
+  running totals; the node end logs the totals. The cause is
   unknown; reported upstream without a fix:
   [digit-interface#10](https://github.com/facebookresearch/digit-interface/issues/10),
   [digit-design#39](https://github.com/facebookresearch/digit-design/issues/39).
@@ -141,7 +162,7 @@ are independent. The sample carries the SDK reception time, taken before RGB con
 
 Status reports `capture_rate_hz` over the last second, actual publication `rate_hz`,
 `overwritten_frames` from normal frame skipping, and `latest_frame_age_ms`. DIGIT also reports
-`seams` and `recoveries` with seam checking enabled. A reopen removes any unread frame from the
+`seams`, `recoveries` and `bands` with seam checking enabled. A reopen removes any unread frame from the
 old stream. The capture thread owns device cleanup, and a stalled SDK call can cause
 `close()` to time out after two seconds.
 
