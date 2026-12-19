@@ -187,6 +187,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 利用できない姿勢 | 理由を表示し，選択を無効にする |
 | `Moves:` | 動く機器 |
 | Enter / Esc / `e` | 選択した姿勢へ動かす / cancel / ESTOP |
+| 移動の後 | 動く機器がすべて姿勢に着いた時点で操作を終える．leader と follower が揃うまでは待たない．leader が follower から `alignment_tolerance` より離れている間は Start と Teleop を無効にし，理由にその関節と差を出す．leader を follower に合わせてから開始する |
 | 起動後の初回移動 | `--home [NAME]` または launcher の `Move home before every episode` を有効にすると，指定した姿勢を選択した状態で dialog が開く．Esc を押すと初回の移動を省略して準備状態を確認する．確定時に Home が使えない場合は移動を省略し，理由を log に出す．移動できる状態に戻ったら `h` を押す．以降の予定された移動は自動で行う |
 
 ### Exit confirmation { #exit-confirmation }

@@ -594,6 +594,45 @@ def test_stop_dropped_clears_the_episode_and_recording_state(tmp_path):
         backend.shutdown()
 
 
+def test_home_ends_at_the_pose_and_leaves_alignment_to_start(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path, home=True)
+    report = session.status
+    apart: dict = {}
+
+    def status():
+        live = report()
+        live["controller"]["fields"].update(apart)
+        return live
+
+    monkeypatch.setattr(session, "status", status)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        wait_ready = Mock()
+        monkeypatch.setattr(session, "wait_ready", wait_ready)
+        # the leader's spring stopped short of the pose: far from the homed follower
+        apart.update(worst_joint="left_arm_1", worst_diff=400, tolerance=300)
+        since = len(notices.items)
+        backend.submit("home")
+        snapshot = notices.wait(
+            lambda n: (
+                isinstance(n, Snapshot)
+                and n.phase == "ready"
+                and next(o for o in n.operations if o.command == "home").enabled
+            ),
+            since=since,
+        )
+        assert session.homed == 1
+        wait_ready.assert_not_called()
+        start = next(o for o in snapshot.operations if o.command == "start")
+        assert not start.enabled
+        assert "left_arm_1 differs by 400 (tolerance 300)" in start.reason
+    finally:
+        backend.shutdown()
+
+
 @pytest.mark.parametrize("operation", ["save", "home"])
 def test_monitor_and_emergency_bypass_blocked_operations(tmp_path, operation: str):
     session = FakeSession(tmp_path, home=True)
