@@ -673,7 +673,10 @@ class SessionBackend:
                 session.home(pose=pose)
             else:
                 session.home()
-            session.wait_ready(120)
+            # Done once the pose is reached. The leader-follower alignment matters only
+            # for what drives the followers next, and Start and Teleop check it (their
+            # disabled reasons show the joint); waiting here made a leader that stopped
+            # short look like a failed home.
             self._phase = self._ready_phase()
         elif name == "skip_first_home":
             self._prepare(session, skip_home=True)

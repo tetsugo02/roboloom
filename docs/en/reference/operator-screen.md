@@ -187,6 +187,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Unavailable pose | Disabled with a reason |
 | `Moves:` | Devices that will move |
 | Enter / Esc / `e` | Move to the selected pose / cancel / ESTOP |
+| After the move | The operation ends when every moving device reaches the pose; it does not wait for the leader and the follower to match. While the leader is farther from the follower than `alignment_tolerance`, Start and Teleop stay disabled and their reason names the joint and its difference. Move the leader to the follower, then start |
 | First planned move after launch | With `--home [NAME]` or the launcher's `Move home before every episode` enabled, the dialog opens with the planned pose selected. Esc skips that first move and proceeds to readiness. If Home is unavailable when you confirm, the screen skips the move and logs the reason. Press `h` to move home when available. Later planned moves run automatically |
 
 ### Exit confirmation { #exit-confirmation }
