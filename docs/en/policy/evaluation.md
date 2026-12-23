@@ -84,6 +84,7 @@ by object:
 
 - `record(..., label="success")` and `save(label="failure", note="...")` save the episode with a verdict (`success` or `failure`) and a note.
   - `record` also takes a function as `label`: it receives the stopped episode (`result`) and returns the verdict. Returning `None` saves without one.
+    It can look at the last image or joint values with [`latest`](../reference/python-api/session.md#latest). <span class="status status--mock">Mock only</span>
   - Any other string raises `ValueError` before anything is saved.
 - `fields` takes a mapping of names to values in `record` and `save`, for example `fields={"object": "cup", "distance_cm": 5}`. In `record` it may also be a function of the stopped episode that returns one. The values are checked before the robot moves; those of a function after the stop, and a wrong one discards the episode. <span class="status status--mock">Mock only</span>
 - The recorder writes the [episode record](../data/recording.md#episode-records) with or without a verdict after the dataset write. With [background saving](../data/recording.md#background-saving) <span class="status status--mock">Mock only</span>, call `wait_saves()` before reading the records, or use `save(wait=True)` for one episode.

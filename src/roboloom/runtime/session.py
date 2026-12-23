@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
+import numpy as np
+
 from ..config import (
     NO_OPTIONS,
     Experiment,
@@ -60,7 +62,9 @@ from ..recording.video import check_video_encoding
 from ..ui.client import SessionClient
 from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
+from . import latest_samples
 from .flow import write_flow
+from .latest_samples import Latest
 from .policy_load import load_warning, policy_node, refusal
 
 
@@ -251,9 +255,11 @@ def _dora() -> str:
     return dora
 
 
-def validate_flow(cfg: RobotConfig, directory: Path) -> Path:
+def validate_flow(
+    cfg: RobotConfig, directory: Path, latest: Iterable[str] = ()
+) -> Path:
     """Write the configuration's dataflow into `directory` and check it with `dora validate`."""
-    flow = write_flow(cfg, directory / "flow.yaml")
+    flow = write_flow(cfg, directory / "flow.yaml", latest)
     check = subprocess.run(
         [_dora(), "validate", "--offline", str(flow)],
         capture_output=True,
@@ -383,6 +389,8 @@ class Session:
     """
 
     _estop_sent = False  # by `estop`; it stays latched for the rest of the session
+    # the streams `latest` reads, as given to `launch(latest=[...])`
+    _latest_names: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -439,6 +447,7 @@ class Session:
         timeout: float = 60.0,
         screen: bool | str = "auto",
         operator: Operator | None | str = "auto",
+        latest: Iterable[str] | None = None,
     ) -> Session:
         """Validate and start the dataflow; returns once every node reports status.
 
@@ -460,6 +469,8 @@ class Session:
           a terminal; see `roboloom.ui.screen`).
         - `operator`: asked to support the arms before closing makes an actuated leader
           go limp ("auto": a TerminalOperator when stdin is a terminal; None: no question).
+        - `latest`: names of recorded nodes (followers, inputs, sensors, estimators) whose
+          newest sample the `latest` method reads. Adds one node to the dataflow.
         """
         if isinstance(config, RobotConfig):
             choices = {
@@ -506,6 +517,7 @@ class Session:
             c.drives_all_followers for c in cfg.controllers.values()
         ):
             raise ConfigError(f"{cfg.path} has no `type: policy` controller")
+        latest_names = latest_samples.check_names(cfg, latest)
         dora = _dora()
         fifo = fifo_for(cfg)
         fifo.parent.mkdir(parents=True, exist_ok=True)
@@ -519,7 +531,8 @@ class Session:
         workdir = tempfile.TemporaryDirectory(prefix="roboloom-flow-")
         directory = Path(workdir.name)
         try:
-            flow = validate_flow(cfg, directory)
+            flow = validate_flow(cfg, directory, latest_names)
+            answers = latest_samples.socket_path(directory) if latest_names else None
             logs = Path(log_dir).resolve() if log_dir else log_dir_for(cfg)
             logs.mkdir(parents=True, exist_ok=True)
             report, status = directory / "report.jsonl", directory / "status.json"
@@ -539,6 +552,8 @@ class Session:
             env["ROBOLOOM_POLICY"] = policy
         if policy_kwargs is not None:
             env["ROBOLOOM_POLICY_KWARGS"] = json.dumps(policy_kwargs)
+        if answers is not None:
+            env[latest_samples.SOCKET_ENV] = answers
         command = [dora, "run", "--log-level", "error"]
         for key, value in env.items():
             command += ["--env", f"{key}={value}"]
@@ -559,6 +574,7 @@ class Session:
         session = cls(
             cfg, process, SessionClient(fifo, report, status), logs, workdir, fifo
         )
+        session._latest_names = latest_names
         try:
             if operator == "auto":
                 from ..operator import TerminalOperator
@@ -755,6 +771,32 @@ class Session:
                     episodes=progress["total_episodes"],
                 )
         return status
+
+    def latest(self, name: str) -> Latest | None:
+        """The newest sample of the node `name`, one of `launch(latest=[...])`: what the
+        dataset would record of it, by feature name, and when it was captured. None until
+        its first sample has arrived.
+
+        It works in `record`'s `on_tick`, `keep` and `label`, between episodes, and from
+        any thread. The dataflow does not wait for it. Raises ConfigError for a name that
+        was not asked for and SessionError once the dataflow has ended.
+        """
+        if name not in self._latest_names:
+            asked = [*self._latest_names, name]
+            raise ConfigError(
+                f"latest: {name!r} was not asked for; start the session with "
+                f"Session.launch(..., latest={asked})"
+            )
+        try:
+            msg = latest_samples.read(
+                latest_samples.socket_path(self._workdir.name), name
+            )
+        except OSError as exc:
+            self._check_alive()
+            if isinstance(exc, FileNotFoundError | ConnectionRefusedError):
+                return None  # the node is still starting
+            raise SessionError(f"latest: no answer for {name}: {exc}") from exc
+        return None if msg is None else latest_samples.as_latest(self.cfg, name, msg)
 
     @property
     def episode_id(self) -> int | None:
@@ -1602,7 +1644,7 @@ class Session:
         seconds: float,
         *,
         keep: Callable[[EpisodeResult], bool] | None = None,
-        on_tick: Callable[[dict], None] | None = None,
+        on_tick: Callable[[dict], bool | None] | None = None,
         tick_s: float = 0.2,
         ready_timeout: float = 60.0,
         on_wait: Callable[[str], None] | None = None,
@@ -1623,7 +1665,9 @@ class Session:
         `seconds` is then the longest the episode may take (`steps_timeout`).
 
         `task` is a string or a function of `EpisodeInfo`. `on_tick(status)` is called
-        every `tick_s` while recording. Ctrl-C sends ESTOP before discarding the
+        every `tick_s` while recording; when it returns True, the episode ends there and
+        is kept, labelled and saved as when its time is up. Any other value goes on
+        recording. Ctrl-C sends ESTOP before discarding the
         episode and raises KeyboardInterrupt. A recording error also discards the
         episode. A controller failure, unexpected policy stop, or follower latch
         discards the episode and raises `EpisodeFailed`.
@@ -1667,7 +1711,10 @@ class Session:
             while time.monotonic() < end:
                 status = self._check_running()
                 if on_tick is not None:
-                    on_tick(status)
+                    ended = on_tick(status)
+                    # True itself (or numpy's): a count or an object is no decision
+                    if isinstance(ended, bool | np.bool_) and ended:
+                        break
                 if (
                     steps is not None
                     and steps_done(status, episode=self.episode_id) >= steps

@@ -164,6 +164,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 - 状態を見る：
   - `status()`：各nodeの最新の状態．
+  - `latest(name)`：起動のときに名前を渡したnodeの，最新の関節値や画像（[robotの状態をscriptから読む](#latest)）．<span class="status status--mock">模擬のみ</span>
   - `episode_id: int | None`：直近に成功した `start()` のcommand ID（読み取り専用）．初回の開始前は `None`．`stop()`・`save()`・`discard()` の後も参照できる．<span class="status status--mock">Mock only</span>
   - `roboloom.runtime.session.steps_done(status, episode=None) -> int`：取得した状態に含まれる最大の `step`．episode中に `episode=s.episode_id` を渡すと，IDが一致するnodeの報告だけを数える．一致する報告が届くまではゼロを返す．`episode` を省略すると全報告を対象とする．<span class="status status--mock">Mock only</span>
   - `reports()`：未読の報告．robot のmodeの変化など．
@@ -189,6 +190,42 @@ while not task_done():
 stopped = s.stop()
 s.save(wait=True) if stopped.ok else s.discard()
 ```
+
+## robotの状態をscriptから読む { #latest }
+
+<span class="status status--mock">模擬のみ</span> `status()` には関節値と画像が入りません．起動のときに読みたいnodeの名前を渡すと，それぞれの最新のsampleを `latest` で読めます．`on_tick` が `True` を返すと，そこでepisodeを終えます．
+
+```python
+import numpy as np
+
+from roboloom import Session
+
+with Session.launch("rakuda2", latest=["follower", "camera"]) as s:
+    s.wait_ready()
+    joint = s.cfg.followers["follower"].joint_names.index("r_arm_sh_pitch1")
+
+    def raised(status) -> bool:
+        now = s.latest("follower")
+        return now is not None and now.values["observation.state"][joint] > 2600
+
+    def verdict(stopped) -> str:
+        image = s.latest("camera").values["observation.images.camera"]
+        return "success" if np.mean(image[..., 0]) > 100 else "failure"
+
+    s.record("pick up the cup", seconds=30, on_tick=raised, label=verdict)
+```
+
+| 呼び出し・引数 | 動作 |
+| --- | --- |
+| `Session.launch(..., latest=[...])` | 記録するfollower，入力，sensor，estimatorの名前（`None`：なし）．ほかの名前は，何も起動しないうちに `ConfigError` になる．dataflowに `latest` というnodeを1つ足すので，同じ名前のnodeは使えない．渡さなければdataflowは変わらない |
+| `latest(name) -> Latest \| None` | 最新のsample．最初の1つが届くまでは `None`．`on_tick`，`keep`，`label` の中でも，episodeの間でも使える．起動のときに渡していない名前は `ConfigError`，dataflowが終わった後は `SessionError` になる |
+| `Latest.values` | datasetにそのnodeから記録する値．[特徴量の名前](../dataset-features.md#observation) で引く．`observation.state` に入るのは，そのfollowerの関節だけ |
+| `Latest.payload` | nodeが送ったままのsample．followerなら `positions`，`target`，`mode` など |
+| `Latest.capture_ns`，`Latest.age_ms` | 取得した時刻（`time.monotonic_ns()`）と，それから経った時間．送らなくなったnodeは最後のsampleが残るので，経った時間を確かめる |
+| `record(..., on_tick=...)` | `tick_s`（既定は0.2 s）ごとに `status()` を渡して呼ぶ．`True` を返すとepisodeを終え，時間が来たときと同じように，残すかの判断，成否の記録，保存へ進む．ほかの値（`None` や回数）なら記録を続ける |
+
+- `latest` のnodeは最新のsampleだけを受け取り，scriptはその写しを読みます．scriptが遅くても，制御も記録も待たされません．
+- `on_tick` を安全のための制限に使わないでください．1秒に数回しか動かず，episodeを終えるだけです．指令は [follower](../configuration/followers.md) の制限が1つずつ確かめます．
 
 ## 方策・評価・episodeの選別 { #guides }
 
@@ -273,6 +310,10 @@ with InProcessSession.from_components(
       heading_level: 3
 
 ::: roboloom.EpisodeResult
+    options:
+      heading_level: 3
+
+::: roboloom.Latest
     options:
       heading_level: 3
 

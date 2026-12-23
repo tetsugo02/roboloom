@@ -1744,6 +1744,10 @@ def main() -> None:
         from roboloom.runtime.viewer import run as _run_viewer
 
         _run_viewer(node, cfg)
+    elif name == "latest" and "ROBOLOOM_LATEST" in os.environ:
+        from roboloom.runtime import latest_samples
+
+        latest_samples.run(node, cfg)
     elif name in cfg.followers:
         _follower(node, cfg.followers[name], cfg)
     elif name in cfg.controllers:

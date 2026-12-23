@@ -49,6 +49,7 @@
 | [Latched follower warnings and motion restrictions](operator-screen.md#latched-followers) and [launcher policy selection](operator-screen.md#launcher-screens) | <span class="status status--mock">Mock only</span> |
 | [Stopping, saving, and discarding after a node failure](operator-screen.md#node-failure) | <span class="status status--mock">Mock only</span> |
 | [Ctrl-C ESTOP and hold on exit](operator-screen.md#exit-confirmation) and [Session.abort()](python-api/session.md) | <span class="status status--mock">Mock only</span> |
+| [Reading the newest samples from a script (`Session.latest`) and ending an episode from `on_tick`](python-api/session.md#latest) | <span class="status status--mock">Mock only</span> |
 | [Quality warnings before saving](operator-screen.md#operations) | <span class="status status--mock">Mock only</span> |
 | [Live view in Rerun](../reference/configuration/viewer.md) (`viewer` node, `viz` extra) | <span class="status status--mock">Mock only</span> |
 | PiPER, Pika (Gripper, Sense, wrist cameras), web camera, audio | <span class="status status--dev">In development</span> |

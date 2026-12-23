@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
@@ -41,7 +42,39 @@ def timer(rate_hz: float, name: str) -> str:
     )
 
 
-def build_flow(cfg: RobotConfig) -> dict:
+def build_flow(cfg: RobotConfig, latest: Iterable[str] = ()) -> dict:
+    """The dataflow of `cfg`. `latest`: the recorded streams `Session.latest` reads, through
+    one more node; without any, the flow has no trace of it."""
+    flow = _robot_flow(cfg)
+    names = tuple(latest)
+    if names:
+        flow["nodes"].append(_latest_node(cfg, flow["nodes"], names))
+    return flow
+
+
+def _latest_node(cfg: RobotConfig, nodes: list[dict], names: tuple[str, ...]) -> dict:
+    """Reads the streams the recorder reads, but only the newest sample of each. It has no
+    status output, so nothing waits for it."""
+    recorder = next(n for n in nodes if n["id"] == "recorder")
+    script = Path(__file__).with_name("node.py").resolve()
+    streams = {
+        name: {
+            "source": recorder["inputs"][name]["source"],
+            "queue_size": 1,
+            "queue_policy": "drop_oldest",
+        }
+        for name in names
+    }
+    return {
+        **recorder,
+        "id": "latest",
+        "args": f"{script} latest {cfg.path}",
+        "inputs": {**streams, "session": "session/control"},
+        "outputs": [],
+    }
+
+
+def _robot_flow(cfg: RobotConfig) -> dict:
     script = str(Path(__file__).with_name("node.py").resolve())
     fps = cfg.dataset_fps
 
@@ -250,7 +283,7 @@ def build_flow(cfg: RobotConfig) -> dict:
     return {"nodes": nodes}
 
 
-def write_flow(cfg: RobotConfig, path: str | Path) -> Path:
+def write_flow(cfg: RobotConfig, path: str | Path, latest: Iterable[str] = ()) -> Path:
     target = Path(path)
-    target.write_text(yaml.safe_dump(build_flow(cfg), sort_keys=False))
+    target.write_text(yaml.safe_dump(build_flow(cfg, latest), sort_keys=False))
     return target

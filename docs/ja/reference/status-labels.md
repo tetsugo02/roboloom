@@ -49,6 +49,7 @@
 | [latch した follower の警告と移動制限](operator-screen.md#latched-followers)，[launcher の policy 選択](operator-screen.md#launcher-screens) | <span class="status status--mock">Mock only</span> |
 | [node 障害後の停止・保存・破棄](operator-screen.md#node-failure) | <span class="status status--mock">Mock only</span> |
 | [Ctrl-C による ESTOP と保持終了](operator-screen.md#exit-confirmation)，[Session.abort()](python-api/session.md) | <span class="status status--mock">Mock only</span> |
+| [最新のsampleをscriptから読む（`Session.latest`），`on_tick` でepisodeを終える](python-api/session.md#latest) | <span class="status status--mock">Mock only</span> |
 | [保存前の品質の警告](operator-screen.md#operations) | <span class="status status--mock">Mock only</span> |
 | [Rerun での live 表示](../reference/configuration/viewer.md)（`viewer` node，`viz` extra） | <span class="status status--mock">Mock only</span> |
 | PiPER，Pika（Gripper，Sense，手首camera），Web camera，音声 | <span class="status status--dev">In development</span> |
