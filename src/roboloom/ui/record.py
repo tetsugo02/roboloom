@@ -69,15 +69,18 @@ def record(
 ) -> list[EpisodeResult]:
     """Run `episodes` episodes of `seconds`; `keep`, `home` and `steps` as in
     `Session.record`. In plain mode, `confirm` asks before each save. `saves=False`
-    says at the start that the episodes are not saved; `keep` is what discards them."""
+    says at the start that the episodes are not saved; `keep` is what discards them, and
+    a run that ends early leaves no record."""
     plain = session.screen is None or not sys.stdin.isatty()
     if not saves:
         print(NOT_SAVED, flush=True) if plain else session.note(NOT_SAVED, "warn")
     if plain:
-        return _plain(session, task, seconds, episodes, keep, home, steps, confirm)
+        return _plain(
+            session, task, seconds, episodes, keep, home, steps, confirm, saves
+        )
     if confirm:
         raise ValueError("confirm is unavailable on the Session key screen")
-    return _keys(session, task, seconds, episodes, keep, home, steps)
+    return _keys(session, task, seconds, episodes, keep, home, steps, saves)
 
 
 BAR = 20  # characters of the progress bar
@@ -217,6 +220,7 @@ def _plain(
     home: bool | str,
     steps: int | None = None,
     confirm: bool = False,
+    saves: bool = True,
 ) -> list[EpisodeResult]:
     def show_wait(warning: str) -> None:
         print(f"waiting: {warning}", flush=True)
@@ -282,6 +286,7 @@ def _plain(
             steps=steps,
             on_tick=watch,
             on_wait=show_wait,
+            saves=saves,
         )
         episode_home = home
         results.append(result)
@@ -304,6 +309,7 @@ def _keys(
     keep: Callable[[EpisodeResult], bool] | None,
     home: bool | str,
     steps: int | None = None,
+    saves: bool = True,
 ) -> list[EpisodeResult]:
     screen = session.screen
     assert screen is not None
@@ -394,7 +400,9 @@ def _keys(
 
             prompt(progress(k, episodes, 0.0, seconds, 0, steps))
             results.append(
-                session.record(task, seconds, keep=keep, on_tick=tick, steps=steps)
+                session.record(
+                    task, seconds, keep=keep, on_tick=tick, steps=steps, saves=saves
+                )
             )
             result = results[-1]
             session.note(

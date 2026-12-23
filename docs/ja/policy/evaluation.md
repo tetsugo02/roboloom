@@ -17,7 +17,7 @@ uv run roboloom check-dataset --with policy                            # labels:
 - あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．`roboloom check-dataset` が成否の数を表示します（[CLI](../reference/cli.md#check-dataset)）．
 - 記録には，その回の方策の状態（推論時間 `infer_max_ms`，非同期の推論で遅れて捨てた手数 `dropped`，error）と，recorderの指標も入ります．項目は [episodeごとの記録](../data/recording.md#episode-records) にあります．
 - 保存した方策episodeの `controllers.<controller>.policy` に，読み込んだfactoryとkwargs，またはserverの接続設定が入ります．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
-- 途中で方策が失敗した回は保存されないので，記録にも入りません．
+- 途中で終わった回（ESTOP，FAULT，方策の失敗）は保存されません．結果は別のfile `meta/roboloom_aborted.jsonl` に残り，`roboloom check-dataset` が件数を別の行に出します．これを数えないと，途中で止める回の多い方策ほど成績がよく見えます．<span class="status status--mock">模擬のみ</span> [途中で終わった回](../data/recording.md#aborted-runs)
 - このfileをLeRobotは読みません．学習には影響しません．
 
 ### 条件と失敗の種類 { #fields }

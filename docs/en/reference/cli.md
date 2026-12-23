@@ -337,7 +337,7 @@ uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my
 
 ## roboloom check-dataset { #check-dataset }
 
-Check a recorded dataset by reading it only: episode counts against the files, video length against the rows, the share of rows whose `valid` is 0, the count of verdicts. Exit code 1 when something is wrong ([Checking the data](../data/check-and-train.md)).
+Check a recorded dataset by reading it only: episode counts against the files, video length against the rows, the share of rows whose `valid` is 0, the count of verdicts and of [runs that ended early](../data/recording.md#aborted-runs). Exit code 1 when something is wrong ([Checking the data](../data/check-and-train.md)).
 
 <span class="status status--mock">Mock only</span> The `episode spool:` note reports ready and unfinished [spool episodes](../data/recording.md#background-saving).
 

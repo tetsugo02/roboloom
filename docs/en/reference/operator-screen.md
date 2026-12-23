@@ -168,7 +168,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | A node fails while the dataflow is still running | The banner names the failed node and says a restart is required. Start, Home, Teleop, and Policy are disabled. Stop, Save, Discard, Release, ESTOP, and Quit remain available as permitted by the current state |
 | A manual episode is recording | The screen requests Stop once. After the recorder confirms the stop, choose Save or Discard, then quit and restart |
-| A recording plan is running an episode | The episode is discarded if the recorder is still running. The log names the failed node and asks for a restart |
+| A recording plan is running an episode | The episode is discarded if the recorder is still running, and its outcome is kept ([Runs that ended early](../data/recording.md#aborted-runs)). The log names the failed node and asks for a restart |
 | The recorder fails | Stop, Save, and Discard return `the recorder failed: restart required`. Quit and restart |
 
 ### Latched followers { #latched-followers }

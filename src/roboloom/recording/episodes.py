@@ -9,6 +9,10 @@ episode, later ones winning.
 
 LeRobot does not read this file: a dataset trains the same with or without it. It is
 what an evaluation run is counted from (`summary`).
+
+A run that ended early (ESTOP, a follower's FAULT, a policy that raised, ...) is not
+saved. Its outcome is one line of another file, `meta/roboloom_aborted.jsonl`: every line
+of the episode records names an episode of the dataset, and this one has none.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ import json
 import os
 import shlex
 import time
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -26,7 +31,12 @@ import numpy as np
 from ..core.checks import finite
 
 EPISODES = "meta/roboloom_episodes.jsonl"
+ABORTED = "meta/roboloom_aborted.jsonl"
 LABELS = ("success", "failure")
+# what ended a run early: the operator's ESTOP or a follower that latched it, a follower's
+# FAULT, a policy or another controller that failed, a node that stopped, Ctrl-C
+ENDED = ("estop", "fault", "policy", "controller", "node", "interrupt")
+REASON_BYTES = 1024  # with FIELDS_BYTES in one FIFO write
 Field = str | int | float | bool
 FIELD_NAME_LENGTH = 64
 FIELDS_BYTES = 2048  # a command is one FIFO write, whole only up to 4096 bytes
@@ -111,12 +121,29 @@ def parse_save(text: str) -> tuple[str | None, dict[str, str | None]]:
     return check_label(" ".join(word for word in words if "=" not in word)), fields
 
 
+def check_aborted(aborted: Mapping[str, object]) -> dict[str, str]:
+    """`aborted` as it is sent and stored: `ended` (one of ENDED), the `node` it happened
+    at and the `reason`, cut to REASON_BYTES as JSON. Raises ValueError for another
+    `ended`."""
+    ended = aborted.get("ended")
+    if ended not in ENDED:
+        raise ValueError(f"ended must be one of {', '.join(ENDED)}, not {ended!r}")
+    reason = str(aborted.get("reason") or "")[:REASON_BYTES]
+    while len(json.dumps(reason)) > REASON_BYTES:
+        reason = reason[:-1]
+    return {
+        "ended": str(ended),
+        "node": str(aborted.get("node") or ""),
+        "reason": reason,
+    }
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
-def _append(root: Path, entry: dict) -> None:
-    path = Path(root) / EPISODES
+def _append(root: Path, entry: dict, name: str = EPISODES, sync: bool = True) -> None:
+    path = Path(root) / name
     path.parent.mkdir(parents=True, exist_ok=True)
     line = (json.dumps(entry, default=str) + "\n").encode()
     with open(path, "ab+") as out:
@@ -126,21 +153,30 @@ def _append(root: Path, entry: dict) -> None:
                 line = b"\n" + line
         out.write(line)  # append mode: at the end, wherever the position is
         out.flush()
-        os.fsync(out.fileno())
+        if sync:
+            os.fsync(out.fileno())
 
 
-def read(root: str | Path) -> dict[int, dict]:
-    """Episode index -> its record. A line cut off by a crash is skipped."""
-    path = Path(root) / EPISODES
+def _entries(path: Path) -> list[dict]:
+    """The lines of `path`, without those cut off by a crash. A missing file has none."""
     if not path.exists():
-        return {}
-    merged: dict[int, dict] = {}
+        return []
+    entries = []
     for line in path.read_text().splitlines():
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if not isinstance(entry, dict) or not isinstance(entry.get("episode"), int):
+        if isinstance(entry, dict):
+            entries.append(entry)
+    return entries
+
+
+def read(root: str | Path) -> dict[int, dict]:
+    """Episode index -> its record. A line cut off by a crash is skipped."""
+    merged: dict[int, dict] = {}
+    for entry in _entries(Path(root) / EPISODES):
+        if not isinstance(entry.get("episode"), int):
             continue
         if (
             "saved" in entry
@@ -179,6 +215,54 @@ def saved(
         entry["fields"] = named
     _append(Path(root), entry)
     return entry
+
+
+def aborted(
+    root: str | Path,
+    ended: str,
+    task: str,
+    frames: int,
+    *,
+    node: str = "",
+    reason: str = "",
+    controllers: dict | None = None,
+    fields: Mapping[str, Field | None] | None = None,
+) -> dict:
+    """Record that a run of `task` ended early and was not saved; returns the line written.
+    `ended` is one of ENDED and `frames` the rows that were dropped."""
+    entry: dict[str, Any] = {
+        "aborted": _now(),
+        **check_aborted({"ended": ended, "node": node, "reason": reason}),
+        "task": task,
+        "frames": int(frames),
+    }
+    if controllers:
+        entry["controllers"] = controllers
+    if named := check_fields(fields):
+        entry["fields"] = named
+    # written on the recorder's own thread, which must go on taking samples: not synced
+    _append(Path(root), entry, ABORTED, sync=False)
+    return entry
+
+
+def read_aborted(root: str | Path) -> list[dict]:
+    """The runs that ended early, oldest first. A line cut off by a crash is skipped."""
+    return _entries(Path(root) / ABORTED)
+
+
+def aborted_summary(root: str | Path) -> str | None:
+    """How many runs ended early, and by what; None when none did."""
+    counts = Counter(str(entry.get("ended")) for entry in read_aborted(root))
+    if not counts:
+        return None
+    number = counts.total()
+    causes = ", ".join(f"{count} {ended}" for ended, count in counts.most_common())
+    runs = (
+        "1 run ended early and was"
+        if number == 1
+        else f"{number} runs ended early and were"
+    )
+    return f"aborted: {runs} not saved ({causes})"
 
 
 def total(root: str | Path) -> int:

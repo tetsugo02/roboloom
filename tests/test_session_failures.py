@@ -22,6 +22,7 @@ from test_policy_observation import Recorder, _controller, _run
 from roboloom.config import load_config
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.errors import Cancelled
+from roboloom.recording import episodes
 from roboloom.runtime import node as runtime
 from roboloom.runtime.session import (
     EpisodeFailed,
@@ -289,6 +290,14 @@ def test_a_failed_policy_episode_is_discarded_and_the_next_one_runs(
         with pytest.raises(EpisodeFailed, match="out of memory"):
             s.record("creep", 8.0)
         assert s.episodes == 0  # the broken episode was not saved
+        root = Path(s.cfg.output)
+        (run,) = episodes.read_aborted(root)  # its outcome was
+        assert (run["ended"], run["node"], run["task"]) == ("policy",) * 2 + ("creep",)
+        assert "out of memory" in run["reason"] and run["frames"] > 0
+        policy = run["controllers"]["policy"]
+        assert policy["ended"] == "failed"
+        assert policy["policy"]["factory"] == "policies:flaky"
+        assert not (root / episodes.EPISODES).exists()
         s.wait_ready(10)  # no restart: the policy is ready again
         fields = s.status()["policy"]["fields"]
         assert "out of memory" in fields["error"]  # shown until the next start
@@ -296,6 +305,15 @@ def test_a_failed_policy_episode_is_discarded_and_the_next_one_runs(
         (result,) = s.wait_saves()
         assert result.saved and s.episodes == 1
         assert "error" not in s.status()["policy"]["fields"]
+        # it refuses the start in its first `infer` (another task): no run to count
+        with pytest.raises(EpisodeFailed, match="unexpected observation"):
+            s.record("pour", 8.0)
+        assert episodes.read_aborted(root) == [run]
+        # ESTOP from another terminal: the policy stops on it too
+        with pytest.raises(EpisodeFailed, match="estop|ESTOP"):
+            s.record("creep", 8.0, on_tick=lambda _: s.client.send("estop"))
+        assert [r["ended"] for r in episodes.read_aborted(root)] == ["policy", "estop"]
+        assert s.episodes == 1 and list(episodes.read(root)) == [0]
 
 
 # -- start ----------------------------------------------------------------------------

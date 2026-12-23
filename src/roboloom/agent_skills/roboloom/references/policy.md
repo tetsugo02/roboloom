@@ -263,7 +263,9 @@ returning one (None: no verdict). The verdict, the policy's status (`infer_max_m
 `dropped`, `error`) and the metrics go to the evaluation dataset's
 `meta/roboloom_episodes.jsonl`; `roboloom label [robot] --with policy <episode>
 success|failure` sets it afterwards and `roboloom check-dataset --with policy` counts
-them. From the operator screen: type `save success` / `save failure`. Conditions and
+them. A run that ended early (ESTOP, FAULT, a failed policy) is not saved; its outcome goes
+to `meta/roboloom_aborted.jsonl` ([recording.md](recording.md), Mock only), so report it
+next to the success rate. From the operator screen: type `save success` / `save failure`. Conditions and
 causes go into `fields` ([recording.md](recording.md), Mock only).
 
 By default inference is synchronous: no command is sent during `infer`; if it exceeds

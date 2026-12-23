@@ -23,6 +23,8 @@ The part of `roboloom.recording` that reads and checks a recorded dataset. The c
         - summary
         - total
         - saved
+        - read_aborted
+        - aborted
         - check_label
         - check_fields
         - field_text

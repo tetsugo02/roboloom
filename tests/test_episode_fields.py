@@ -335,6 +335,8 @@ def test_a_joint_value_read_from_python_can_be_a_field(tmp_path, monkeypatch, re
     assert result.fields == {"grip": 2048.0, "n": 3, "held": True}
     json.dumps(sent[-1])  # what `send` writes into the FIFO
     assert sent[-1]["fields"] == {**result.fields, "gone": None}
+    session.discard(aborted={"ended": "estop"}, fields=read)
+    assert json.loads(json.dumps(sent[-1]))["fields"] == result.fields
     with pytest.raises(ValueError, match="field a: expected text"):
         episodes.check_fields({"a": np.zeros(1)})
 

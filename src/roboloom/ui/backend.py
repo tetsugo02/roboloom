@@ -29,6 +29,7 @@ from ..runtime.session import (
     SessionError,
     _NodeFailed,
     _ui_launch,
+    aborted_by,
     steps_done,
 )
 from .home import home_details
@@ -638,6 +639,7 @@ class SessionBackend:
                 with self._lock:
                     self._episode = self._recording = True
                     self._rec_started = began
+                running = True
                 try:
                     end, done = began + plan.seconds, 0
                     while (
@@ -676,6 +678,7 @@ class SessionBackend:
                             self._handovers = queue.Queue()
                     result = session.stop()
                     session._check_alive()  # the stop reply can arrive after a node exits
+                    running = False
                     if plan.confirm and not discarded:
                         self._show_stopped(result)
                         number = episode_number(self._index, plan.episodes)
@@ -690,13 +693,18 @@ class SessionBackend:
                         self._phase = "discarding"
                         session.discard()
                     self._log(describe(result))
-                except BaseException:
+                except BaseException as exc:
                     with self._lock:
                         self._episode = self._recording = False
                         self._rec_started = None
                     if session.alive:
+                        # not a run that had ended, or that the operator is repeating
+                        counts = running and plan.save and not self._discard_requested
+                        cause = aborted_by(exc, self._estop) if counts else None
                         with session._cancellable(None):
-                            session.discard()
+                            session.discard(
+                                aborted=cause
+                            ) if cause else session.discard()
                     raise
                 self._episode = False
                 if discarded:

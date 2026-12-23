@@ -63,7 +63,7 @@ of waiting, the optional callback gets the current reason. It then gets the late
 changed text at most once every 5 seconds. Reaching the consecutive save failure limit
 ends the wait immediately with `SessionError`. Low disk space can clear while waiting.
 
-`record(task, seconds, *, keep=None, on_tick=None, tick_s=0.2, ready_timeout=60.0, on_wait=None, home: bool | str = False, label=None, note=None, steps=None, fields=None) -> EpisodeResult`
+`record(task, seconds, *, keep=None, on_tick=None, tick_s=0.2, ready_timeout=60.0, on_wait=None, home: bool | str = False, label=None, note=None, steps=None, fields=None, saves=True) -> EpisodeResult`
 
 - Passes `ready_timeout` and `on_wait` to `wait_ready` before each episode. It then
   starts, records, stops, and saves unless
@@ -74,7 +74,10 @@ ends the wait immediately with `SessionError`. Low disk space can clear while wa
 - Raises `EpisodeFailed` (a `SessionError`) and discards the episode when a controller
   fails, the policy stops unexpectedly or refuses a start after the recorder accepts
   it, or a follower latches FAULT/ESTOP. Teleop interventions keep the episode running.
-  Unexpected policy stop detection is Mock only.
+  Unexpected policy stop detection is Mock only. `EpisodeFailed.ended` / `.node` say what
+  ended it. The outcome of a run that ended early is kept in the dataset's
+  `meta/roboloom_aborted.jsonl` ([recording.md](recording.md)), unless `saves=False`
+  (Mock only).
 - When the launching process ends in any way (killed too), the dataflow discards the
   running episode, the followers hold and it ends; `close()` is not what keeps a robot
   from running on.
@@ -114,7 +117,7 @@ s.record(lambda info: f"pick up the {next(objects)}", seconds=20, keep=lambda ep
 | `stop() -> EpisodeResult` | stop; not saved yet (inspect metrics/warnings) |
 | `save(timeout=300, *, label=None, note=None, wait=None, fields=None) -> EpisodeResult` | `wait=None` follows `background_save`. `wait=True` waits for this episode's final result and raises `SessionError` on a failed write. Synchronous mode always waits. `label`, `note` and `fields` work as in `record` (`fields` takes a mapping only) |
 | `wait_saves(timeout=None) -> list[EpisodeResult]` | Collect this Session's uncollected queued results in submission order. After all finish, raise `SessionError` on failures. `report["results"]` holds successes and `report["failures"]` holds the failure reports |
-| `discard()` | drop the episode in progress |
+| `discard(*, aborted=None, fields=None)` | drop the episode in progress. `aborted={"ended": "fault", "node": "...", "reason": "..."}` keeps the outcome of a run that ended early (`record` passes it by itself, Mock only) |
 | `home(timeout=None, *, pose=None)` | Move slowly to the default poses or the named `pose`, and wait for arrival. Refused while recording |
 | `begin_home(pose=None)` | Send the move and return the monotonic send time in ns and the largest configured timeout in s. Check progress with `home_waiting(sent_ns)` |
 | `load_policy(kwargs=None, *, factory=None, timeout=120)` | Between episodes, replace the policy without a restart; a refused one keeps the old (Mock only; [policy.md](policy.md#running)) |

@@ -337,7 +337,7 @@ uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my
 
 ## roboloom check-dataset { #check-dataset }
 
-記録したdatasetを読むだけで検査します：episode数とfileの整合，動画の長さと行数，`valid` が0の行の割合，成否の数．問題があれば終了code 1です（[dataの検査](../data/check-and-train.md)）．
+記録したdatasetを読むだけで検査します：episode数とfileの整合，動画の長さと行数，`valid` が0の行の割合，成否の数，[途中で終わった回](../data/recording.md#aborted-runs) の数．問題があれば終了code 1です（[dataの検査](../data/check-and-train.md)）．
 
 <span class="status status--mock">模擬のみ</span> `episode spool:` の通知に，保存待ちと未確定の [spool内のepisode](../data/recording.md#background-saving) の数が出ます．
 

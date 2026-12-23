@@ -37,6 +37,7 @@
 | [起動し直した方策 server への再接続](../policy/remote.md#restart) | <span class="status status--mock">Mock only</span> |
 | [記録したepisodeでの方策とhookの確認（`check-policy`）](../policy/evaluation.md#check-policy) | <span class="status status--mock">Mock only</span> |
 | [評価datasetの方策とcheckpointのmetadata](../policy/run.md#policy-metadata) | <span class="status status--mock">Mock only</span> |
+| [途中で終わった回の結果](../data/recording.md#aborted-runs)（`meta/roboloom_aborted.jsonl`） | <span class="status status--mock">Mock only</span> |
 | [同期推論後の観測の鮮度と，chunkの途中破棄の表示](configuration/policy.md#inference) | <span class="status status--mock">Mock only</span> |
 | RealSense | <span class="status status--verified">Hardware-verified</span> |
 | 非同期の推論，記録の再生（replay），別processの方策（`serve-policy`） | <span class="status status--mock">Mock only</span> |

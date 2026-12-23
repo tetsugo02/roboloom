@@ -23,6 +23,8 @@
         - summary
         - total
         - saved
+        - read_aborted
+        - aborted
         - check_label
         - check_fields
         - field_text

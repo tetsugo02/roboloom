@@ -168,7 +168,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- |
 | dataflow が稼働中に node が異常終了した | 状態 banner に node 名と再起動が必要なことを示す．Start・Home・Teleop・Policy は無効になる．Stop・Save・Discard・Release・ESTOP・Quit は現在の状態で可能な操作を引き続き使える |
 | 手動で episode を記録中 | 操作画面が Stop を一度要求する．recorder が停止を確認したら Save か Discard を選び，終了して再起動する |
-| 記録計画の episode を記録中 | recorder が稼働していれば episode を破棄する．log に node 名と再起動が必要なことを示す |
+| 記録計画の episode を記録中 | recorder が稼働していれば episode を破棄し，結果を残す（[途中で終わった回](../data/recording.md#aborted-runs)）．log に node 名と再起動が必要なことを示す |
 | recorder が異常終了した | Stop・Save・Discard は `the recorder failed: restart required` を返す．終了して再起動する |
 
 ### Latched followers { #latched-followers }

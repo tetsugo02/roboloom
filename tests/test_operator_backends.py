@@ -117,6 +117,7 @@ class FakeSession(Session):
         self.homed = 0
         self.home_poses: list[str | None] = []
         self.discarded = 0
+        self.aborted: list[dict | None] = []
         self.saved = 0
         self.save_gate = threading.Event()
         self.save_gate.set()
@@ -194,9 +195,10 @@ class FakeSession(Session):
         self.saved += 1
         return EpisodeResult(self.started[-1], True, 10, self.saved - 1, label=label)
 
-    def discard(self) -> None:
+    def discard(self, *, aborted: dict | None = None) -> None:
         self._check_cancelled()
         self.discarded += 1
+        self.aborted.append(aborted)
 
     def release(self, *, confirm: bool = False) -> None:
         assert confirm

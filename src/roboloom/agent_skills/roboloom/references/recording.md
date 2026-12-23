@@ -131,14 +131,25 @@ streaming_encoding: false
   characters, all fields together at most 2048 bytes as JSON; anything else is refused
   before saving. The key is absent when no field was given. An annotation line always
   holds the complete verdict, note and fields.
+- A run that ended early (ESTOP, FAULT, a failed policy, controller or node, Ctrl-C) is
+  discarded, and its outcome is appended to **another file**, `meta/roboloom_aborted.jsonl`
+  (Mock only): `aborted` (when), `ended` (`estop` / `fault` / `policy` / `controller` /
+  `node` / `interrupt`), `node`, `reason`, `task`, `frames`, `controllers` and `fields`. It
+  has no `episode`: the run has no index in the dataset. `roboloom record`, `infer` with a
+  task and `Session.record` write it. An episode the operator discards or `keep` rejects,
+  quitting, an error of `on_tick` and a policy that refused the start (raised before its
+  first action) write nothing. Not covered: episodes of `roboloom
+  run`, a recorder or dataflow that died, an episode lost while saving. Read it with
+  `roboloom.recording.episodes.read_aborted(root)`, and give its count next to a success
+  rate.
 - `controllers.<controller>.policy` contains the effective local factory, kwargs and
   their sources, existing argument paths with sizes and modification times, and any
   optional `describe()` output or error. A remote policy records the server settings
   and description when available. File metadata is bounded and does not hash contents
   (Mock only).
 - `roboloom check-dataset [robot|dataset dir]` reads a dataset only and lists what is
-  broken (exit code 1), the share of rows whose `valid` is 0 and the count of verdicts. Run it before training
-  and after a crash. **Do not repair a dataset by editing its files.**
+  broken (exit code 1), the share of rows whose `valid` is 0 and the counts of verdicts and
+  of runs that ended early. Run it before training and after a crash. **Do not repair a dataset by editing its files.**
 
 ## Training
 

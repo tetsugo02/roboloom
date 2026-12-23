@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import logging
@@ -30,8 +31,13 @@ from roboloom.errors import ConfigError
 from roboloom.estimators.base import Estimate, Estimator
 from roboloom.hooks import EndReason
 from roboloom.inputs.base import SYNC_CANCEL_COMMANDS
-from roboloom.recording import ACTION, EpisodeRecorder, SaveFailed, spool
-from roboloom.recording.episodes import check_fields, check_label, parse_save
+from roboloom.recording import ACTION, EpisodeRecorder, SaveFailed, episodes, spool
+from roboloom.recording.episodes import (
+    check_aborted,
+    check_fields,
+    check_label,
+    parse_save,
+)
 from roboloom.recording.saver import BackgroundSaver
 from roboloom.robots.base import Follower
 from roboloom.robots.safety import FollowerSafety
@@ -360,10 +366,11 @@ def teleop_warning(
 
 def parse_command(line: str) -> dict:
     """A command line from the FIFO: JSON {"id", "command", "task"} from a Session
-    (`save` may carry "label", "note" and "fields", `load_policy` "factory" and
-    "kwargs"), or plain `start <task>` / `save <label> <name>=<value>` /
-    `load_policy kwargs.<key>=<value>` typed by an operator (no id). A typed `save` or
-    a `load_policy` line that cannot be read has an "error"."""
+    (`save` may carry "label", "note" and "fields", `discard` "aborted" and "fields" of
+    a run that ended early, `load_policy` "factory" and "kwargs"), or plain
+    `start <task>` / `save <label> <name>=<value>` / `load_policy kwargs.<key>=<value>`
+    typed by an operator (no id). A typed `save` or a `load_policy` line that cannot be
+    read has an "error"."""
     line = line.strip()
     if line.startswith("{"):
         try:
@@ -378,8 +385,9 @@ def parse_command(line: str) -> dict:
         for key in ("label", "note", "pose"):
             if data.get(key):
                 request[key] = str(data[key])
-        if isinstance(data.get("fields"), dict) and data["fields"]:
-            request["fields"] = data["fields"]
+        for key in ("fields", "aborted"):
+            if isinstance(data.get(key), dict) and data[key]:
+                request[key] = data[key]
         if request["command"] == "load_policy":
             for key, kind in (("factory", str), ("kwargs", dict)):
                 if data.get(key) is None:
@@ -571,6 +579,15 @@ def _session(node, cfg: RobotConfig):
                     if request.get("id") is None:
                         # Session IDs are positive and startup retries have no ID.
                         request["id"] = next(external_save_ids)
+                if cmd == "discard" and "aborted" in request:
+                    # never refused: the robot stops also when the outcome cannot be kept
+                    fields = request.pop("fields", None)
+                    try:
+                        request["aborted"] = check_aborted(request["aborted"])
+                        request["fields"] = check_fields(fields)
+                    except ValueError:
+                        del request["aborted"]
+                if cmd == "save" or (cmd == "discard" and "aborted" in request):
                     # what the controllers say now goes into the episode's record: a
                     # policy's inference time, the chunks it dropped, its error
                     request["controllers"] = {
@@ -1631,7 +1648,22 @@ def _recorder(node, cfg: RobotConfig):
                             )
                             saving.start()
                     elif command == "discard":
+                        aborted = msg.payload.get("aborted")
+                        # an episode already accepted for saving did not end early
+                        held = writer.active or writer.stopped
                         writer.discard()
+                        if aborted and held:
+                            with contextlib.suppress(
+                                Exception
+                            ):  # a note; it is dropped
+                                episodes.aborted(
+                                    root,
+                                    task=writer.task,
+                                    frames=writer.written,
+                                    controllers=msg.payload.get("controllers"),
+                                    fields=msg.payload.get("fields"),
+                                    **aborted,
+                                )
                         ack = {}
                     elif command == "quit":
                         quitting = True
