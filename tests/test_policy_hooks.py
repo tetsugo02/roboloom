@@ -137,6 +137,32 @@ def test_hook_errors_use_existing_failure_path(tmp_path, mode, value, state):
     assert gate.events[-1].reason == ("failed" if value is None else "shutdown")
 
 
+def test_an_error_at_the_episode_start_is_counted_and_shown(tmp_path):
+    class Bad(Gate):
+        def on_event(self, event):
+            super().on_event(event)
+            if event.kind == "episode_started":
+                raise RuntimeError("no gate for this task")
+
+    _, c = setup(tmp_path, Bad())
+    assert c.running and tick(c)  # an event error never stops the episode
+    assert c.status()["hook_errors"] == 1
+    assert "RuntimeError: no gate for this task" in c.status()["hook_error"]
+    c.stop()
+    c.start("next")  # counted per episode
+    assert c.status()["hook_errors"] == 1
+    c.shutdown()
+
+
+def test_a_hook_that_fails_the_episode_leaves_its_traceback_in_the_log(
+    tmp_path, caplog
+):
+    _, c = setup(tmp_path, Gate(value="error", on_error="fail"))
+    assert tick(c) == {} and c.state == "failed"
+    assert caplog.text.count('raise RuntimeError("gate broke")') == 1
+    c.shutdown()
+
+
 def test_pchip_lookahead_reuses_filtered_value_without_calling_hook(
     tmp_path, monkeypatch
 ):

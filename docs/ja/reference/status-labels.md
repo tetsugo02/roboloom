@@ -31,6 +31,7 @@
 | Rakuda2 での自作の方策による推論と介入（`policy`，`policy_teleop`） | <span class="status status--verified">Hardware-verified</span> |
 | LeRobot のcheckpoint（`roboloom.policy.lerobot:load`），`lerobot-train` | <span class="status status--mock">Mock only</span>（PiPER＋Pika） |
 | [推論のepisodeごとの手数集計と，方策の途中停止時の破棄](../policy/run.md#rate-and-steps) | <span class="status status--mock">Mock only</span> |
+| [traceback を含む node ごとの log file と，controller の状態の `hook_error`・`log`](../policy/custom.md#output) | <span class="status status--mock">Mock only</span> |
 | [評価datasetの方策とcheckpointのmetadata](../policy/run.md#policy-metadata) | <span class="status status--mock">Mock only</span> |
 | [同期推論後の観測の鮮度と，chunkの途中破棄の表示](configuration/policy.md#inference) | <span class="status status--mock">Mock only</span> |
 | RealSense | <span class="status status--verified">Hardware-verified</span> |

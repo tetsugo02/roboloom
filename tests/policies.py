@@ -1,5 +1,6 @@
 """Policies the dataflow tests load by reference ("policies:creep"); tests/ is on PYTHONPATH."""
 
+import logging
 import time
 
 import numpy as np
@@ -54,6 +55,49 @@ class Flaky(Creep):
 
 def flaky() -> Flaky:
     return Flaky()
+
+
+class CrashError(BaseException):
+    """Not an Exception: the policy node does not catch it and dies."""
+
+
+class Loud(Creep):
+    """Prints and logs. Its first inference raises, its second takes the node down."""
+
+    def __init__(self) -> None:
+        super().__init__(horizon=1)
+        self.raised = False
+
+    def reset(self) -> None:
+        print("loud: printed", 1)
+        logging.getLogger("loud").info("logged %d", 1)
+
+    def infer(self, observation: dict) -> np.ndarray:
+        if self.raised:
+            raise CrashError("gone in the second episode")
+        self.raised = True
+        # the text of a node failure in dora.log: must not be taken for one
+        raise KeyError("model server exited with code 7")
+
+
+def loud() -> Loud:
+    return Loud()
+
+
+class BadEvents:
+    """An event-only hook whose handlers raise."""
+
+    def requirements(self):
+        from roboloom.hooks import Requirements
+
+        return Requirements()
+
+    def on_event(self, event) -> None:
+        raise RuntimeError(f"no handler for {event.kind}")
+
+
+def bad_events() -> BadEvents:
+    return BadEvents()
 
 
 class Gate:

@@ -205,6 +205,10 @@ def load(checkpoint: str) -> MyPolicy:
 - `infer` or `reset` raising during an episode: the controller turns `failed`, the
   followers hold, the episode is discarded (`EpisodeFailed`). After `stop`/`discard`
   the policy is `ready` again; the error stays on its row until the next `start`.
+- Debugging your own policy: its `print` and `logging` output (from INFO) and the tracebacks of
+  `load`, `bind`, `reset`, `infer` and hooks are in `<policy controller>.log` in the run's log
+  directory (Mock only; [configuration.md](configuration.md#logs)). `status()` names the file
+  as `log` after a failure. With `backend: server` the policy prints in the server's terminal.
 
 ## Running
 
@@ -334,14 +338,16 @@ class SessionHook(Hook):
 - Each hook has one ordered event worker; its methods never overlap. Start barrier
   waits 60 s, ControlChanged/PolicyRestarted barriers budget_ms * 10, for step hooks
   only. EpisodeEnded is async, after orphaned inference waits (10 s cap). Next start
-  queues behind it; a 60 s timeout refuses start. Event errors are logged, not fatal.
+  queues behind it; a 60 s timeout refuses start. Event errors are logged and counted
+  in `hook_errors`, not fatal.
   Shutdown drains 60 s then workers close when finished. Protect state shared with async
   infer using the policy's own lock (the hook lock does not serialize infer).
 - Events: EpisodeStarted, EpisodeEnded (stopped/discarded/failed/estop/released/
   interrupted/shutdown), ControlChanged (takeover/handback), PolicyRestarted
   (handback/stale_recovered), ObservationStale. Base on_event routes to on_<kind>.
 - Remote capabilities protocol 2 forwards lifecycle events only through RemoteEvents
-  under the inference call lock. Server step_hooks refuse connect: local factory or
+  under the inference call lock. A handler that raises on the server is logged in the
+  server's terminal, not counted in `hook_errors`. Server step_hooks refuse connect: local factory or
   backend: process. Older servers have no events. from: policy + writes + server is
   refused at config load.
 - Record `action.filtered` only for YAML writing claims; see [recording](recording.md).

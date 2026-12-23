@@ -226,6 +226,8 @@ def controller(f: dict) -> tuple[str, Text]:
                     "policy",
                     "slow_inference",
                     "stale_drops",
+                    "hook_error",
+                    "log",
                 ),
             )
         )
@@ -237,6 +239,10 @@ def controller(f: dict) -> tuple[str, Text]:
         detail = joined([detail, Text("home pose: ") + Text(f"{f['home']}.yaml", HOME)])
     if f.get("sync_timeout"):
         detail = joined([detail, Text("teleop sync timed out", style=WATCH)])
+    if hook_error := f.get("hook_error"):
+        detail = joined([detail, Text(f"hook error: {hook_error}", style=WATCH)])
+    if log := f.get("log"):  # where the tracebacks are
+        detail = joined([detail, f"log: {log}"])
     return state, detail
 
 

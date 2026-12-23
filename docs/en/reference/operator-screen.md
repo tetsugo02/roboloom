@@ -223,7 +223,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Saving | By default, `record` saves automatically, and `infer` saves automatically when given a task. Stop can end an episode early and apply the same save policy |
 | Save confirmation | After the time limit, step limit, or Stop, `--confirm` shows `STOPPED — save or discard` and any quality warnings. Choose Save, `Save success`, `Save failure`, or Discard. Resolve the episode before starting or using teleop. A save counts when written or queued. <span class="status status--mock">Mock only</span> |
 | Discard | Confirm Discard to drop the current episode during recording or while waiting for a save decision. The same episode number is prepared again, with an automatic home move when configured. <span class="status status--mock">Mock only</span> |
-| Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
+| Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason and the path of the policy's log file, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
 | Detail | Description |
 | --- | --- |
@@ -278,6 +278,8 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- | --- |
 | `hook_ms` <span class="status status--mock">Mock only</span> | ms | Total step-hook time in the latest period |
 | `hook_max_ms` <span class="status status--mock">Mock only</span> | ms | Largest total this episode |
-| `hook_errors` <span class="status status--mock">Mock only</span> | count | Step errors and barrier failures counted by on_error |
+| `hook_errors` <span class="status status--mock">Mock only</span> | count | Step errors, barrier failures and exceptions of event handlers this episode |
+| `hook_error` <span class="status status--mock">Mock only</span> | — | The last error of each hook that had one: `<hook>: <error>` |
+| `log` <span class="status status--mock">Mock only</span> | path | The node's log file, with the tracebacks. Present after a policy failure, a refused start or takeover, or a hook error |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | Hook calls exceeding their measured budget |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | Periods changed by the chain this episode (policy and teleop) |

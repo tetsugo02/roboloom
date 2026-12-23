@@ -102,7 +102,7 @@ frameの読み出しが失敗したとき（`sdk` のbackendは，FFmpegがframe
 | 読み出しの失敗が続くときは最初の1回 | `<name>: frame read failed: <error> (read errors <n>)` |
 | nodeの終了時（何か破棄していれば） | `<name>: closing; bands <b>, seams <s>, read errors <e>, recoveries <r>` |
 
-`dora.log` に動作中のnodeのstderrが残るのは，nodeが失敗したときだけです．doraはそれを実行用の一時的なdataflow directoryに置き，終了時に消します．`digit.log` にはこれらの行が残ります．
+`dora.log` に動作中のnodeのstderrが残るのは，nodeが失敗したときだけです．doraはそれを実行用の一時的なdataflow directoryに置き，終了時に消します．`digit.log` には，その実行の全てのDIGITの行がまとまって残ります．sensorごとの `<name>.log` にも同じ行が入ります．
 
 ここまでの検証：しきい値は記録済みのRakuda2のDIGIT frame 36,524枚で選びました．rollしたframeと貼り付けられた帯をすべて検出し，seamのないframeは検出しません．開き直しの経路はfake deviceでのみ試験しています．実機で確かめるまで，この機能は模擬のみです．
 

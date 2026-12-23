@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import os
 import queue
 import shutil
@@ -21,6 +22,7 @@ from roboloom.control.trace import FollowerTrace
 from roboloom.controllers.base import Controller, FollowerView
 from roboloom.controllers.policy import PolicyController
 from roboloom.controllers.teleop import teleop_mode
+from roboloom.core import node_log
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.core.source import Source
 from roboloom.core.status import GcPauses, StatusReporter, format_free_gb
@@ -68,6 +70,8 @@ def _events(node) -> list[tuple[str | None, Envelope | None]]:
     `_event`, where tests patch it."""
     return _batch_events(node, take=_event)
 
+
+log = logging.getLogger("roboloom.runtime.node")  # __name__ is __main__ in a node
 
 READY = ("following", "ready", "running")  # controller states that may start an episode
 MAX_FAILED_SAVES = 2
@@ -181,7 +185,8 @@ def controller_warning(
                 f"align the leader with the follower, then retry {retry}"
             )
         if state == "failed":  # e.g. the policy did not load: waiting does not help
-            return f"{name}: controller failed: {fields.get('error') or 'see its log'}"
+            why = fields.get("error") or "see its log"
+            return node_log.with_log(f"{name}: controller failed: {why}", fields)
         if state == "follower_fault":
             if str(fields.get("stopped_by", "")).endswith(" silent"):
                 return f"{name}: no recent follower status; wait and retry {retry}"
@@ -582,6 +587,7 @@ def _prepare(node, work, on_event=None) -> bool:
             work()
         except BaseException as exc:  # noqa: BLE001 - raised below, on the node's thread
             failure.append(exc)
+        node_log.recapture()  # a policy may have set up logging for itself
 
     worker = threading.Thread(target=run, name="prepare", daemon=True)
     worker.start()
@@ -1115,7 +1121,8 @@ def _policy(node, controller: PolicyController):
         )
         if not loaded:  # quit while loading
             return
-    except Exception as exc:  # noqa: BLE001 - shown on the operator screen; start refused
+    except Exception as exc:  # shown on the operator screen; start refused
+        log.exception("loading the policy failed")
         controller.state, controller.error = "failed", f"loading the policy: {exc}"
     commands: deque[int] = deque(
         maxlen=1000
@@ -1124,6 +1131,7 @@ def _policy(node, controller: PolicyController):
     stopped = ""  # why the running episode was stopped: a silent follower
     tick_done_ns: int | None = None
     sync_outputs = controller.sync_outputs()
+    log_path = node_log.path_for(controller.name)
     while True:
         for event_id, msg in _events(node):
             if _quit(event_id, msg):
@@ -1209,13 +1217,15 @@ def _policy(node, controller: PolicyController):
                 except (
                     RuntimeError
                 ) as exc:  # refused: shown on the screen, the followers hold
+                    log.warning("%s refused", command, exc_info=True)
                     if command == "start":
                         controller.refuse_start(
                             msg.payload.get("id"), controller.error or f"start: {exc}"
                         )
                     else:
                         controller.error = f"{command}: {exc}"
-                except Exception as exc:  # noqa: BLE001 - e.g. the policy's reset() raised
+                except Exception as exc:  # e.g. the policy's reset() raised
+                    log.exception("%s failed", command)
                     controller.fail(f"{command}: {type(exc).__name__}: {exc}")
             elif event_id == "tick":
                 now = time.monotonic_ns()
@@ -1238,7 +1248,8 @@ def _policy(node, controller: PolicyController):
                     began_tick = now
                     try:
                         sent = controller.tick()
-                    except Exception as exc:  # noqa: BLE001 - a bad policy output stops the episode
+                    except Exception as exc:  # a bad policy output stops the episode
+                        log.exception("the policy stopped the episode")
                         controller.fail(f"{type(exc).__name__}: {exc}")
                         sent = {}
                     done_tick = time.monotonic_ns()
@@ -1259,6 +1270,12 @@ def _policy(node, controller: PolicyController):
             fields["command_hz"] = len([t for t in commands if now - t < 1e9])
             if stopped:
                 fields["stopped_by"] = stopped
+            # what these say in one line is in the log with its traceback
+            if log_path is not None and (
+                fields.get("hook_errors")
+                or (fields.get("error") and fields["state"] != "stale_observation")
+            ):
+                fields["log"] = str(log_path)
             level = (
                 "error"
                 if fields.get("state") == "failed"
@@ -1568,8 +1585,11 @@ def main() -> None:
     from dora import Node
 
     name, path = sys.argv[1:3]
+    output = node_log.install(name)
     cfg = config_from_env(path, os.environ)
     node = Node()
+    if output is not None:
+        output.capture_logging()  # after Node(), which may set up logging itself
     if name == "session":
         _session(node, cfg)
     elif name == "recorder":

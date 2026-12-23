@@ -62,11 +62,28 @@ DIGITを入力とする学習済み方策を，DIGITなしでそのまま使え�
 
 ## When the policy fails during an episode { #failures }
 
-- `infer` や `reset` が例外を出すと，controllerは指令を止めて `failed` になり，followerは保持します．理由は画面のcontrollerの行に出ます．
+- `infer` や `reset` が例外を出すと，controllerは指令を止めて `failed` になり，followerは保持します．理由は画面のcontrollerの行に出ます．traceback が入っている方策の log file の path（`log`）も並びます．
 - `roboloom infer`，`Session.record`，操作画面の時間指定の実行は，そのepisodeを破棄します（保存しません）．`Session.record` は `EpisodeFailed` を上げます．
 - `stop` か `discard` でepisodeを終えると，方策は `ready` に戻ります．再起動は要りません．次の `start` は `policy.reset()` から始めます．理由の表示は次の `start` まで残ります．
 - 読み込めなかった方策（`bind` の例外を含む）は `failed` のままです．直してから起動し直してください．
 - followerがFAULTかESTOPになったepisodeも，同じく破棄します．
+
+### What the policy prints and logs { #output }
+
+<span class="status status--mock">Mock only</span>
+
+node ごとに，実行の log directory（設定の隣の `logs/<dataset name>-<time>/`）に `<node>.log` を書きます．方策の controller の名前が `policy` なら `policy.log` です．
+
+| file に入るもの | 補足 |
+| --- | --- |
+| `print` など，`sys.stdout` と `sys.stderr` に書いたもの | 行ごとに時刻が付く |
+| `logging` | `INFO` から．もっと細かく残すには，自分の logger の level を変える：`logging.getLogger("my_policy").setLevel(logging.DEBUG)` |
+| traceback | `load`，`bind`，`reset`，`infer`，hook の例外．episode が続く場合も残る．hook の step が毎周期同じ失敗をするときは，episode ごとに1回だけ残す |
+
+- 方策の中の `logging.basicConfig()` は効きません．node が，方策を読み込む前に logging を設定しているためです．`force=True` を付けたときと `logging.config.dictConfig()` では，その設定が効きます．file には，方策の読み込みが終わると再び `logging` が入ります．それまでの記録は，その設定の出力先にだけ出ます．logging の設定は読み込みの中で済ませてください．`reset` や `infer` で変えると，file に入らなくなることがあります．
+- 行は queue に入れ，別の thread が書きます．disk が遅くても指令は遅れません．queue が一杯になると行を捨て，捨てた数を file に書きます．
+- file が 10 MB に達すると `<node>.log.1` に移します．残すのは1つだけです．
+- C の library や子 process の出力は入りません．[`backend: server`](remote.md) では，方策の出力は server の terminal に出ます．
 
 ## History, joints left alone, and fresh samples { #hold }
 

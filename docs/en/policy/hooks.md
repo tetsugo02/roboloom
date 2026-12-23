@@ -97,7 +97,7 @@ hooks:
 
 1. Validate the configuration with `roboloom validate <robot> --with policy --with policy_teleop --mock`.
 2. Launch a mock policy episode and try takeover and handback. Steps run only during an episode; plain joint teleop/record nodes keep hooks disabled.
-3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_over`, `filtered` and the per-hook episode-end log (`ms`, `max_ms`, `errors`, `over`, `changed`, `notes`).
+3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
 4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`.
 
 See [configuration tables](../reference/configuration/policy.md#hooks), [Python API](../reference/python-api/policy.md#hooks), and [where hooks run](../explanation/hooks.md).

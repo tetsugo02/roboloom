@@ -12,6 +12,7 @@ from typing import Literal, cast
 
 from ..config import CONFIG_FILE, RobotConfig
 from ..controllers.teleop import teleop_mode
+from ..core.node_log import with_log
 from ..core.traits import ending_note
 from ..errors import Cancelled
 from ..runtime.node import (
@@ -247,8 +248,9 @@ class SessionBackend:
             for node in controllers:
                 fields = node.fields
                 if fields.get("state") == "failed":
+                    why = fields.get("error") or "see its log"
                     problems.append(
-                        f"{node.name}: controller failed: {fields.get('error') or 'see its log'}"
+                        with_log(f"{node.name}: controller failed: {why}", fields)
                     )
                 diff, tolerance = fields.get("worst_diff"), fields.get("tolerance")
                 if not alignment and (

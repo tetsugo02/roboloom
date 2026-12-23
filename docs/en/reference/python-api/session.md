@@ -63,7 +63,8 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   - To decide from a script, call `s.close(release=True)` (release) or `s.close(release=False)` (hold).
 - A `KeyboardInterrupt` leaving the `with` block calls `abort()` and propagates the interrupt. `launch()` also aborts if interrupted while starting the dataflow. <span class="status status--mock">Mock only</span>
 - Logs are kept in `logs/<dataset name>-<time>/` next to the configuration file (for example `logs/rakuda2-digit-20261102-101500/`).
-  - `dora.log`
+  - `dora.log`: dora's messages, with the output of a node that died
+  - `<node>.log`: what each node printed and logged, with [tracebacks](../../policy/custom.md#output) (10 MB, then `<node>.log.1`). A node that printed nothing has none. A node named `dora`, `digit` or `rerun-server` writes `<node>-node.log`. <span class="status status--mock">Mock only</span>
   - The leader trace
   - The location is available as `s.log_dir`.
 

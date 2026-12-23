@@ -62,11 +62,28 @@ Package updates do not overwrite existing project configurations. `roboloom init
 
 ## When the policy fails during an episode { #failures }
 
-- When `infer` or `reset` raises, the controller stops sending commands and turns `failed`; the followers hold. The reason shows on the controller's row of the screen.
+- When `infer` or `reset` raises, the controller stops sending commands and turns `failed`; the followers hold. The reason shows on the controller's row of the screen, with the path of the policy's log file (`log`), which has the traceback.
 - `roboloom infer`, `Session.record` and the timed runs of the operator screen discard that episode (it is not saved). `Session.record` raises `EpisodeFailed`.
 - Once `stop` or `discard` has ended the episode, the policy is `ready` again. No restart is needed: the next `start` begins with `policy.reset()`. The reason stays on the screen until that `start`.
 - A policy that did not load (including a `bind` that raised) stays `failed`. Fix it and launch again.
 - An episode in which a follower latched FAULT or ESTOP is discarded in the same way.
+
+### What the policy prints and logs { #output }
+
+<span class="status status--mock">Mock only</span>
+
+Each node writes `<node>.log` in the run's log directory (`logs/<dataset name>-<time>/` next to the configuration). For a policy controller named `policy` that is `policy.log`:
+
+| Goes into the file | Notes |
+| --- | --- |
+| `print` and everything else written to `sys.stdout` or `sys.stderr` | With the time of each line |
+| `logging` | From `INFO`. For more, set your own logger's level: `logging.getLogger("my_policy").setLevel(logging.DEBUG)` |
+| Tracebacks | Exceptions of `load`, `bind`, `reset`, `infer` and hooks, also those the episode survives. A hook step that fails the same way every period logs its traceback once per episode |
+
+- `logging.basicConfig()` in a policy changes nothing, because the node has set up logging before it loads the policy. With `force=True`, or with `logging.config.dictConfig()`, your setup applies. The file gets `logging` again once the policy has loaded; until then records go only where your setup sends them. Set up logging while loading: a change in `reset` or `infer` can end the copy.
+- A line is queued and written by another thread, so a slow disk does not delay the commands. If the queue is full, lines are dropped and the file says how many.
+- A file that reaches 10 MB becomes `<node>.log.1`; one of those is kept.
+- The output of C libraries and child processes is not in the file. With [`backend: server`](remote.md) the policy prints in the server's terminal.
 
 ## History, joints left alone, and fresh samples { #hold }
 

@@ -63,7 +63,8 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   - scriptから決めるときは `s.close(release=True)`（脱力）または `s.close(release=False)`（保持）を呼ぶ．
 - `KeyboardInterrupt` で `with` を抜けるときは `abort()` を呼び，例外を伝えます．dataflow の起動中に中断された `launch()` も `abort()` を呼びます． <span class="status status--mock">Mock only</span>
 - logは，設定fileの隣の `logs/<dataset name>-<time>/` に残ります（例：`logs/rakuda2-digit-20261102-101500/`）．
-  - `dora.log`
+  - `dora.log`：dora のmessageと，異常終了したnodeの出力
+  - `<node>.log`：各nodeの `print` と `logging` の出力と，[traceback](../../policy/custom.md#output)（10 MB で `<node>.log.1` に移す）．何も出力しなかったnodeのfileはない．名前が `dora`，`digit`，`rerun-server` のnodeは `<node>-node.log` に書く． <span class="status status--mock">Mock only</span>
   - leader のtrace
   - 場所は `s.log_dir` で分かります．
 

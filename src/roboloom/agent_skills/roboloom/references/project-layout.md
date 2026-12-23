@@ -29,7 +29,7 @@ device. Other robots (PiPER, Pika) have no template: write their configuration b
                              gravity_tuning_<side>.yaml, follower_<side>.yaml
     poses/<follower>/<name>.yaml   saved home poses (roboloom capture-pose)
     my_policy.py             optional: policies found without PYTHONPATH
-    logs/                    <dataset>-<time>/dora.log, *_trace.npz, last_launch.yaml
+    logs/                    <dataset>-<time>/dora.log, <node>.log, *_trace.npz, last_launch.yaml
     datasets/                LeRobotDatasets (output is relative to config.yaml)
 ```
 

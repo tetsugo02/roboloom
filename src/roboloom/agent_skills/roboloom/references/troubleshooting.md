@@ -6,6 +6,9 @@ The CLI prints user-actionable errors as `error: <message>` without a traceback
 message. Errors raised inside a node (driver, recorder, missing package) reach the caller
 as `SessionError` "<nodes> failed: restart required; log <path>" or "the dataflow exited (<code>); log
 <path>" with diagnostic lines. Find the full `dora.log` under `.roboloom/<robot>/logs/<dataset>-<time>/`.
+The same directory has `<node>.log` per node: its `print` and `logging` output and the
+tracebacks, also of errors that do not end the node (Mock only). Failure messages of a policy
+end with `; log <path>`: read that file first.
 
 **Never fix an error by** raising limits, currents, `max_speed`, `max_jump` or Current
 Limits; setting `allow_unvalidated: true`; editing `registers` to match the motors;
@@ -59,7 +62,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `only ... GB free on the dataset's disk (min_free_gb ...)` | Free space is below the configured limit | Free space on the dataset's filesystem. `wait_ready()` continues once the recorder reports enough space. Retry a direct `start` after freeing space. `min_free_gb: 0` disables the limit |
 | `the last N saves failed (...)` | Two or more consecutive saves failed | `wait_ready()` raises as soon as it observes the limit. Fix the cause and restart recording into the same dataset to retry retained spool episodes. An already queued save that succeeds can still reset the counter |
 | `EpisodeFailed: <controller> failed during the episode: ...` | A controller reported failure and the episode was discarded | Read the error. A policy that failed during an episode can be ready again after it ends. A policy that failed to load requires a restart |
-| `<policy> stopped during the episode: ...` | The policy stopped unexpectedly or refused its start after recording began. The episode was discarded (Mock only) | Read the reason in the error, such as a silent follower or an exception in `infer`. Resolve it before starting another episode |
+| `<policy> stopped during the episode: ...` | The policy stopped unexpectedly or refused its start after recording began. The episode was discarded (Mock only) | Read the reason in the error, such as a silent follower or an exception in `infer`; the traceback is in the file after `; log`. Resolve it before starting another episode |
+| `hook_errors` above 0, `hook error: <hook>: <error>` | A hook's `step`, event handler or barrier failed. With `on_error: pass` or `hold`, and for every event handler, the episode goes on (Mock only) | The traceback is in `<policy controller>.log`, once per distinct step error and episode |
 | `stale_observation`, rising `stale_drops` | The named observed source exceeded its `max_age_ms`. The policy holds until fresh samples return. `stale_drops` counts interrupted chunks in the episode (Mock only) | Check the source's sample delivery and capture timestamps. The controller resets and resumes on fresh samples |
 | `slow_inference` / `slow inference: ... > max_age_ms.<source> ...` | The last sync inference exceeded the tightest observed age limit. Sync inference blocks sample receipt and the command loop. A queued chunk discounts that block, while a new inference still needs fresh samples (Mock only) | Use `inference: async` if the policy must keep receiving samples and sending commands during a slow inference |
 | `EpisodeFailed: <follower> is FAULT` / `EpisodeFailed: <follower> is ESTOP` | A follower latched during the episode; the episode was discarded | Resolve the reported cause, then quit and restart |
@@ -72,7 +76,7 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `move the leader: <joint> differs by D (tolerance T)` (state `aligning`) | Leader not within `alignment_tolerance` of the follower | The user moves the leader to the follower's pose and retries. Do not widen the tolerance, except per joint for a gripper that holds an object (it cannot close to a squeezed leader): `alignment_tolerance` on that entry of `joints` |
 | `the follower is not at the leader:` | Follower lagging (speed/range limits) | Hold the leader still near the follower, retry |
 | `waiting: <reason>` / `not ready after 30 s:` | Plain `record` or `infer` is waiting for readiness, or `wait_ready` reached its timeout | Address the reported reason. `wait_ready(on_wait=...)` lets Python callers display that reason during the wait |
-| `controller failed:` | E.g. the policy did not load or `bind` raised | Read the error; waiting does not help |
+| `controller failed:` | E.g. the policy did not load or `bind` raised | Read the error and the traceback in the file after `; log`; waiting does not help |
 | `<nodes> failed: restart required` | A node exited while the dataflow is still running | Stop, Save, and Discard still work while the recorder is alive. The operator screen requests Stop once for a manual recording. Resolve the stopped episode, quit, and restart after fixing the cause. Release and ESTOP remain available (Mock only) |
 | `<follower> latched <MODE> (<reason>): restart required` | A follower reported `FAULT`, `ESTOP`, or `RELEASED`. The reason appears when available | Start, Home, Teleop, and Policy are disabled. Resolve any open episode as permitted, quit, and restart after fixing the cause (Mock only) |
 | `the recorder failed: restart required` | The recorder exited and cannot handle Stop, Save, or Discard | Quit and restart after fixing the cause (Mock only) |

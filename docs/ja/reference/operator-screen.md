@@ -223,7 +223,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 保存 | 既定では `record` は自動で保存し，`infer` はtaskがある場合に自動で保存する．Stopでepisodeを早く終えた場合も，同じ保存方針を適用する |
 | 保存確認 | 時間・step 数・Stop で episode が止まると，`--confirm` では `STOPPED — save or discard` と品質の警告があればその内容を表示する．Save・`Save success`・`Save failure`・Discard から選ぶ．開始や teleop の前に保存か破棄を済ませる．書き込み完了時か保存待ちに入った時点で回数に数える． <span class="status status--mock">模擬のみ</span> |
 | Discard | 記録中または保存の判断を待つ間に Discard を確定すると episode を破棄する．同じ episode 番号を再び準備し，home の指定があれば自動で初期姿勢へ移動する <span class="status status--mock">Mock only</span> |
-| 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由をlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
+| 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由と，方策のlog fileのpathをlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
 | Detail | 説明 |
 | --- | --- |
@@ -278,6 +278,8 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- | --- |
 | `hook_ms` <span class="status status--mock">Mock only</span> | ms | 直近の周期の step hook の合計時間 |
 | `hook_max_ms` <span class="status status--mock">Mock only</span> | ms | この episode の合計時間の最大値 |
-| `hook_errors` <span class="status status--mock">Mock only</span> | count | `on_error` で処理した step error と barrier failure の数 |
+| `hook_errors` <span class="status status--mock">Mock only</span> | count | この episode の step error，barrier failure，event handler の例外の数 |
+| `hook_error` <span class="status status--mock">Mock only</span> | — | error があった hook ごとの最後の error：`<hook>: <error>` |
+| `log` <span class="status status--mock">Mock only</span> | path | traceback が入っている，その node の log file．方策の失敗，開始や teleop への切り替えの拒否，hook の error の後に出る |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | measured budget を超えた hook call の数 |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | この episode で chain が変更した周期数（policy と teleop） |

@@ -97,7 +97,7 @@ hooks:
 
 1. `roboloom validate <robot> --with policy --with policy_teleop --mock` で configuration を確かめます．
 2. mock の policy episode を起動し，takeover と handback を試します．step は episode 中だけです．通常の joint teleop/record node では無効です．
-3. `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_over`，`filtered` と，episode-end log の hook 別 `ms`，`max_ms`，`errors`，`over`，`changed`，`notes` を確かめます．
+3. 画面で `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_error`，`hook_over`，`filtered` を確かめます．方策の [log file](custom.md#output) には，episode の終わりに hook ごとの1行（`ms`，`max_ms`，`errors`，`last_error`，`over`，`changed`，`notes`）が入り，error の traceback も残ります．
 4. dataset の `action.filtered` を確かめます．float32 `[1]` で，行内の全 command/follower の OR です．YAML に空でない hook `writes` がある場合だけ column が存在します．
 
 [configuration table](../reference/configuration/policy.md#hooks)，[Python API](../reference/python-api/policy.md#hooks)，[hook の実行位置](../explanation/hooks.md)を参照してください．

@@ -719,6 +719,7 @@ class PolicyController(Controller):
                 try:
                     sent = c.update(intent, {f: views[f] for f in c.followers})
                 except HookError as exc:
+                    log.exception("a hook stopped the episode")
                     self.fail(str(exc))
                     return {}
                 out.update(sent)
@@ -968,13 +969,13 @@ class PolicyController(Controller):
         self.stale_drops = 0
         self._settle()
         started_at, t0 = time.time(), time.monotonic()
+        self.hooks.reset_stats()  # before the event: its errors count for this episode
         # The barrier queues behind the preceding EpisodeEnded on each step hook.
         self.hooks.emit(
             EpisodeStarted(task, episode_index, self.dataset_root, started_at),
             rate_hz=self.rate_hz,
         )
         self.policy.reset()
-        self.hooks.reset_stats()
         self.task, self.episode_index, self.running = task, episode_index, True
         self._clear()
         self.stale, self.error = False, ""
@@ -1268,6 +1269,7 @@ class PolicyController(Controller):
                     ),
                 )
             except HookError as exc:
+                log.exception("a hook stopped the episode")
                 self.fail(str(exc))
                 return {}
             if now_ns is None:

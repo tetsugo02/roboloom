@@ -226,7 +226,14 @@ limit; on the `run` screen keep max `work` ≤ ~70 % of the period; otherwise lo
 ## Logs
 
 `logs/<dataset>-<time>/` next to `config.yaml`: `dora.log`, `<leader>_trace.npz`,
-`<follower>_trace.npz`. `Session.log_dir` gives the path.
+`<follower>_trace.npz`, `digit.log` with DIGITs. `Session.log_dir` gives the path.
+
+`<node>.log` (Mock only): what each node printed and logged (`logging` from INFO) and its
+tracebacks, e.g. `policy.log` for a policy's own `print`. It moves to `<node>.log.1` at 10 MB.
+A silent node has no file. `logging.basicConfig()` in node code has no effect; set the level of
+your own logger for DEBUG lines. A policy that must set up logging itself (`force=True`,
+`dictConfig`) does it while loading: the node adds its file again after the load, not after
+`reset` or `infer`. A node named `dora`, `digit` or `rerun-server` writes `<node>-node.log`.
 
 ### Image storage
 

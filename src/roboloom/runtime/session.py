@@ -42,6 +42,7 @@ from ..config import (
 )
 from ..control.homing import available_homes
 from ..controllers.policy import PolicyController
+from ..core.node_log import with_log
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
 from ..operator import Operator
@@ -1012,12 +1013,19 @@ class Session:
                 ):
                     reason = fields.get("stopped_by") or fields.get("error") or ended
                     raise EpisodeFailed(
-                        f"{name} stopped during the episode: {reason or 'see its log'}"
+                        with_log(
+                            f"{name} stopped during the episode: "
+                            f"{reason or 'see its log'}",
+                            fields,
+                        )
                     )
             if fields.get("state") == "failed":
                 raise EpisodeFailed(
-                    f"{name} failed during the episode: "
-                    f"{fields.get('error') or 'see its log'}"
+                    with_log(
+                        f"{name} failed during the episode: "
+                        f"{fields.get('error') or 'see its log'}",
+                        fields,
+                    )
                 )
         for name in self.cfg.followers:
             fields = status.get(name, {}).get("fields", {})
