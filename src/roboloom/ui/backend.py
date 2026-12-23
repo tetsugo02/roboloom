@@ -117,6 +117,7 @@ class SessionBackend:
         self._recording = False
         self._rec_started: float | None = None
         self._index = 0
+        self._task = ""  # the open episode's; of no meaning without one (`_episode`)
         # the plan's open episode in the dataset, as it stood when the episode started
         self._dataset: int | None = None
         self._first_prepare = True
@@ -292,7 +293,9 @@ class SessionBackend:
                 elapsed = max(0.0, now / 1e9 - self._rec_started)
             rows = recorder.get("rows")
             task = plan.task if plan is not None else ""
-            if recording or stopped:
+            if self._episode and self._task:
+                task = self._task
+            elif recording or stopped:
                 task = str(recorder.get("task") or task)
             saved = int(recorder.get("episodes") or 0)
             dataset = self._dataset
@@ -641,6 +644,7 @@ class SessionBackend:
             if plan is None:
                 session.wait_ready(10)  # e.g. the last episode is still being saved
                 session.start(task)
+                self._task = task
                 self._episode = self._recording = True
                 self._phase = "recording"
             else:
@@ -648,10 +652,14 @@ class SessionBackend:
                 self._discard_requested = False
                 session.wait_ready(120)
                 dataset = dataset_index(session) if self._saves else None
-                session.start(plan.task)
+                typed = task.strip()  # for this episode only
+                task = typed or plan.task
+                session.start(task)
+                if typed and not self._saves:
+                    self._log(f"{NOT_SAVED}; {typed!r} goes to the policy only", "warn")
                 began = time.monotonic()
                 with self._lock:
-                    self._dataset = dataset
+                    self._task, self._dataset = task, dataset
                     self._episode = self._recording = True
                     self._rec_started = began
                 running = True

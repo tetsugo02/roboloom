@@ -829,6 +829,106 @@ def test_a_run_that_saves_nothing_says_so_from_the_start(tmp_path, recording, sa
         backend.shutdown()
 
 
+def _recording(notices: Notices, backend: SessionBackend, command: str) -> Snapshot:
+    """Submit a start and return the first snapshot of its episode."""
+    since = len(notices.items)
+    backend.submit(command)
+    shown = notices.wait(
+        lambda n: isinstance(n, Snapshot) and n.state == "recording", since=since
+    )
+    assert isinstance(shown, Snapshot)
+    return shown
+
+
+def _ended(notices: Notices, backend: SessionBackend, command: str) -> Snapshot:
+    since = len(notices.items)
+    backend.submit(command)
+    shown = notices.wait(ready, since=since)
+    assert isinstance(shown, Snapshot)
+    return shown
+
+
+def test_a_typed_task_is_that_of_one_episode_of_the_plan(tmp_path):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("task", 30, 5)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        # the task shows before the recorder has reported it, and only for its episode
+        assert _recording(notices, backend, "start other").task == "other"
+        assert _ended(notices, backend, "stop").task == "task"
+        notices.wait(
+            lambda n: isinstance(n, LogEvent) and "episode 0: 'other'" in n.text
+        )
+        assert _recording(notices, backend, "start").task == "task"
+        assert _ended(notices, backend, "stop").task == "task"
+        # an episode repeated after a discard has the plan's task again
+        assert _recording(notices, backend, "start  third ").task == "third"
+        assert _ended(notices, backend, "discard").task == "task"
+        assert _recording(notices, backend, "start").task == "task"
+        _ended(notices, backend, "stop")
+        assert session.started == ["other", "task", "third", "task"]
+        assert (session.saved, session.discarded) == (3, 1)
+
+        session.refuse = True
+        since = len(notices.items)
+        backend.submit("start refused")
+        refused = notices.wait_phase(
+            "operation refused; retry when ready", "start", since=since
+        )
+        assert refused.task == "task" and session.started[-1] == "task"
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("decision", ["save", "discard"])
+def test_a_typed_task_stays_until_its_episode_is_decided(tmp_path, decision):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("task", 30, 2, confirm=True)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start other")
+        backend.submit("stop")
+        stopped = notices.wait_phase("stopped: save or discard (episode 1/2)", decision)
+        assert stopped.task == "other"
+        assert _ended(notices, backend, decision).task == "task"
+    finally:
+        backend.shutdown()
+
+
+def test_a_typed_task_does_not_make_inference_save(tmp_path):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("inference", 30, 2, save=False)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+
+    def said() -> list[LogEvent]:
+        return [
+            n for n in notices.items if isinstance(n, LogEvent) and "'pick'" in n.text
+        ]
+
+    try:
+        notices.wait(ready)
+        assert not _recording(notices, backend, "start pick").saves
+        assert said() == [
+            LogEvent(f"{NOT_SAVED}; 'pick' goes to the policy only", "warn")
+        ]
+        _ended(notices, backend, "stop")
+        _recording(notices, backend, "start")  # nothing was typed: nothing to say
+        _ended(notices, backend, "stop")
+        assert session.started == ["pick", "inference"]  # the policy gets it
+        assert (session.saved, session.discarded) == (0, 2)
+        assert len([n for n in said() if n.level == "warn"]) == 1
+    finally:
+        backend.shutdown()
+
+
 def test_unsaved_inference_cannot_require_confirmation():
     with pytest.raises(ValueError, match="confirm requires a plan that saves"):
         RecordingPlan("inference", 1, save=False, confirm=True)

@@ -143,7 +143,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 
 | Operation | On the screen |
 | --- | --- |
-| `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose |
+| `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose. In `record` and `infer`, Start uses the task given at launch, and a task typed after `start` in the command input is that of this one episode; the next one, also after a Discard, has the launch task again. In an `infer` run without a task, a typed one goes to the policy only: the log says that nothing is saved <span class="status status--mock">Mock only</span> |
 | `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
 | `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
 | `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |

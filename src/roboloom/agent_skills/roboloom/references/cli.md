@@ -115,6 +115,9 @@ the exit dialog. Ctrl-C sends ESTOP immediately and quits with the followers hol
 even in a dialog or command input (Mock only). In `tune-gravity`, Ctrl-C opens the
 Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
 
+- In `record` and `infer`, `start <task>` typed in the command input gives that one
+  episode its task; Start, Space and plain `start` use the launch task. In an `infer` run
+  without a task the typed one reaches the policy, but nothing is saved (Mock only).
 - Submitting a command returns focus to the primary action. Esc closes completion
   first, then returns focus to the primary action while keeping the draft (Mock only).
 - Space activates the focused button. The primary action starts in hold or teleop and

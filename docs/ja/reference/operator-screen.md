@@ -143,7 +143,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 
 | 操作 | 画面での扱い |
 | --- | --- |
-| `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する |
+| `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する．`record` と `infer` の Start は，起動時に指定した task を使う．command 欄で `start` の後に task を書くと，その episode だけがその task になる．次の episode は，Discard の後のやり直しも含めて，起動時の task に戻る．task のない `infer` では，入力した task は方策に渡るだけで，保存しないことを log に出す <span class="status status--mock">模擬のみ</span> |
 | `stop` | 追従・記録を止める．保存か破棄を待つ episode に品質の警告がある場合は，状態 banner と Save・Discard の上に `Quality: ...` と表示する．各警告は停止時に log にも出る <span class="status status--mock">模擬のみ</span> |
 | `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)）．command 欄では [項目](../policy/evaluation.md#fields) も付けられる：`save failure cause=slip` <span class="status status--mock">模擬のみ</span> |
 | `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
