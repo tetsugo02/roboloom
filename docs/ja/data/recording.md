@@ -158,9 +158,10 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `controllers` | `save` を指示したときの各controllerの状態．方策では `infer_ms`・`infer_max_ms`（推論時間），`dropped`（非同期の推論で遅れて捨てた手数），`error`（そのとき [方策server](../policy/remote.md#restart) が切れていた場合も入る），`hook_errors` と `hook_error`（hook），`log`（error の後，その node の log file）など |
 | `controllers.<controller>.policy` | 読み込んだ方策のfactory，kwargs，fileのmetadata，または方策serverの接続設定．任意の `describe` の結果か `describe_error` も入る．[記録される方策のmetadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`，`note` | 評価の成否（`success`・`failure`．付けなければ `null`）とメモ |
+| `fields` | episodeに付けた名前と値．例：`{"object": "cup", "cause": "slip"}`（[条件と失敗の種類](../policy/evaluation.md#fields)）．付けなければ，このkeyはない <span class="status status--mock">模擬のみ</span> |
 
 - 成否は保存のときに付けます：Pythonの `save(label=...)`・`record(..., label=...)`（[評価の成否を残す](../policy/evaluation.md#labels)），操作画面のcommand欄や `--plain` の行入力で `save success`・`save failure`，別端末から `roboloom session save success`．
-- あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．`{"episode", "label", "labelled", "note"}` の行を追記し，読むときは同じepisodeの行をあとのものを優先して重ねます．行を書き換えることはありません．
+- あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．メモと `fields` も付けられます．`episode`，`label`，`labelled`（付けた時刻）と，あれば `note` と `fields` を持つ行を追記します．1つだけを変えたときも，行には変更後の成否・メモ・`fields` がすべて入ります．読むときは，同じepisodeの行をあとのものを優先して重ねます．行を書き換えることはありません．
 - `roboloom check-dataset` が，成否の数を表示します．
 - LeRobotはこのfileを読みません．学習には影響しません．保存に失敗したepisodeと破棄したepisodeの行はありません．
 - Pythonからは `roboloom.recording.episodes.read(...)` で読めます（[Python API：記録](../reference/python-api/recording.md)）．学習から除くepisodeを選ぶ例は [悪いepisodeを除く](check-and-train.md#excluding-episodes) にあります．

@@ -130,7 +130,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 | 呼び出し・項目 | 動作 |
 | --- | --- |
-| `save(timeout=300, *, label=None, note=None, wait=None)` | `wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
+| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`・`note`・`fields` は [episodeごとの記録](../../policy/evaluation.md#labels-python) に残る．`wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
 | `EpisodeResult.pending` | background保存では既定の `save()` と，保持するepisodeに対する `record()` が `pending=True`，`saved=False`，`index=None` の結果を返す．保存済みepisodeの番号は確定した結果から取得する． |
 | `wait_saves(timeout=None) -> list[EpisodeResult]` | このSessionで保存待ちに入れたepisodeの結果を，未回収の完了分も含めて受け付け順に集める．対象の保存がすべて終わってから，失敗があれば `SessionError` を上げる．`report["results"]` に成功分，`report["failures"]` に失敗分が入る．background保存の失敗報告では，`error` に全文，`cause` に例外の型とmessage，`kept` に保持したspoolのpathが入る．timeoutは `SessionError` になり，結果は後から取得できる． |
 | `pending_saves` | 保存中と保存待ちを合わせたrecorderの最新報告値． |
@@ -201,7 +201,7 @@ CLIでの指定は [CLI のsensor選択](../cli.md#sensor-selection) に，規�
   - 模擬
   - sensorの少ない簡単な機体
 - 動かせるfollowerは1台です．followerが複数ある設定は `Session` で動かします．
-- `save_episode()` は常に同期保存します．dataflow用のrecorder YAMLでbackground保存が有効な場合も同じです．
+- `save_episode(label=None, note=None, fields=None)` は常に同期保存します．dataflow用のrecorder YAMLでbackground保存が有効な場合も同じです．
 - 方策を `step(policy=...)` に直接渡せます．
   - ただし，方策やsensorが遅いと，制御の周期も遅れます．
 - 実機の Rakuda-2 は，`Session` で動かします．

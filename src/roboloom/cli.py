@@ -503,7 +503,8 @@ def main(argv: list[str] | None = None) -> None:
         "task",
         nargs="?",
         default="",
-        help="start: the task; home: the pose name; save: the episode's verdict (success or failure)",
+        help="start: the task; home: the pose name; save: the episode's verdict "
+        "(success or failure) and fields, quoted as one word: 'failure cause=slip'",
     )
     sess.add_argument(
         "changes",
@@ -515,13 +516,20 @@ def main(argv: list[str] | None = None) -> None:
     lab = sub.add_parser(
         "label",
         parents=[configured, devices],
-        help="give a saved episode its verdict (an evaluation's success or failure); "
-        "names a robot (its dataset, with --with/--without as recorded) or a dataset "
-        "directory",
+        help="give a saved episode its verdict (an evaluation's success or failure), a "
+        "note or named values; names a robot (its dataset, with --with/--without as "
+        "recorded) or a dataset directory",
     )
     lab.add_argument("episode", type=int, help="the episode's index in the dataset")
-    lab.add_argument("verdict", choices=LABELS)
+    lab.add_argument("verdict", nargs="?", choices=LABELS)
     lab.add_argument("--note", help="free text kept with the verdict")
+    lab.add_argument(
+        "--field",
+        action="append",
+        metavar="NAME=VALUE",
+        help="a named value kept with the episode, e.g. cause=slip (NAME= removes "
+        "it); may be repeated",
+    )
     serve = sub.add_parser(
         "serve-policy",
         help="serve a policy to a policy node with backend: server (--from its YAML)",
@@ -543,9 +551,16 @@ def main(argv: list[str] | None = None) -> None:
     skills.add_argument(
         "--force", action="store_true", help="replace a copy that differs"
     )
-    args = parser.parse_args(_with_config(list(sys.argv[1:] if argv is None else argv)))
-    if args.command == "session" and args.operation != "load_policy" and args.changes:
-        parser.error(f"unrecognized arguments: {' '.join(args.changes)}")
+    args, rest = parser.parse_known_args(
+        _with_config(list(sys.argv[1:] if argv is None else argv))
+    )
+    if args.command == "label" and args.verdict is None and rest and rest[0] in LABELS:
+        # Python 3.12.3 leaves an optional word that follows an option (`3 --note x success`)
+        args.verdict = rest.pop(0)
+    if args.command == "session" and args.operation != "load_policy":
+        rest = [*args.changes, *rest]
+    if rest:
+        parser.error(f"unrecognized arguments: {' '.join(rest)}")
     try:
         _run_settings(args)
         _dispatch(args)
@@ -830,12 +845,17 @@ def _dispatch(args: argparse.Namespace) -> None:
 
         target = _dataset_root(args)
         try:
-            record = episodes.label(target, args.episode, args.verdict, args.note)
+            fields = dict(episodes.parse_field(text) for text in args.field or ())
+            record = episodes.label(
+                target, args.episode, args.verdict, args.note, fields
+            )
         except ValueError as exc:
             raise ConfigError(str(exc)) from exc
+        named = episodes.describe_fields(record.get("fields") or {})
         print(
-            f"episode {args.episode} of {target}: {record['label']}"
+            f"episode {args.episode} of {target}: {record['label'] or 'not labelled'}"
             + (f" ({record['note']})" if record.get("note") else "")
+            + (f", {named}" if named else "")
         )
         print(episodes.summary(target, episodes.total(target)))
         return
@@ -1185,7 +1205,7 @@ def _plain_loop(session: Session) -> None:
 
     usages = {
         "start": "<task>",
-        "save": "[success|failure]",
+        "save": "[success|failure] [name=value ...]",
         "home": "[pose]",
         "load_policy": USAGE,
     }
@@ -1236,9 +1256,13 @@ def _plain_loop(session: Session) -> None:
                     print(f"error: {exc}", flush=True)
                 else:
                     print(f"recording '{task}'", flush=True)
+            elif command == "save" and "error" in request:
+                print(f"save failed: {request['error']}", flush=True)
             elif command == "save":
                 extra = {
-                    key: request[key] for key in ("label", "note") if key in request
+                    key: request[key]
+                    for key in ("label", "note", "fields")
+                    if key in request
                 }
                 ident = session._send_save(**extra)
             elif command == "load_policy":

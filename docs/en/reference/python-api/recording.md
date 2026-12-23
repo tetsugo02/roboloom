@@ -24,6 +24,8 @@ The part of `roboloom.recording` that reads and checks a recorded dataset. The c
         - total
         - saved
         - check_label
+        - check_fields
+        - field_text
 
 ## Features { #features }
 

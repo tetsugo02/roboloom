@@ -24,6 +24,8 @@
         - total
         - saved
         - check_label
+        - check_fields
+        - field_text
 
 ## 特徴量 { #features }
 

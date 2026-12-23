@@ -20,13 +20,34 @@ uv run roboloom check-dataset --with policy                            # labels:
 - 途中で方策が失敗した回は保存されないので，記録にも入りません．
 - このfileをLeRobotは読みません．学習には影響しません．
 
+### 条件と失敗の種類 { #fields }
+
+<span class="status status--mock">模擬のみ</span> 物体，初期位置，失敗の種類などを，名前と値の組（`fields`）としてepisodeごとに残せます．
+
+```bash
+uv run roboloom label --with policy 3 failure --field object=cup --field cause=slip
+uv run roboloom label --with policy 3 --field cause=drop    # 1項目だけ直す．成否はそのまま
+uv run roboloom label --with policy 3 --field cause=        # 消す
+```
+
+| 付ける場所 | 書き方 |
+| --- | --- |
+| 操作画面，`--plain`，`--confirm` のprompt | `save failure cause=slip object="red cup"` |
+| 別の端末 | `roboloom session save 'failure cause=slip'` |
+| Python | `record(..., fields=...)`，`save(fields=...)`（[Pythonから](#labels-python)） |
+| あとから | `roboloom label ... --field name=value`（[CLI](../reference/cli.md#label)） |
+
+- 名前は64文字以内で，`=` を含められません．値は文字列，有限の数，`true`・`false` のどれかです．入力した値は文字列として残ります．1 episodeの項目は，JSONにして全部で2048 byteまでです．
+- それ以外は保存の前に拒否します．episodeは残るので，直して保存できます．
+
 ### Pythonから { #labels-python }
 
 - `record(..., label="success")` と `save(label="failure", note="...")` で，保存するepisodeに成否（`success` か `failure`）とメモを付けられます．
   - `record` の `label` には，停止したepisode（`result`）を受け取って成否を返す関数も渡せます．`None` を返すと成否を付けません．
   - `success`・`failure` 以外の文字列は，保存の前に `ValueError` になります．
+- `record` と `save` の `fields` には，名前と値の組を渡します（例：`fields={"object": "cup", "distance_cm": 5}`）．`record` では，停止したepisodeを受け取って組を返す関数も渡せます．値はrobotが動く前に検査します．関数が返した値は停止のあとに検査し，正しくなければepisodeを破棄します．<span class="status status--mock">模擬のみ</span>
 - recorderはdatasetへの書き込みが終わってから，成否の有無にかかわらず [episodeごとの記録](../data/recording.md#episode-records) を追記します．[background保存](../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> では，記録を読む前に `wait_saves()` を呼ぶか，1 episodeなら `save(wait=True)` で保存完了を待ちます．
-- あとから付ける・付け直すときは，`roboloom.recording.episodes.label(...)` も使えます（[Python API：記録](../reference/python-api/recording.md)）．
+- 成否や `fields` をあとから付ける・付け直すときは，`roboloom.recording.episodes.label(...)` も使えます（[Python API：記録](../reference/python-api/recording.md)）．
 
 ```python
 from roboloom.recording import episodes

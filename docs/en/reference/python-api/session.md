@@ -130,7 +130,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 | Call or field | Behavior |
 | --- | --- |
-| `save(timeout=300, *, label=None, note=None, wait=None)` | `wait=None` follows `background_save`. Use `wait=True` for this episode's final result. With `background_save: false`, `save` always waits for the write. |
+| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`, `note` and `fields` go into the [episode record](../../policy/evaluation.md#labels-python). `wait=None` follows `background_save`. Use `wait=True` for this episode's final result. With `background_save: false`, `save` always waits for the write. |
 | `EpisodeResult.pending` | In background mode, `save()` by default and `record()` for kept episodes return `pending=True`, `saved=False`, and `index=None`. Use a final result for the saved index. |
 | `wait_saves(timeout=None) -> list[EpisodeResult]` | Collects this Session's queued results in submission order, including completed results that have yet to be collected. After those saves finish, raises `SessionError` if any failed, with successes in `report["results"]` and failures in `report["failures"]`. A failed background save report includes the full `error`, the exception type and message in `cause`, and the retained spool path in `kept`. A timeout raises `SessionError` and the results can be collected later. |
 | `pending_saves` | Latest recorder count of queued and in-progress saves. |
@@ -201,7 +201,7 @@ The CLI selection is in [Sensor selection in the CLI](../cli.md#sensor-selection
   - Simulation
   - Simple robots with few sensors
 - It drives one follower. Run configurations with several followers with `Session`.
-- `save_episode()` always saves synchronously, including when the recorder YAML enables background saving for the dataflow.
+- `save_episode(label=None, note=None, fields=None)` always saves synchronously, including when the recorder YAML enables background saving for the dataflow.
 - A policy can be passed directly to `step(policy=...)`.
   - However, if the policy or sensors are slow, the control period is delayed too.
 - Run the real Rakuda-2 with `Session`.

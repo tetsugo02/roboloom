@@ -20,6 +20,7 @@ from rich.text import Text
 
 from ..controllers.teleop import teleop_mode
 from ..errors import Cancelled
+from ..recording.episodes import LABELS, describe_fields, parse_save
 from ..runtime.node import start_warning
 from ..runtime.session import (
     EpisodeResult,
@@ -43,9 +44,10 @@ def describe(result: EpisodeResult) -> str:
     if not result.saved:
         return f"discarded '{result.task}' ({result.frames} rows)"
     verdict = f", labelled {result.label}" if result.label else ""
+    named = f", {describe_fields(result.fields)}" if result.fields else ""
     return (
         f"saved episode {result.index}: '{result.task}', {result.frames} frames"
-        f"{verdict}"
+        f"{verdict}{named}"
     )
 
 
@@ -227,9 +229,10 @@ def _plain(
     results = []
     k = 0
     verdict: str | None = None
+    fields: dict[str, str | None] = {}
 
     def decide(stopped: EpisodeResult) -> bool:
-        nonlocal verdict
+        nonlocal verdict, fields
         try:
             if keep is not None and not keep(stopped):
                 return False
@@ -238,15 +241,22 @@ def _plain(
                 print(f"  quality: {warning}", flush=True)
             prompt = (
                 f"{episode_number(k, episodes)}: "
-                "save, save success, save failure or discard? "
+                "save [success|failure] [name=value ...] or discard? "
             )
             while True:
-                choice = input(prompt).strip().lower()
-                if choice in ("d", "discard"):
+                choice, _, rest = input(prompt).strip().partition(" ")
+                if choice.lower() in ("d", "discard") and not rest:
                     return False
-                if choice in ("s", "save", "save success", "save failure"):
-                    verdict = choice.partition(" ")[2] or None
+                if choice.lower() not in ("s", "save"):
+                    continue
+                word, _, others = rest.strip().partition(" ")
+                if word.lower() in LABELS:  # the values keep their case
+                    rest = f"{word.lower()} {others}"
+                try:
+                    verdict, fields = parse_save(rest)
                     return True
+                except ValueError as exc:
+                    print(f"  {exc}", flush=True)
         except EOFError as exc:
             session.discard()
             raise Cancelled("stopped by the operator") from exc
@@ -267,6 +277,7 @@ def _plain(
             seconds,
             keep=decide if confirm else keep,
             label=(lambda _: verdict) if confirm else None,
+            fields=(lambda _: fields) if confirm else None,
             home=episode_home,
             steps=steps,
             on_tick=watch,

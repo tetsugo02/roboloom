@@ -190,9 +190,10 @@ def test_an_evaluation_run_records_each_verdict(
         log_dir=tmp_path / "logs",
     ) as s:
         s.wait_ready(30)
-        s.record("creep", 0.6, label="success", note="reached the mark")
+        fields = {"object": "cup", "distance_cm": 5}
+        s.record("creep", 0.6, label="success", note="reached the mark", fields=fields)
         (first,) = s.wait_saves()
-        assert first.saved and first.label == "success"
+        assert first.saved and first.label == "success" and first.fields == fields
         # decided from the stopped episode, e.g. by a check of the scene
         s.record("creep", 0.6, label=lambda ep: "failure" if ep.frames else None)
         (second,) = s.wait_saves()
@@ -209,6 +210,7 @@ def test_an_evaluation_run_records_each_verdict(
     records = episodes.read(root)
     assert [records[k]["label"] for k in range(3)] == ["success", "failure", None]
     assert records[0]["note"] == "reached the mark" and records[0]["task"] == "creep"
+    assert records[0]["fields"] == fields and "fields" not in records[1]
     assert records[0]["frames"] == first.frames
     # what the policy node reported when the episode ended
     policy = records[0]["controllers"]["policy"]

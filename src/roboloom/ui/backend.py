@@ -8,13 +8,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from ..config import CONFIG_FILE, RobotConfig
 from ..controllers.teleop import teleop_mode
 from ..core.node_log import with_log
 from ..core.traits import ending_note
 from ..errors import Cancelled
+from ..recording.episodes import parse_save
 from ..runtime.node import (
     follower_latch_warning,
     latched_follower_warning,
@@ -730,9 +731,11 @@ class SessionBackend:
                     "save or discard it, then restart",
                     "error",
                 )
-        elif name == "save":  # `save success` / `save failure`: with the verdict
+        elif name == "save":  # `save failure cause=slip`: with the verdict and fields
+            label, fields = parse_save(task)
+            extra: dict[str, Any] = {"fields": fields} if fields else {}
             try:
-                result = session.save(label=task.strip() or None)
+                result = session.save(label=label, **extra)
             except SessionError as exc:
                 if exc.report.get("dropped"):
                     self._episode = False

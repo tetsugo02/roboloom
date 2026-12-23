@@ -2,9 +2,10 @@
 
 One line is appended when an episode is saved: its task, rows, quality metrics, what
 the controllers reported when it ended (a policy's inference time, the chunks it
-dropped, its error) and the operator's verdict when one was given. `roboloom label`
-appends a line with the verdict afterwards. Lines are only ever appended; `read` merges
-the lines of an episode, later ones winning.
+dropped, its error), the operator's verdict and any named values (`fields`: the
+object, the cause of a failure) when some were given. `roboloom label` appends a line
+with them afterwards. Lines are only ever appended; `read` merges the lines of an
+episode, later ones winning.
 
 LeRobot does not read this file: a dataset trains the same with or without it. It is
 what an evaluation run is counted from (`summary`).
@@ -14,12 +15,21 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
+from ..core.checks import finite
+
 EPISODES = "meta/roboloom_episodes.jsonl"
 LABELS = ("success", "failure")
+Field = str | int | float | bool
+FIELD_NAME_LENGTH = 64
+FIELDS_BYTES = 2048  # a command is one FIFO write, whole only up to 4096 bytes
 
 
 def check_label(label: object) -> str | None:
@@ -29,6 +39,76 @@ def check_label(label: object) -> str | None:
     if label not in LABELS:
         raise ValueError(f"label must be {' or '.join(LABELS)}, not {label!r}")
     return str(label)
+
+
+def plain_fields(fields: Mapping[str, Field | None]) -> dict[str, Field | None]:
+    """`fields` with numpy's scalars (a joint value read with `Session.latest`) as
+    Python's, which JSON can take."""
+    return {n: v.item() if isinstance(v, np.generic) else v for n, v in fields.items()}
+
+
+def check_fields(fields: Mapping[str, Field | None] | None) -> dict[str, Field]:
+    """`fields` as they are stored: names with text, a finite number or true/false. A
+    value of None removes the field. Raises ValueError for anything else, and when the
+    fields are longer than FIELDS_BYTES as JSON."""
+    if fields is None:
+        return {}
+    if not isinstance(fields, Mapping):
+        raise ValueError(  # noqa: TRY004 - one exception for whatever cannot be stored
+            f"fields: expected names and values, not {fields!r}"
+        )
+    fields = plain_fields(fields)
+    for name, value in fields.items():
+        if (
+            not isinstance(name, str)
+            or not name
+            or name != name.strip()
+            or len(name) > FIELD_NAME_LENGTH
+            or any(c in name for c in "=\r\n")
+        ):
+            raise ValueError(
+                f"field name {name!r}: expected at most {FIELD_NAME_LENGTH} characters, "
+                "without '=', line breaks or spaces around it"
+            )
+        # a whole number of any size (bool is one too): finite() cannot take 10**400
+        if not (value is None or isinstance(value, (str, int)) or finite(value)):
+            raise ValueError(
+                f"field {name}: expected text, a finite number or true/false, not "
+                f"{value!r}"
+            )
+    size = len(json.dumps(dict(fields)).encode())
+    if size > FIELDS_BYTES:
+        raise ValueError(f"fields: expected at most {FIELDS_BYTES} bytes, not {size}")
+    return {name: value for name, value in fields.items() if value is not None}
+
+
+def field_text(value: Field) -> str:
+    """A field's value as text, the same whether it was typed or given from Python."""
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def describe_fields(fields: Mapping[str, Field]) -> str:
+    return ", ".join(f"{name}={field_text(value)}" for name, value in fields.items())
+
+
+def parse_field(text: str) -> tuple[str, str | None]:
+    """`name=value` as typed; `name=` is None, which removes the field."""
+    name, given, value = text.partition("=")
+    if not given:
+        raise ValueError(f"give a field as name=value, not {text!r}")
+    return name, value or None
+
+
+def parse_save(text: str) -> tuple[str | None, dict[str, str | None]]:
+    """What a typed `save` carries: `failure cause=slip object="red cup"` is the verdict
+    and the fields. Raises ValueError when it cannot be stored."""
+    try:
+        words = shlex.split(text)
+    except ValueError as exc:
+        raise ValueError(f"save {text}: {exc}") from None
+    fields = dict(parse_field(word) for word in words if "=" in word)
+    check_fields(fields)
+    return check_label(" ".join(word for word in words if "=" not in word)), fields
 
 
 def _now() -> str:
@@ -80,6 +160,7 @@ def saved(
     label: str | None = None,
     note: str | None = None,
     controllers: dict | None = None,
+    fields: Mapping[str, Field | None] | None = None,
 ) -> dict:
     """Record that `episode` was saved; returns the line written."""
     entry: dict[str, Any] = {
@@ -94,6 +175,8 @@ def saved(
         entry["note"] = str(note)
     if controllers:
         entry["controllers"] = controllers
+    if named := check_fields(fields):
+        entry["fields"] = named
     _append(Path(root), entry)
     return entry
 
@@ -107,25 +190,36 @@ def total(root: str | Path) -> int:
 
 
 def label(
-    root: str | Path, episode: int, verdict: str, note: str | None = None
+    root: str | Path,
+    episode: int,
+    verdict: str | None = None,
+    note: str | None = None,
+    fields: Mapping[str, Field | None] | None = None,
 ) -> dict:
-    """Give the saved `episode` its verdict (replacing an earlier one); returns the
-    episode's record."""
+    """Give the saved `episode` its verdict, a note or fields; returns the episode's
+    record. What is left out stays as it is; a field given as None is removed."""
     root = Path(root)
     count = total(root)
     if not 0 <= episode < count:
         held = f"episodes 0..{count - 1}" if count else "no episodes"
         raise ValueError(f"episode {episode} is not in {root} ({held})")
     checked = check_label(verdict)
-    if checked is None:
-        raise ValueError(f"label must be {' or '.join(LABELS)}")
+    check_fields(fields)
+    if checked is None and not note and not fields:
+        raise ValueError(f"give a verdict ({' or '.join(LABELS)}), a note or fields")
+    # the line holds the complete verdict, note and fields, not only what changed: a
+    # reader may take an episode's last line, or lay each line over the ones before
+    current = read(root).get(episode, {})
     entry: dict[str, Any] = {
         "episode": int(episode),
-        "label": checked,
+        "label": checked or current.get("label"),
         "labelled": _now(),
     }
-    if note:
+    if note := note or current.get("note"):
         entry["note"] = str(note)
+    named = {**(current.get("fields") or {}), **(fields or {})}
+    if named:
+        entry["fields"] = check_fields(named)
     _append(root, entry)
     return read(root)[episode]
 

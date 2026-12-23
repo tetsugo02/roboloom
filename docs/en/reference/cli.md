@@ -207,7 +207,7 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--seconds N` | float | required (or `seconds:` in the experiment file) | Length of an episode, in seconds |
 | `--episodes N` | int | 1 | Number of episodes |
 | `--home [NAME]` | flag or pose name | off | Move to the controllers' default poses or the named pose before every episode. In the operator screen, confirm or skip the first move in [Move home](operator-screen.md#move-home). Plain mode with a TTY on stdin waits for readiness, then prints the pose and the estimate (worst joint, distance, and ETA) when available. Press Enter to move or type `skip` to begin in place. Later moves are automatic <span class="status status--mock">Mock only</span> |
-| `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work). Discard repeats the episode number. EOF discards the episode and closes the session. Ctrl-C sends ESTOP before discarding and quits with the followers holding. <span class="status status--mock">Mock only</span> |
+| `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work); [fields](../policy/evaluation.md#fields) may follow, as in `save failure cause=slip`. Discard repeats the episode number. EOF discards the episode and closes the session. Ctrl-C sends ESTOP before discarding and quits with the followers holding. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen |
 | Common options | — | — | [Common options](#common-options) |
 
@@ -262,7 +262,7 @@ roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration of the running `run` (whatever its options) |
 | `operation` | one of below | required | `start`, `stop`, `save`, `discard`, `home`, `estop`, `release`, `quit`; with a policy controller also `load_policy`; with `teleop:` in the policy also `teleop`, `policy`, `stop_teleop` ([teleoperation and interventions](../policy/intervention.md#teleop)). When every controller follows operator input, `teleop` and `stop_teleop` are available for [teleop outside an episode](../controllers/index.md#teleop) without recording. <span class="status status--mock">Mock only</span> |
-| `argument` | str | — | Task for `start`, verdict (`success` or `failure`) for `save`, pose name for `home`. Omit `NAME` to use each controller's configured default |
+| `argument` | str | — | Task for `start`, verdict (`success` or `failure`) for `save`, with [fields](../policy/evaluation.md#fields) in the same quotes (`'failure cause=slip'`), pose name for `home`. Omit `NAME` to use each controller's configured default |
 | `KEY=VALUE` | text, repeatable | — | Only for `load_policy`: `kwargs.<key>=<value>` changes one of the loaded policy's kwargs, `factory=<module:callable>` names another policy. The operator screen and the plain output say when it is loaded or why not ([values and rules](../policy/run.md#load-policy)) <span class="status status--mock">Mock only</span> |
 
 ```bash
@@ -357,22 +357,24 @@ uv run roboloom check-dataset --with digit
 
 ## roboloom label { #label }
 
-Give a saved episode its evaluation verdict, or change it. Appends to the dataset's `meta/roboloom_episodes.jsonl` and prints the count of verdicts ([Episode records](../data/recording.md#episode-records)).
+Give a saved episode its evaluation verdict, a note or [fields](../policy/evaluation.md#fields), or change them. What is left out stays as it is. Appends to the dataset's `meta/roboloom_episodes.jsonl` and prints the count of verdicts ([Episode records](../data/recording.md#episode-records)).
 
 ```text
-roboloom label [robot | DATASET_DIR] <episode> success|failure [--note TEXT] [COMMON_OPTIONS]
+roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset; select a dataset whose name an option changes with `--with` |
 | `episode` | int | required | The episode's index in the dataset |
-| `verdict` | `success`, `failure` | required | The verdict |
+| `verdict` | `success`, `failure` | — | The verdict; required without `--note` and `--field` |
 | `--note TEXT` | str | — | Free text kept with the verdict |
+| `--field NAME=VALUE` | str | — | A named value kept with the episode; may be repeated. `NAME=` removes the field <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
 
 ```bash
 uv run roboloom label --with policy 3 failure     # episode 3 of the evaluation dataset
+uv run roboloom label --with policy 3 --field object=cup --field cause=slip
 ```
 
 ## roboloom convert-handheld { #convert-handheld }

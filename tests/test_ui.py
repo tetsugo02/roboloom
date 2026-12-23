@@ -46,7 +46,7 @@ def test_plain_loop_leaves_shutdown_to_session(end, monkeypatch, capsys):
     help_line = capsys.readouterr().out.strip().removeprefix("Commands: ")
     usages = {
         "start": "start <task>",
-        "save": "save [success|failure]",
+        "save": "save [success|failure] [name=value ...]",
         "home": "home [pose]",
         "load_policy": "load_policy [factory=<module:callable>] "
         "[kwargs.<key>=<value> ...]",

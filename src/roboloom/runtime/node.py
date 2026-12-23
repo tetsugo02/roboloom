@@ -31,7 +31,7 @@ from roboloom.estimators.base import Estimate, Estimator
 from roboloom.hooks import EndReason
 from roboloom.inputs.base import SYNC_CANCEL_COMMANDS
 from roboloom.recording import ACTION, EpisodeRecorder, SaveFailed, spool
-from roboloom.recording.episodes import check_label
+from roboloom.recording.episodes import check_fields, check_label, parse_save
 from roboloom.recording.saver import BackgroundSaver
 from roboloom.robots.base import Follower
 from roboloom.robots.safety import FollowerSafety
@@ -360,9 +360,10 @@ def teleop_warning(
 
 def parse_command(line: str) -> dict:
     """A command line from the FIFO: JSON {"id", "command", "task"} from a Session
-    (`save` may carry "label" and "note", `load_policy` "factory" and "kwargs"), or plain
-    `start <task>` / `save <label>` / `load_policy kwargs.<key>=<value>` typed by an
-    operator (no id). A `load_policy` line that cannot be read has an "error"."""
+    (`save` may carry "label", "note" and "fields", `load_policy` "factory" and
+    "kwargs"), or plain `start <task>` / `save <label> <name>=<value>` /
+    `load_policy kwargs.<key>=<value>` typed by an operator (no id). A typed `save` or
+    a `load_policy` line that cannot be read has an "error"."""
     line = line.strip()
     if line.startswith("{"):
         try:
@@ -377,6 +378,8 @@ def parse_command(line: str) -> dict:
         for key in ("label", "note", "pose"):
             if data.get(key):
                 request[key] = str(data[key])
+        if isinstance(data.get("fields"), dict) and data["fields"]:
+            request["fields"] = data["fields"]
         if request["command"] == "load_policy":
             for key, kind in (("factory", str), ("kwargs", dict)):
                 if data.get(key) is None:
@@ -387,8 +390,14 @@ def parse_command(line: str) -> dict:
         return request
     command, _, task = line.partition(" ")
     request = {"command": command, "task": task.strip()}
-    if command == "save" and request["task"]:  # `save success`
-        request["label"], request["task"] = request["task"], ""
+    if command == "save" and request["task"]:  # `save failure cause=slip`
+        request["task"] = ""
+        try:
+            label, fields = parse_save(task)
+        except ValueError as exc:  # the caller refuses it
+            return {**request, "error": str(exc)}
+        request |= {"label": label} if label else {}
+        request |= {"fields": fields} if fields else {}
     if command == "load_policy":
         request["task"] = ""
         try:
@@ -547,13 +556,18 @@ def _session(node, cfg: RobotConfig):
                     if stopped:
                         request["stopped"] = True
                 if cmd == "save":
-                    # nothing is saved under a mistyped verdict
+                    # nothing is saved under a mistyped verdict or field
                     try:
+                        if "error" in request:
+                            raise ValueError(request["error"])
                         check_label(request.get("label"))
+                        fields = check_fields(request.pop("fields", None))
                     except ValueError as exc:
                         refused = {"id": request.get("id"), "command": cmd}
                         report({**refused, "error": str(exc)})
                         continue
+                    if fields:
+                        request["fields"] = fields
                     if request.get("id") is None:
                         # Session IDs are positive and startup retries have no ID.
                         request["id"] = next(external_save_ids)
@@ -1454,12 +1468,15 @@ def _recorder(node, cfg: RobotConfig):
                     request.get("label"),
                     request.get("note"),
                     request.get("controllers"),
+                    request.get("fields"),
                 ),
                 "episodes": writer.episodes,
                 "metrics": metrics,
             }
             if request.get("label"):
                 saved["label"] = request["label"]
+            if request.get("fields"):
+                saved["fields"] = request["fields"]
             done.put(saved)
         except Exception as exc:  # noqa: BLE001 - report session failure to operator
             failed = {"command": "save", "id": ident, "error": str(exc)}
@@ -1593,6 +1610,7 @@ def _recorder(node, cfg: RobotConfig):
                                 label,
                                 msg.payload.get("note"),
                                 msg.payload.get("controllers"),
+                                msg.payload.get("fields"),
                             )
                             saver.submit(path, ident)
                             pending, total = saver.progress
@@ -1603,6 +1621,8 @@ def _recorder(node, cfg: RobotConfig):
                                 "metrics": metrics,
                                 "label": label,
                             }
+                            if msg.payload.get("fields"):
+                                ack["fields"] = msg.payload["fields"]
                         else:
                             saving = threading.Thread(
                                 target=save,

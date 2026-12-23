@@ -186,6 +186,7 @@ class FakeSession(Session):
         *,
         label: str | None = None,
         note: str | None = None,
+        fields: dict | None = None,
     ) -> EpisodeResult:
         label = check_label(label)  # as Session.save: before anything is sent
         while not self.save_gate.wait(0.01):

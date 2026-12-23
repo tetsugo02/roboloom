@@ -119,10 +119,18 @@ streaming_encoding: false
   `meta/roboloom_episodes.jsonl`: `episode`,
   `saved`, `task`, `frames`, `metrics`, `controllers` (each controller's status when
   `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`), `label` (`success` /
-  `failure` / null) and `note`. Set the verdict when saving (`save(label=...)`,
+  `failure` / null), `note` and `fields`. Set the verdict when saving (`save(label=...)`,
   `record(..., label=...)`, typed `save success`) or afterwards with
   `roboloom label [robot] <episode> success|failure` (appends a line; later lines win).
   Read it with `roboloom.recording.episodes.read(root)`; LeRobot ignores the file.
+- `fields` (Mock only) are named values such as the object or the cause of a failure:
+  `save(fields={"object": "cup", "distance_cm": 5})`, `record(..., fields=...)`, typed
+  `save failure cause=slip object="red cup"`, or afterwards
+  `roboloom label [robot] 3 --field cause=slip` (`cause=` removes it). Values are text,
+  finite numbers or booleans; typed ones are text. Names have no `=` and at most 64
+  characters, all fields together at most 2048 bytes as JSON; anything else is refused
+  before saving. The key is absent when no field was given. An annotation line always
+  holds the complete verdict, note and fields.
 - `controllers.<controller>.policy` contains the effective local factory, kwargs and
   their sources, existing argument paths with sizes and modification times, and any
   optional `describe()` output or error. A remote policy records the server settings

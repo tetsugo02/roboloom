@@ -30,6 +30,7 @@ import contextlib
 import json
 import math
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -325,6 +326,7 @@ class EpisodeRecorder:
         label: str | None = None,
         note: str | None = None,
         controllers: dict | None = None,
+        fields: Mapping[str, episodes.Field | None] | None = None,
     ) -> Path:
         """Accept a stopped episode for saving and release the recording state."""
         if not self.stopped:
@@ -332,6 +334,7 @@ class EpisodeRecorder:
         if not self.written:
             raise ValueError("empty episode")
         label = episodes.check_label(label)
+        named = episodes.check_fields(fields)
         if self.spool is None:
             raise RuntimeError("background saving requires a spool")
         path = self.spool.mark_ready(
@@ -341,6 +344,7 @@ class EpisodeRecorder:
                 "label": label,
                 "note": note,
                 "controllers": controllers,
+                **({"fields": named} if named else {}),
             }
         )
         self.spool = None
@@ -359,6 +363,7 @@ class EpisodeRecorder:
                 raise ValueError("the spooled episode is not ready")
             task, frames, metrics = entry["task"], entry["frames"], entry["metrics"]
             label = episodes.check_label(entry.get("label"))
+            named = entry.get("fields")  # none in the spool of an earlier version
             self.open_dataset()
             for row in spool.rows(path, entry):
                 self.dataset.add_frame(row)
@@ -386,6 +391,7 @@ class EpisodeRecorder:
                     label,
                     entry.get("note"),
                     entry.get("controllers"),
+                    named,
                 )
             return {
                 "saved_frames": frames,
@@ -394,6 +400,7 @@ class EpisodeRecorder:
                 "metrics": metrics,
                 "label": label,
                 "task": task,
+                **({"fields": named} if named else {}),
                 **warning,
             }
         except Exception as exc:
@@ -429,18 +436,20 @@ class EpisodeRecorder:
         label: str | None = None,
         note: str | None = None,
         controllers: dict | None = None,
+        fields: Mapping[str, episodes.Field | None] | None = None,
     ) -> int:
         """Write the stopped episode; returns its rows. Raises SaveFailed when it could
         not be written: the episode is dropped and the recorder is idle again.
 
-        `label` ("success" / "failure"), `note` and `controllers` (what each controller
-        reported when the episode ended) go into the episode's record
-        (`recording.episodes`), next to its task and metrics."""
+        `label` ("success" / "failure"), `note`, `controllers` (what each controller
+        reported when the episode ended) and `fields` (`episodes.check_fields`) go into
+        the episode's record (`recording.episodes`), next to its task and metrics."""
         if not self.stopped:
             raise RuntimeError("stop the episode first")
         if not self.written:
             raise ValueError("empty episode")
         label = episodes.check_label(label)  # before anything is written
+        named = episodes.check_fields(fields)
         if self.background_save:
             raise RuntimeError("use enqueue to save an episode in background mode")
         if self.root is None:  # a dataset the caller passed in saves as it likes
@@ -460,6 +469,7 @@ class EpisodeRecorder:
                     label,
                     note,
                     controllers,
+                    named,
                 )
         count = self.written
         self.discard()

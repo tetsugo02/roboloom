@@ -18,6 +18,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from ..recording.episodes import describe_fields
+
 STALE_S = 2.0
 LEVEL_STYLE = {"ok": "green", "warn": "yellow", "error": "bold red"}
 ROLE_ORDER = ("follower", "controller", "input", "sensor", "recorder")
@@ -521,6 +523,8 @@ def describe_report(report: dict) -> Text:
             text += f"  missing % {missing}"
         if report.get("label"):
             text += f"  labelled {report['label']}"
+        if report.get("fields"):
+            text += f"  {describe_fields(report['fields'])}"
         return Text(text, style="green")
     if report.get("ok"):
         command = report.get("command", "")

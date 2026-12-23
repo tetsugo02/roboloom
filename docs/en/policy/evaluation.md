@@ -20,13 +20,34 @@ uv run roboloom check-dataset --with policy                                # lab
 - A run in which the policy failed is not saved, so it has no record.
 - LeRobot does not read this file; training is unaffected.
 
+### Conditions and causes { #fields }
+
+<span class="status status--mock">Mock only</span> Named values, such as the object, its start position or the kind of failure, can be kept with each episode as `fields`.
+
+```bash
+uv run roboloom label --with policy 3 failure --field object=cup --field cause=slip
+uv run roboloom label --with policy 3 --field cause=drop    # changes one field; the verdict stays
+uv run roboloom label --with policy 3 --field cause=        # removes it
+```
+
+| Where | How |
+| --- | --- |
+| Operator screen, `--plain`, `--confirm` prompt | `save failure cause=slip object="red cup"` |
+| Another terminal | `roboloom session save 'failure cause=slip'` |
+| Python | `record(..., fields=...)`, `save(fields=...)` ([From Python](#labels-python)) |
+| Afterwards | `roboloom label ... --field name=value` ([CLI](../reference/cli.md#label)) |
+
+- A name has at most 64 characters and no `=`. A value is text, a finite number or `true` / `false`. Typed values are text. All fields of an episode together take at most 2048 bytes as JSON.
+- Anything else is refused before the episode is saved, and the episode stays there to save again.
+
 ### From Python { #labels-python }
 
 - `record(..., label="success")` and `save(label="failure", note="...")` save the episode with a verdict (`success` or `failure`) and a note.
   - `record` also takes a function as `label`: it receives the stopped episode (`result`) and returns the verdict. Returning `None` saves without one.
   - Any other string raises `ValueError` before anything is saved.
+- `fields` takes a mapping of names to values in `record` and `save`, for example `fields={"object": "cup", "distance_cm": 5}`. In `record` it may also be a function of the stopped episode that returns one. The values are checked before the robot moves; those of a function after the stop, and a wrong one discards the episode. <span class="status status--mock">Mock only</span>
 - The recorder writes the [episode record](../data/recording.md#episode-records) with or without a verdict after the dataset write. With [background saving](../data/recording.md#background-saving) <span class="status status--mock">Mock only</span>, call `wait_saves()` before reading the records, or use `save(wait=True)` for one episode.
-- To set or change a verdict afterwards, `roboloom.recording.episodes.label(...)` works too ([Python API: recording](../reference/python-api/recording.md)).
+- To set or change a verdict or fields afterwards, `roboloom.recording.episodes.label(...)` works too ([Python API: recording](../reference/python-api/recording.md)).
 
 ```python
 from roboloom.recording import episodes
