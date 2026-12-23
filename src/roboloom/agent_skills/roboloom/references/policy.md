@@ -265,7 +265,11 @@ returning one (None: no verdict). The verdict, the policy's status (`infer_max_m
 success|failure` sets it afterwards and `roboloom check-dataset --with policy` counts
 them. A run that ended early (ESTOP, FAULT, a failed policy) is not saved; its outcome goes
 to `meta/roboloom_aborted.jsonl` ([recording.md](recording.md), Mock only), so report it
-next to the success rate. From the operator screen: type `save success` / `save failure`. Conditions and
+next to the success rate. To count an evaluation, do not parse these files:
+`roboloom results --with policy [--by policy object] [--csv results.csv]` counts by task,
+policy (factory and kwargs) and field, always with the number of runs, and
+`roboloom.recording.results.table(root)` / `tally(rows, by)` do it in Python (Mock only).
+From the operator screen: type `save success` / `save failure`. Conditions and
 causes go into `fields` ([recording.md](recording.md), Mock only).
 
 By default inference is synchronous: no command is sent during `infer`; if it exceeds

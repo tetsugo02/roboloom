@@ -29,6 +29,18 @@ The part of `roboloom.recording` that reads and checks a recorded dataset. The c
         - check_fields
         - field_text
 
+## Counting an evaluation's results { #results }
+
+::: roboloom.recording.results
+    options:
+      heading_level: 3
+      members:
+        - table
+        - tally
+        - write_csv
+        - describe
+        - Tally
+
 ## Features { #features }
 
 ::: roboloom.recording.features

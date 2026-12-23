@@ -81,6 +81,7 @@ plain modeではSessionの通知を `[level] note` の形式で標準エラー�
 | [`check-policy`](#check-policy) | 記録したepisodeで方策とhookを確かめる |
 | [`check-dataset`](#check-dataset) | 記録したdatasetを検査する |
 | [`label`](#label) | 保存済みのepisodeに評価の成否を付ける |
+| [`results`](#results) | 評価の成功数を，task・方策・項目ごとに数える |
 | [`convert-handheld`](#convert-handheld) | 手に持って記録したdatasetを学習用に変換する |
 | [`setup`](#setup) | どの機器がどのnodeかを特定して設定に書く（PiPER，Pika） |
 | [`probe`](#probe) | busや機器を読むだけで調べる |
@@ -375,6 +376,36 @@ roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [
 ```bash
 uv run roboloom label --with policy 3 failure     # 評価のdatasetのepisode 3
 uv run roboloom label --with policy 3 --field object=cup --field cause=slip
+```
+
+## roboloom results { #results }
+
+<span class="status status--mock">模擬のみ</span> 評価の成績を表示します：すべてのepisodeと [途中で終わった回](../data/recording.md#aborted-runs) の表，続いてtask・方策・[項目](../policy/evaluation.md#fields) ごとの成功数．datasetのmetadataだけを読みます．表示の見方は [成績を数える](../policy/evaluation.md#results) にあります．
+
+```text
+roboloom results [robot | DATASET_DIR] [--by NAME ...] [--csv PATH] [COMMON_OPTIONS]
+```
+
+| option | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 対象のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
+| `--by NAME ...` | `task`，`policy`，または項目の名前 | task，方策，すべての項目 | 何ごとに数えるか．`fields.NAME` は必ず項目を指す（名前が `task`・`policy` の項目も選べる）．どの回にもない項目はerrorになる |
+| `--csv PATH` | path | — | 1回1行の表をこのfileにも書く（既にあれば置き換える） |
+| 共通のoption | — | — | [共通のoption](#common-options)（dataset名を決める `--with`・`--without`・`--experiment`） |
+
+| CSVの列 | 内容 |
+| --- | --- |
+| `episode` | episode番号．途中で終わった回では空 |
+| `result` | `success`，`failure`，`unlabelled`，`aborted` |
+| `ended` | 途中で終わった理由（`estop`，`fault` など） |
+| `saved` | 保存した時刻，または途中で終わった時刻 |
+| `task`，`frames` | task と行数 |
+| `policy`，`policy_kwargs` | factoryと引数（JSON）．方策serverでは `server <address>` と，方策が `describe` で返した内容．記録がなければ `unknown`，方策を使っていなければ空 |
+| `note` | メモ．途中で終わった回では，その理由 |
+| `fields.<name>` | 項目ごとに1列 |
+
+```bash
+uv run roboloom results --with policy --by policy --csv results.csv
 ```
 
 ## roboloom convert-handheld { #convert-handheld }

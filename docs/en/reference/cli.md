@@ -81,6 +81,7 @@ Plain mode prints session notes to stderr as `[level] note`. It waits for queued
 | [`check-policy`](#check-policy) | Check a policy and its hooks on a recorded episode |
 | [`check-dataset`](#check-dataset) | Check a recorded dataset |
 | [`label`](#label) | Give a saved episode its evaluation verdict |
+| [`results`](#results) | Count an evaluation's successes by task, policy and field |
 | [`convert-handheld`](#convert-handheld) | Turn a hand-held recording into a training dataset |
 | [`setup`](#setup) | Find which device is which node and write it to the configuration (PiPER, Pika) |
 | [`probe`](#probe) | Inspect a bus or device read-only |
@@ -375,6 +376,36 @@ roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [
 ```bash
 uv run roboloom label --with policy 3 failure     # episode 3 of the evaluation dataset
 uv run roboloom label --with policy 3 --field object=cup --field cause=slip
+```
+
+## roboloom results { #results }
+
+<span class="status status--mock">Mock only</span> Show how the runs of an evaluation went: every episode and every [run that ended early](../data/recording.md#aborted-runs), then the successes by task, policy and [field](../policy/evaluation.md#fields). Reads the dataset's metadata only. The output is explained in [Counting the results](../policy/evaluation.md#results).
+
+```text
+roboloom results [robot | DATASET_DIR] [--by NAME ...] [--csv PATH] [COMMON_OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset; select a dataset whose name an option changes with `--with` |
+| `--by NAME ...` | `task`, `policy` or the name of a field | the task, the policy and every field | What to count by. `fields.NAME` is always a field, also one called `task` or `policy`. A field that no run has is an error |
+| `--csv PATH` | path | — | Also write one line per run to this file, replacing it |
+| Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
+
+| CSV column | Content |
+| --- | --- |
+| `episode` | The episode's index; empty for an aborted run |
+| `result` | `success`, `failure`, `unlabelled` or `aborted` |
+| `ended` | What ended an aborted run (`estop`, `fault`, ...) |
+| `saved` | When the episode was saved, or the run aborted |
+| `task`, `frames` | The task and the number of rows |
+| `policy`, `policy_kwargs` | The factory and its arguments as JSON; for a policy server, `server <address>` and what its policy describes. `unknown` when not recorded, empty without a policy |
+| `note` | The note; the reason of an aborted run |
+| `fields.<name>` | One column per field |
+
+```bash
+uv run roboloom results --with policy --by policy --csv results.csv
 ```
 
 ## roboloom convert-handheld { #convert-handheld }

@@ -42,6 +42,7 @@ CONFIGURED = {
     "check-dataset",
     "check-policy",
     "label",
+    "results",
     "convert-handheld",
     "launch",
     "run",
@@ -67,6 +68,7 @@ ONLY_CONFIG = {
     "convert-handheld",
     "check-dataset",
     "check-policy",
+    "results",
 }
 SESSION_OPERATIONS = (
     "start",
@@ -530,6 +532,23 @@ def main(argv: list[str] | None = None) -> None:
         help="a named value kept with the episode, e.g. cause=slip (NAME= removes "
         "it); may be repeated",
     )
+    counted = sub.add_parser(
+        "results",
+        parents=[configured, devices],
+        help="how the runs of an evaluation went: every episode, and the successes by "
+        "task, policy and field (reads the dataset's metadata only); names a robot (its "
+        "dataset, with --with/--without as recorded) or a dataset directory",
+    )
+    counted.add_argument(
+        "--by",
+        nargs="+",
+        action="extend",
+        metavar="NAME",
+        help="count by these: task, policy or the name of a field (default: all of them)",
+    )
+    counted.add_argument(
+        "--csv", metavar="PATH", help="also write one line per run to this file"
+    )
     serve = sub.add_parser(
         "serve-policy",
         help="serve a policy to a policy node with backend: server (--from its YAML)",
@@ -858,6 +877,23 @@ def _dispatch(args: argparse.Namespace) -> None:
             + (f", {named}" if named else "")
         )
         print(episodes.summary(target, episodes.total(target)))
+        return
+    if args.command == "results":
+        from .recording import results
+
+        target = _dataset_root(args)
+        try:
+            rows = results.table(target)
+            text = results.describe(rows, args.by)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
+        print(f"dataset: {target}\n{text}")
+        if args.csv:
+            try:
+                results.write_csv(rows, args.csv)
+            except OSError as exc:
+                raise ConfigError(f"cannot write {args.csv}: {exc.strerror}") from exc
+            print(f"wrote {args.csv}")
         return
     if args.command == "check-dataset":
         from .recording.check import check_dataset

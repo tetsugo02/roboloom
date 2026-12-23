@@ -280,7 +280,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 - Values on the command line win (`--experiment drawer --seconds 10`). The command is refused when neither has `seconds` or `steps`.
 - An episode given in `steps` ends as soon as the policy has executed that many actions. In case inference keeps it waiting, it also ends after a time limit (`steps / rate_hz × 1.5 + 5` seconds) and says at how many steps.
 - Unknown keys are refused.
-- `validate`, `check-dataset` and `label` take `--experiment` too (the experiment's configuration and dataset).
+- `validate`, `check-dataset`, `label` and `results` take `--experiment` too (the experiment's configuration and dataset).
 - `meta/roboloom.json` of a saved dataset keeps the experiment's name and the resulting settings.
 - A policy with `backend: server` is served from the same file (`roboloom serve-policy --experiment <file>`).
 

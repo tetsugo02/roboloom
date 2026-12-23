@@ -22,7 +22,7 @@ from test_policy_observation import Recorder, _controller, _run
 from roboloom.config import load_config
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.errors import Cancelled
-from roboloom.recording import episodes
+from roboloom.recording import episodes, results
 from roboloom.runtime import node as runtime
 from roboloom.runtime.session import (
     EpisodeFailed,
@@ -314,6 +314,10 @@ def test_a_failed_policy_episode_is_discarded_and_the_next_one_runs(
             s.record("creep", 8.0, on_tick=lambda _: s.client.send("estop"))
         assert [r["ended"] for r in episodes.read_aborted(root)] == ["policy", "estop"]
         assert s.episodes == 1 and list(episodes.read(root)) == [0]
+        # `roboloom results`: the saved and the aborted runs are of one policy
+        (group,) = results.tally(results.table(root), "policy")
+        assert group.value == "policies:flaky"
+        assert (group.unlabelled, group.aborted) == (1, 2)
 
 
 # -- start ----------------------------------------------------------------------------

@@ -29,6 +29,18 @@
         - check_fields
         - field_text
 
+## 評価の成績 { #results }
+
+::: roboloom.recording.results
+    options:
+      heading_level: 3
+      members:
+        - table
+        - tally
+        - write_csv
+        - describe
+        - Tally
+
 ## 特徴量 { #features }
 
 ::: roboloom.recording.features
