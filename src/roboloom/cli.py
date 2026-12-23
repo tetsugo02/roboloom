@@ -392,7 +392,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser(
         "validate",
         parents=[configured, devices],
-        help="check a configuration and its dora dataflow (opens no device)",
+        help="check a configuration, its dora dataflow and that its policy and hooks "
+        "can be imported (opens no device)",
     )
     sub.add_parser(
         "launch",
@@ -979,10 +980,13 @@ def _dispatch(args: argparse.Namespace) -> None:
         )
         return
     if args.command == "validate":
+        from .runtime.factory_check import check_factories
+
         cfg = _load(args)
         with tempfile.TemporaryDirectory(prefix="roboloom-flow-") as directory:
             validate_flow(cfg, Path(directory))
         codec = check_video_encoding(cfg)
+        check_factories(cfg)
         options = ", ".join(cfg.options) or "none"
         print(
             f"Valid: {cfg.path} ({len(build_flow(cfg)['nodes'])} nodes; "

@@ -90,7 +90,7 @@ node名はdoraのIDとdatasetのfeature名に使われます．役割をまた�
 
 ### 未設定の値（SET_）と模擬 { #placeholders }
 
-`SET_...` は機体固有の未設定値で，参照する設定に残っていると実行が拒否されます．`--mock` を付けると，`SET_...` を埋める前でも検証と実行ができます（模擬deviceのときだけ，projectの `mock.yaml` にある代用値を使います．fileの `SET_...` はそのままで，実機では今までどおり拒否します）．`validate` は設定とdataflowの整合性を調べ，deviceは開きません．EEPROMの実機との一致，画像取得，停止挙動までは確認しません．
+`SET_...` は機体固有の未設定値で，参照する設定に残っていると実行が拒否されます．`--mock` を付けると，`SET_...` を埋める前でも検証と実行ができます（模擬deviceのときだけ，projectの `mock.yaml` にある代用値を使います．fileの `SET_...` はそのままで，実機では今までどおり拒否します）．`validate` は設定とdataflowの整合性と，方策とhookのfactoryをimportできることを調べ（[調べるもの](../cli.md#validate)），deviceは開きません．EEPROMの実機との一致，画像取得，停止挙動までは確認しません．
 
 ## 単位 { #units }
 

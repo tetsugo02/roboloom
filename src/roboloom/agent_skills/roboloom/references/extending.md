@@ -48,6 +48,10 @@ limits: [...]
   object is refused on loading (`... is not a Follower subclass`).
 - `keys = (*FOLLOWER_KEYS, "address")` on the class lists the YAML keys it reads; any
   other key is then refused on loading. A class without `keys` of its own is not checked.
+- An input or sensor class sets `kind = "<text>"` unless its base does (`JointInput`,
+  `PoseInput`, `ImageSensor`); without it loading is refused. Its `frame()` returns exactly
+  the columns of `features()` with the declared dtype and shape, for `msg` None too;
+  otherwise `start` is refused, because the episode could not be saved.
 - A follower also needs `safety_traits` and `open_bus(mock)` (a mock bus when `mock`).
 - `Registry.register()` in a script does **not** work: every node is a new process that
   loads the configuration again. Name the class by reference. Do not monkeypatch
@@ -72,7 +76,8 @@ again through `.template.json`.
 - **Policies.** `factory: "module:callable"` is imported inside the policy node: from
   installed packages first, then from `.roboloom/<robot>/` (e.g. `my_policy:load`). The
   same for `Session.launch(..., policy=..., policy_kwargs=...)` and `roboloom infer
-  --policy`. Contract and examples: [policy.md](policy.md).
+  --policy`. Contract and examples: [policy.md](policy.md). `roboloom validate` imports
+  the factories the YAML names (without calling them) and refuses a misspelled one.
 - **`InProcessSession.from_components`.** Any bus with `read_positions`, `write_positions`,
   `enable_torque`, `close` (`roboloom.drivers.base.JointBus`) and sensor callables
   returning `Sample(value, capture_ns)` or `None`. One follower; the follower checks

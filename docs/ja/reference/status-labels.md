@@ -42,7 +42,7 @@
 | RealSense | <span class="status status--verified">Hardware-verified</span> |
 | 非同期の推論，記録の再生（replay），別processの方策（`serve-policy`） | <span class="status status--mock">Mock only</span> |
 | [episodeのbackground保存](../data/recording.md#background-saving) | <span class="status status--mock">Mock only</span>（mock dataflowと合成frame） |
-| [記録開始の条件](../data/recording.md#recorder-start-checks)（diskの空き容量と連続保存失敗） | <span class="status status--mock">Mock only</span> |
+| [記録開始の条件](../data/recording.md#recorder-start-checks)（diskの空き容量，連続保存失敗，保存できない列） | <span class="status status--mock">Mock only</span> |
 | [health の異常による follower の位置保持と latch 中の検査](configuration/followers.md#health) | <span class="status status--mock">Mock only</span> |
 | [episodeの保存確認と記録計画中のDiscard](operator-screen.md#record-and-infer) | <span class="status status--mock">Mock only</span> |
 | [送信・Esc 後の command 欄の focus](operator-screen.md#command-input)，[Discard の確認](operator-screen.md#operations)，[初回の home 移動の確認](operator-screen.md#move-home) | <span class="status status--mock">Mock only</span> |

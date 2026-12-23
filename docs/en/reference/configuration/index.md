@@ -90,7 +90,7 @@ Each node's `type` selects the implementation: a type name of roboloom (such as 
 
 ### Unset values (SET_) and mock { #placeholders }
 
-`SET_...` are robot-specific unset values; execution is refused if any remain in a referenced configuration. With `--mock` it validates and runs before any `SET_...` value is filled (with mock devices only, the stand-ins in the project's `mock.yaml` are used; the files keep their `SET_...` values, and the hardware refuses them as ever). `validate` checks the consistency of the configuration and dataflow without opening devices. It does not check that EEPROM matches the hardware, image capture, or stopping behavior.
+`SET_...` are robot-specific unset values; execution is refused if any remain in a referenced configuration. With `--mock` it validates and runs before any `SET_...` value is filled (with mock devices only, the stand-ins in the project's `mock.yaml` are used; the files keep their `SET_...` values, and the hardware refuses them as ever). `validate` checks the consistency of the configuration and dataflow, and that the policy and hook factories can be imported ([what it checks](../cli.md#validate)), without opening devices. It does not check that EEPROM matches the hardware, image capture, or stopping behavior.
 
 ## Units { #units }
 

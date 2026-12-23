@@ -80,6 +80,7 @@ uploadや学習の前にsessionを終了し，`roboloom check-dataset` に `epis
 | datasetのあるfilesystemの空き容量が `min_free_gb`（既定は `10` GB）未満 | そのfilesystemに空き容量を確保します．recorderが十分な空き容量を報告すると `wait_ready()` を続行できます．直接呼んだ `start` が拒否された場合は再試行します．`min_free_gb: 0` でこの制限を無効にします． |
 | `pending_saves` が `max_pending_saves` に達した（background保存中の1件を含む） | 保存が1件終わってから `start` を再試行します． |
 | 今回の実行中に受け付けた保存が2回以上連続で失敗した | `wait_ready()` がこの上限に達したことを検知すると，直ちに `SessionError` になります．原因を解消し，同じdatasetで記録を再起動すると残ったepisodeを再試行します．同期保存と `save_id` があるbackground保存を数えます．集計対象の保存に成功すると連続失敗数は0に戻ります．起動時の再試行の結果は別途報告されます． |
+| 入力かsensorが返す値が，宣言と違う（`frame()` と `features()` の間で，列の過不足，dtypeか形の違いがある）．このまま録っても保存できない | messageにnodeと列の名前が出ます．classを直して起動し直します．まだsampleを送っていないものは，その間に記録する値で確かめます． |
 
 ### 実機での確かめ方 { #checking-on-hardware }
 

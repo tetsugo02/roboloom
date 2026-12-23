@@ -42,7 +42,7 @@
 | RealSense | <span class="status status--verified">Hardware-verified</span> |
 | Asynchronous inference, replaying a recording, a policy in another process (`serve-policy`) | <span class="status status--mock">Mock only</span> |
 | [Background episode saving](../data/recording.md#background-saving) | <span class="status status--mock">Mock only</span> (mock dataflows and synthetic frames) |
-| [Recorder start checks](../data/recording.md#recorder-start-checks) (free space and consecutive failed saves) | <span class="status status--mock">Mock only</span> |
+| [Recorder start checks](../data/recording.md#recorder-start-checks) (free space, consecutive failed saves, and columns that could not be saved) | <span class="status status--mock">Mock only</span> |
 | [Follower health fault hold and monitoring while latched](configuration/followers.md#health) | <span class="status status--mock">Mock only</span> |
 | [Episode save confirmation and Discard during a recording plan](operator-screen.md#record-and-infer) | <span class="status status--mock">Mock only</span> |
 | [Command focus after submit and Esc](operator-screen.md#command-input), [Discard confirmation](operator-screen.md#operations), and [first home confirmation](operator-screen.md#move-home) | <span class="status status--mock">Mock only</span> |

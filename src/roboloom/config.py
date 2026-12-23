@@ -1008,6 +1008,16 @@ def _check_keys(owner: object, cfg: dict, where: str) -> None:
         unknown_keys(cfg, declared, where)
 
 
+def _check_kind(source: Source, where: str) -> None:
+    """An input or sensor class says what its samples are (inherited or its own)."""
+    kind = getattr(source, "kind", None)
+    if not isinstance(kind, str) or not kind:
+        raise ConfigError(
+            f"{where}: {type(source).__name__} does not set `kind`, the text its samples "
+            'are published as (e.g. kind = "force")'
+        )
+
+
 def parse_config(tree: dict) -> RobotConfig:
     missing = placeholders({k: v for k, v in tree.items() if k != "path"})
     if missing:
@@ -1058,6 +1068,7 @@ def parse_config(tree: dict) -> RobotConfig:
     }
     for name, held in inputs.items():
         _check_keys(held, tree["inputs"][name], f"inputs.{name}")
+        _check_kind(held, f"inputs.{name}")
         system = getattr(held, "tracker_system", lambda: None)()
         if system is not None and system not in trackers:
             raise ValueError(
@@ -1070,6 +1081,7 @@ def parse_config(tree: dict) -> RobotConfig:
     }
     for name, sensor in sensors.items():
         _check_keys(sensor, tree["sensors"][name], f"sensors.{name}")
+        _check_kind(sensor, f"sensors.{name}")
     estimators = {}
     for name, c in tree["estimators"].items():
         estimator = ESTIMATORS.get(c.get("type"), _search(c))(name, c)

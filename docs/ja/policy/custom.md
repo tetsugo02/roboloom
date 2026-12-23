@@ -84,7 +84,7 @@ DIGITを入力とする学習済み方策を，DIGITなしでそのまま使え�
 - `infer` や `reset` が例外を出すと，controllerは指令を止めて `failed` になり，followerは保持します．理由は画面のcontrollerの行に出ます．traceback が入っている方策の log file の path（`log`）も並びます．
 - `roboloom infer`，`Session.record`，操作画面の時間指定の実行は，そのepisodeを破棄します（保存しません）．`Session.record` は `EpisodeFailed` を上げます．方策が最初のactionのあとで失敗したときは，結果が評価のために残ります（[途中で終わった回](../data/recording.md#aborted-runs) <span class="status status--mock">模擬のみ</span>）．
 - `stop` か `discard` でepisodeを終えると，方策は `ready` に戻ります．再起動は要りません．次の `start` は `policy.reset()` から始めます．理由の表示は次の `start` まで残ります．方策serverが終わっていたら，[serverを起動し直します](remote.md#restart)．
-- 読み込めなかった方策（`bind` の例外を含む）は `failed` のままです．直してから起動し直してください．引数だけが間違っていたときは，[別の方策を読み込む](run.md#load-policy) こともできます．
+- 読み込めなかった方策（`bind` の例外を含む）は `failed` のままです．直してから起動し直してください．引数だけが間違っていたときは，[別の方策を読み込む](run.md#load-policy) こともできます．importできない `factory` は，起動する前に [`roboloom validate`](../reference/cli.md#validate) で見つかります．
 - followerがFAULTかESTOPになったepisodeも，同じく破棄します．
 
 ### What the policy prints and logs { #output }
