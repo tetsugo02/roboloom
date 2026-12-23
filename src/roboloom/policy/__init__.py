@@ -22,9 +22,11 @@ What a model needs beyond the latest frame is asked from the controller, not reb
 every policy: `observation_history: N` adds `observation["history"]` (each observation
 stacked `[N, ...]`, oldest first, the current frame last, plus `"action"`: the actions
 executed so far) and `hold:` names joints the policy leaves where they are. A policy may
-state these itself with `options()` (a dict with `observation_history`, `hold`,
-`action_horizon`), which wins over the YAML, so swapping the model needs no edited
-configuration. Optional `hooks() -> Sequence[Hook]` (roboloom.hooks) is called after
+state these itself with `options()` (a dict with keys from `OPTIONS`), which wins over
+the YAML, so swapping the model needs no edited configuration. `"timing": True` there
+adds `observation["timing"]`: when each part of the observation was captured, the
+actions executed so far and those the last chunk lost (`controllers.policy`).
+Optional `hooks() -> Sequence[Hook]` (roboloom.hooks) is called after
 bind. Writing contributions require an explicit `from: policy` slot and write limit.
 Normalization, resizing and decoding the model's own action form into
 joint targets stay in the policy.
@@ -40,6 +42,9 @@ import numpy as np
 
 from ..core.registry import load_reference
 from ..errors import ConfigError
+
+# what a policy's `options()` may return
+OPTIONS = ("observation_history", "hold", "action_horizon", "timing")
 
 
 @dataclass(frozen=True)
@@ -74,7 +79,8 @@ class Policy(Protocol):
     called after bind to contribute local steps or lifecycle handlers;
     `bind(spec: PolicySpec)`, called once after loading to refuse a
     configuration the policy was not trained for, and `options()`, returning
-    `observation_history`, `hold` or `action_horizon` to use instead of the YAML's.
+    `observation_history`, `hold` or `action_horizon` to use instead of the YAML's, and
+    `"timing": True` to get `observation["timing"]`.
     Optional `describe() -> dict` is called once after setup, including `bind`,
     to record details such as the checkpoint step or training run in episode
     metadata. A description error is recorded and inference can still run.

@@ -254,6 +254,87 @@ def test_unknown_policy_options_are_refused(tmp_path, monkeypatch):
         controller.load("unused:odd", {})
 
 
+class Timed(Recorder):
+    def options(self) -> dict:
+        return {"timing": True, "action_horizon": self.horizon}
+
+
+def test_the_observation_has_no_timing_unless_the_policy_asks(tmp_path, monkeypatch):
+    _, controller = _controller(tmp_path)
+    policy = Declaring(horizon=3)  # options() without timing
+    monkeypatch.setattr("roboloom.policy.load_policy", lambda *a, **k: policy)
+    controller.load("unused:policy", {})
+    controller.start("task")
+    _run(controller, 1)
+    assert set(policy.seen[0]) == {*controller.spec().observation, "task", "history"}
+
+
+@pytest.mark.parametrize("history", [1, 2])
+def test_a_policy_can_ask_for_the_times_of_its_observation(
+    tmp_path, monkeypatch, history
+):
+    cfg, controller = _controller(
+        tmp_path, observe=["camera"], observation_history=history
+    )
+    controller.bind({**cfg.inputs, **cfg.sensors}, cfg.dataset_fps)
+    policy = Timed(horizon=2)
+    monkeypatch.setattr("roboloom.policy.load_policy", lambda *a, **k: policy)
+    controller.load("unused:policy", {})
+    pose = [2048.0] * len(controller.names)
+
+    def episode(ticks: int) -> list[dict]:
+        policy.seen.clear()
+        controller.start("task")
+        for k in range(ticks):
+            now = 1_000_000_000 + k * PERIOD_NS
+            controller.observe("follower", _state(now - 4_000_000, pose, pose))
+            controller.observe("camera", _image(cfg, now - 30_000_000))
+            assert controller.tick(now)
+            # what the hooks read of this period
+            assert "timing" not in controller._hook_observation()
+        controller.stop()
+        return [seen["timing"] for seen in policy.seen]
+
+    for _ in range(2):  # the steps count from the start of each episode
+        times = episode(5)  # chunks of 2 actions: inferred at the ticks 0, 2 and 4
+        assert [t["step"] for t in times] == [0, 2, 4]
+        assert [t["dropped"] for t in times] == [0, 0, 0]
+        last = 1_000_000_000 + 4 * PERIOD_NS
+        assert times[-1] == {
+            "now_ns": last,
+            "step": 4,
+            "dropped": 0,
+            "sources": {
+                "follower": {"capture_ns": last - 4_000_000, "age_ms": 4.0},
+                "camera": {"capture_ns": last - 30_000_000, "age_ms": 30.0},
+            },
+        }
+    assert "timing" not in policy.seen[-1].get("history", {})
+
+
+def test_timing_is_off_again_after_a_policy_that_does_not_ask(tmp_path, monkeypatch):
+    _, controller = _controller(tmp_path)
+    policies = iter([Timed(), Recorder()])
+    monkeypatch.setattr("roboloom.policy.load_policy", lambda *a, **k: next(policies))
+    controller.load("unused:first", {})
+    assert controller.timing is True
+    controller.load("unused:second", {})
+    assert controller.timing is False
+
+
+@pytest.mark.parametrize("value", [1, "yes", None])
+def test_timing_must_be_true_or_false(tmp_path, monkeypatch, value):
+    _, controller = _controller(tmp_path)
+
+    class Odd(Recorder):
+        def options(self):
+            return {"timing": value}
+
+    monkeypatch.setattr("roboloom.policy.load_policy", lambda *a, **k: Odd())
+    with pytest.raises(ValueError, match="timing must be true or false"):
+        controller.load("unused:odd", {})
+
+
 def _image(cfg, t_ns: int) -> Envelope:
     camera = cfg.sensors["camera"]
     frame = camera.open(True, cfg.dataset_fps).read()

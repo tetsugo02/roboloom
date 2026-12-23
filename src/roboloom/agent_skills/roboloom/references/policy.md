@@ -78,6 +78,12 @@ command_deadline_ms: 300
   entries must be finite. A policy may return both (and `action_horizon`) from an optional
   `options()`; it wins over the YAML. `bind(spec)` sees `spec.history`, `spec.hold`,
   `spec.units`. Normalization, resizing and decoding deltas stay in the policy.
+- For delay compensation, `options()` may also return `"timing": True` (no YAML key; Mock
+  only): `infer` then gets `observation["timing"]` = `{"now_ns", "step", "dropped",
+  "sources": {"<node>": {"capture_ns", "age_ms"}}}`: when the inference started, the
+  policy actions executed in this episode, the actions the last async chunk lost, and
+  each follower's and observed node's capture time. Times are the robot host's monotonic
+  clock; do not compare them with a policy server's clock.
 - Inference requires each observed input or sensor to be within its
   `recorder.max_age_ms.<node>` at start. A sync chunk discounts time the node spent
   blocked in its inference until a new post-inference sample for each source arrives.

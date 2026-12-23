@@ -50,6 +50,7 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 - The server side needs only numpy and roboloom without extras (no LeRobot, no torch from roboloom).
 - An exception raised by the policy is shown on the controller's line, as for a policy in the same process ([When the policy fails](custom.md#failures)).
 - The shared secret authenticates both ends; the data is not encrypted. Keep the address on the loopback interface or a trusted network. Messages carry a JSON header and raw array bytes (no pickle).
+- [`observation["timing"]`](custom.md#timing) reaches a served policy in the same form. Its times are the clock of the machine that runs the robot: never compare them with the server's.
 - Over a network, every `infer` sends the observation (about 0.9 MB per 480×640 image, times `observation_history`).
 
 ## Hook capabilities { #hooks }

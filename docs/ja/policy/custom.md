@@ -125,9 +125,37 @@ hold: [follower.torso_yaw, follower.head_yaw, follower.head_pitch]  # default []
         }
     ```
 
+- 観測の時刻が要るときは，`options()` に `"timing": True` を足します（[下の節](#timing)）．
 - `bind(spec)` には `spec.history`，`spec.hold`，`spec.units`（行動の各要素の単位），`spec.inference`（`sync` か `async`）も渡ります．
 - **新しい観測だけを使う**．推論を始める前に，観測する入力やsensorごとにsampleの取得時刻からの経過をrecorderの `max_age_ms.<node>` と比較します．期限を過ぎたsampleがあれば，controllerは `stale_observation` を報告し，補間の途中でも指令を止めます．新しいsampleが届いたら `reset()` して再開します．[recorderの設定](../reference/configuration/recorder.md#recorder)
 - 同期の `infer()` 中は，方策nodeのsample受信が止まります．そのchunkの行動を送るときは，推論終了後に取得されたsampleが届くまで，sourceごとに推論で受信できなかった時間を経過から引きます．sampleの更新が止まったsourceは，推論終了後，遅くとも `max_age_ms` で期限に達します．推論が遅く，その間も受信と指令を続ける必要があるmodelでは，[非同期の推論](async.md#asynchronous-inference) を使います．<span class="status status--mock">Mock only</span>
+
+### When the observation was captured { #timing }
+
+<span class="status status--mock">Mock only</span>
+
+遅れを補正する方策（行動の chunk から時刻に合う行動を選ぶ，推論の時間だけ先を予測するなど）には，観測を取得した時刻と，その間に進んだ手数が要ります．`options()` で `"timing": True` を返す方策には，`observation["timing"]` が渡ります．YAML の key はありません．ほかの方策に渡る観測は今までと同じです．
+
+```python
+def options(self) -> dict:
+    return {"timing": True}
+
+def infer(self, observation) -> np.ndarray:
+    timing = observation["timing"]
+    late_s = timing["sources"]["camera"]["age_ms"] / 1000
+    ...
+```
+
+| Key | Type | 値 |
+| --- | --- | --- |
+| `now_ns` | int | この推論を始めた時刻 |
+| `step` | int | episode の始めから実行した，方策の行動の数 |
+| `dropped` | int | 前の chunk のうち，間に合わずに捨てた行動の数（[非同期の推論](async.md#asynchronous-inference)）．同期の推論と，`reset()` のあとの最初の推論では 0 |
+| `sources.<node>.capture_ns` | int | 観測に入っている，その node の sample を取得した時刻．すべての follower と，`observe` に書いた input と sensor が入る |
+| `sources.<node>.age_ms` | float | `now_ns - capture_ns`（ミリ秒） |
+
+- `now_ns` と `capture_ns` は，robot を動かしている計算機の monotonic clock の値です．互いに比べるためだけに使います．[方策の server](remote.md) など，別の計算機の `time.monotonic_ns()` とは比べられません．
+- `history` に時刻は入りません．hook にも `timing` は渡りません．
 
 ## From a recording to your own model { #from-recording-to-model }
 

@@ -91,7 +91,7 @@
 
 | Rule | Behavior |
 | --- | --- |
-| `options()` | Policy observation_history, hold and action_horizon override YAML |
+| `options()` | Policy observation_history, hold and action_horizon override YAML; `timing` has no YAML key ([Times of the observation](../../policy/custom.md#timing)) |
 | `--policy / --policy-kwargs` | Override factory/kwargs only with process backend |
 | `stale observation` | No pop or step; hold followers until fresh, then reset and PolicyRestarted(stale_recovered) |
 | `from: policy` | Writing hooks require the slot and writes limit; absent observe-only contributions go first |

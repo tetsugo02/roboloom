@@ -51,6 +51,15 @@ the action executed before each frame (the held targets at the start). `hold:` l
 there (NaN too) is replaced by the target the follower holds. A policy with `options()`
 sets `observation_history`, `hold` and `action_horizon` itself (it wins over the YAML).
 
+A policy whose `options()` has `"timing": True` also gets `observation["timing"]`, plain
+numbers on this host's monotonic clock:
+
+    {"now_ns": int,            # when this inference started
+     "step": int,              # actions executed since the episode started
+     "dropped": int,           # actions the last chunk lost (async; 0 after reset())
+     "sources": {"<node>": {"capture_ns": int, "age_ms": float}}}  # each follower and
+                               # observed node: when its sample was captured
+
 `inference: async` runs `policy.infer` on a worker thread: the node keeps sending the
 queued actions meanwhile and asks for the next chunk when `replan_at` actions (auto:
 half of `action_horizon`) are left. The new chunk replaces the queue without its first
@@ -315,6 +324,7 @@ class PolicyController(Controller):
         self.hold_index: list[int] = []
         self.horizon = 1
         self.frames: deque[dict[str, Any]] = deque(maxlen=1)  # the last frames
+        self.timing = False  # the policy asked for observation["timing"]
         self.configure(
             cfg.get("observation_history", 1),
             cfg.get("hold", []),
@@ -429,6 +439,7 @@ class PolicyController(Controller):
     def _settle(self) -> None:
         """Wait for a running inference, so `policy.reset` never overlaps `infer`."""
         self._clear()
+        self.dropped = 0  # the policy starts over: there is no last chunk
         deadline = time.monotonic() + SETTLE_S
         for job in self.orphans:
             if not job.done.wait(max(0.0, deadline - time.monotonic())):
@@ -813,7 +824,7 @@ class PolicyController(Controller):
 
     def load(self, factory: str | None = None, kwargs: dict | None = None) -> None:
         """Import and build the policy; `factory`/`kwargs` override the configuration."""
-        from ..policy import load_policy
+        from ..policy import OPTIONS, load_policy
         from ..policy.provenance import (
             describe_policy,
             local_policy,
@@ -846,14 +857,21 @@ class PolicyController(Controller):
             policy = load_policy(reference, arguments, search=[robot_dir])
             server = {key: arguments[key] for key in SERVER_KEYS if key in arguments}
         options = getattr(policy, "options", None)
+        self.timing = False
         if callable(options):  # what the model needs, stated by the policy itself
             wanted = options()
-            known = {"observation_history", "hold", "action_horizon"}
-            if not isinstance(wanted, Mapping) or not set(wanted) <= known:
+            if not isinstance(wanted, Mapping) or not set(wanted) <= set(OPTIONS):
                 raise ValueError(
                     f"{self.name}: the policy's options() must be a mapping with keys "
-                    f"from {sorted(known)}"
+                    f"from {sorted(OPTIONS)}"
                 )
+            timing = wanted.get("timing", False)
+            if not isinstance(timing, bool):
+                raise ConfigError(
+                    f"{self.name}: the policy's options(): timing must be true or "
+                    f"false, not {timing!r}"
+                )
+            self.timing = timing
             self.configure(
                 wanted.get("observation_history", self.history),
                 wanted.get("hold", list(self.hold)),
@@ -1178,6 +1196,22 @@ class PolicyController(Controller):
         history = {key: np.stack([f[key] for f in frames]) for key in frames[0]}
         return {**observation, "history": history}
 
+    def _timing(self, now: int) -> dict[str, Any]:
+        """`observation["timing"]` of an inference that starts at `now`."""
+        captured = {
+            name: self.latest[name].t_capture_ns
+            for name in (*self.followers, *self.sources)
+        }
+        return {
+            "now_ns": now,
+            "step": self.popped,
+            "dropped": self.dropped,
+            "sources": {
+                name: {"capture_ns": t, "age_ms": (now - t) / 1e6}
+                for name, t in captured.items()
+            },
+        }
+
     def tick(self, now_ns: int | None = None) -> dict[str, Envelope]:
         """The next command per follower while an episode runs: a new action every
         `interpolation_multiplier` ticks (inferring when none is queued) and the steps
@@ -1236,13 +1270,14 @@ class PolicyController(Controller):
                 if self.history > 1 and not self.sampled:
                     self._remember(observation, held)
                     self.sampled = True
-                if wanted and self.inference == "async":
-                    self.job = _Inference(
-                        self.policy, self._with_history(observation), self.popped
-                    )
-                elif wanted:
+                if wanted:
                     observation = self._with_history(observation)
                     began = time.monotonic_ns() if now_ns is None else now
+                    if self.timing:  # in a copy: hooks may read this frame
+                        observation = {**observation, "timing": self._timing(began)}
+                if wanted and self.inference == "async":
+                    self.job = _Inference(self.policy, observation, self.popped)
+                elif wanted:
                     t0 = time.perf_counter_ns()
                     actions = self.policy.infer(observation)
                     elapsed = time.perf_counter_ns() - t0

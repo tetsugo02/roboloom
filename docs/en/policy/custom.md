@@ -125,9 +125,37 @@ hold: [follower.torso_yaw, follower.head_yaw, follower.head_pitch]  # default []
         }
     ```
 
+- For the times of the observation, add `"timing": True` to `options()` ([below](#timing)).
 - `bind(spec)` also receives `spec.history`, `spec.hold`, `spec.units` (the unit of each action entry) and `spec.inference` (`sync` or `async`).
 - **Fresh samples only**. Before starting inference, the controller checks the capture age of each observed input or sensor against the recorder's `max_age_ms.<node>`. When a sample expires the controller reports `stale_observation` and stops sending commands, including during interpolation. It calls `reset()` once fresh samples return. [Recorder configuration](../reference/configuration/recorder.md#recorder)
 - Synchronous `infer()` blocks the policy node from receiving samples. While executing its queued chunk, sample age excludes the time spent blocked, separately for each source until a sample captured after inference arrives. A frozen source still expires within its `max_age_ms` after inference returns. Use [asynchronous inference](async.md#asynchronous-inference) for slow models that need to keep receiving samples and sending commands during inference. <span class="status status--mock">Mock only</span>
+
+### When the observation was captured { #timing }
+
+<span class="status status--mock">Mock only</span>
+
+A policy that compensates for delay (one that picks the actions of a chunk by time, or predicts ahead by the inference time) needs to know when its observation was captured and how many actions went out meanwhile. A policy whose `options()` returns `"timing": True` gets `observation["timing"]`. There is no YAML key; other policies get the same observation as before.
+
+```python
+def options(self) -> dict:
+    return {"timing": True}
+
+def infer(self, observation) -> np.ndarray:
+    timing = observation["timing"]
+    late_s = timing["sources"]["camera"]["age_ms"] / 1000
+    ...
+```
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `now_ns` | int | When this inference started |
+| `step` | int | Actions of the policy executed since the episode started |
+| `dropped` | int | Actions the last chunk lost because they came too late ([asynchronous inference](async.md#asynchronous-inference)). 0 with synchronous inference and in the first inference after `reset()` |
+| `sources.<node>.capture_ns` | int | When the sample of this node in the observation was captured. Every follower and every input or sensor in `observe` is listed |
+| `sources.<node>.age_ms` | float | `now_ns - capture_ns` in milliseconds |
+
+- `now_ns` and `capture_ns` are the monotonic clock of the machine that runs the robot. Compare them only with each other, not with `time.monotonic_ns()` on another machine, such as a [policy server](remote.md).
+- `history` has no times, and hooks do not see `timing`.
 
 ## From a recording to your own model { #from-recording-to-model }
 

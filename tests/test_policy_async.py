@@ -156,6 +156,49 @@ def test_the_history_is_sampled_once_per_action_while_waiting(tmp_path):
     assert np.allclose(seen[1], [2048.0, 100.0, 101.0])  # one frame per action
 
 
+def test_timing_says_how_many_actions_the_last_chunk_lost(tmp_path):
+    seen = []
+
+    class Looking(Gated):
+        def infer(self, observation):
+            seen.append(observation["timing"])
+            return super().infer(observation)
+
+    policy = Looking(horizon=4)
+    controller = _async(tmp_path, policy)
+    controller.timing = True  # what options() asks for
+    loop = Loop(controller)
+
+    def chunk(ticks: int) -> None:
+        """Let the running inference finish, then run `ticks` action periods."""
+        policy.go.set()
+        loop.until_done()
+        policy.go.clear()
+        for _ in range(ticks):
+            loop.tick()
+
+    loop.tick()
+    chunk(4)  # the second inference starts at 2 actions left; 2 more go out meanwhile
+    chunk(2)  # its chunk loses those 2, and the third one starts
+    assert [(t["step"], t["dropped"]) for t in seen] == [(0, 0), (2, 0), (4, 2)]
+    # when the inference started, on the clock of the samples
+    start, period = 1_000_000_000, PERIOD_NS
+    assert [t["now_ns"] for t in seen] == [
+        start,
+        start + 3 * period,
+        start + 5 * period,
+    ]
+    assert controller.status()["dropped"] == 2
+    controller.stop()
+    assert controller.status()["dropped"] == 2  # kept for the episode's record
+    policy.go.set()
+    controller.start("task")
+    assert controller.status()["dropped"] == 0
+    loop.tick()
+    loop.until_done()
+    assert (seen[-1]["step"], seen[-1]["dropped"]) == (0, 0)
+
+
 @pytest.mark.parametrize(
     ("settings", "message"),
     [({"inference": "thread"}, "sync or async"), ({"replan_at": -1}, "replan_at")],

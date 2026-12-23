@@ -47,12 +47,12 @@ from ..core.checks import positive, unknown_keys
 from ..errors import ConfigError
 from ..hooks import Event, Hook, HookSpec, Requirements
 from ..hooks.events import EVENTS
+from . import OPTIONS as OPTIONS  # noqa: PLC0414 - was defined here
 from . import Policy, PolicySpec, load_policy
 from .provenance import describe_policy, description_error
 
 ADDRESS = "127.0.0.1:18765"
 AUTHKEY_ENV = "ROBOLOOM_POLICY_AUTHKEY"
-OPTIONS = ("observation_history", "hold", "action_horizon")
 BACKENDS = ("process", "server")  # a policy controller's `backend:`
 SERVER_KEYS = ("address", "authkey_env", "timeout_s", "connect_timeout_s")
 

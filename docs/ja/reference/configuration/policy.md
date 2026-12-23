@@ -91,7 +91,7 @@
 
 | Rule | 動作 |
 | --- | --- |
-| `options()` | policy の observation_history，hold，action_horizon が YAML より優先 |
+| `options()` | policy の observation_history，hold，action_horizon が YAML より優先．`timing` には YAML の key がない（[観測の時刻](../../policy/custom.md#timing)） |
 | `--policy / --policy-kwargs` | factory/kwargs の置換は process backend のみ |
 | `stale observation` | pop/step を止め follower を hold．回復後 reset と PolicyRestarted(stale_recovered) |
 | `from: policy` | writing hook に slot と writes limit が必須．slot がない observe-only contribution は先頭 |

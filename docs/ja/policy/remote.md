@@ -50,6 +50,7 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 - server側に要るのは，numpyとextraなしのroboloomだけです（LeRobotも，roboloomが入れるtorchも要りません）．
 - 方策が出した例外は，同じprocessの方策と同じく，controllerの行に出ます（[失敗したとき](custom.md#failures)）．
 - 共有する秘密の文字列で両側を認証します．通信は暗号化しません．addressはloopbackか，信頼できるnetworkにしてください．messageはJSONのheaderと配列の生のbyte列です（pickleは使いません）．
+- [`observation["timing"]`](custom.md#timing) は，serverの方策にも同じ形で渡ります．時刻はrobotを動かしている計算機のものです．serverの時計とは比べないでください．
 - network越しでは，`infer` のたびに観測を送ります（480×640の画像1枚で約0.9 MB，`observation_history` の枚数分）．
 
 ## Hook capabilities { #hooks }

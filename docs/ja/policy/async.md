@@ -13,7 +13,7 @@ action_horizon: 16
 ```
 
 - 並んでいる行動が `replan_at` 手になったら，次の推論を始めます（`auto` は `action_horizon` の半分．数を書くなら `action_horizon` 未満）．残りの行動で推論の時間をまかなえるように決めます（`replan_at / rate_hz` 秒）．
-- 新しい行動の列は，先頭のd手を捨ててから，並んでいる行動と入れ替えます．dは，その推論に使った観測のあとに実行した手数です．行動はそれぞれ本来の時刻に実行されます（LeRobotの非同期のrolloutと同じ考え方です）．controllerの行の `dropped` がdです．
+- 新しい行動の列は，先頭のd手を捨ててから，並んでいる行動と入れ替えます．dは，その推論に使った観測のあとに実行した手数です．行動はそれぞれ本来の時刻に実行されます（LeRobotの非同期のrolloutと同じ考え方です）．controllerの行の `dropped` がdです．方策は [`observation["timing"]`](custom.md#timing) から読めます．
 - 行動の列が届く前に並んでいる行動がなくなると，指令を送らず，followerは保持します（`late_inference`）．`replan_at` か `action_horizon` を増やしてください．episodeの始めは，最初の列が届くまで `waiting_inference` です．
 - teleopへの切り替え，`stop`，sensorの値が古くなったときは，走っている推論の結果を捨てます．`policy.reset()` はその推論が戻るまで待つので，`reset` と `infer` が重なることはありません．
 - `infer` の例外は，同期のときと同じくepisodeを止めます（[episodeの途中で方策が失敗したとき](custom.md#failures)）．
