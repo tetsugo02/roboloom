@@ -103,6 +103,8 @@ class Snapshot:
     # None when no first move is pending. An empty pose selects configured defaults.
     home_prompt: str | None = None
     saves: bool = True  # False: the run's episodes are discarded (NOT_SAVED)
+    # the quality warnings of the last saved episode, until the next save ("": none)
+    last_quality: str = ""
 
 
 @dataclass(frozen=True)

@@ -210,6 +210,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
   - `min_action_valid_rate` (default 0.9)
   - `max_interval_ms` (default 100)
 - `control_interval_ms` and `action_missing_rate` (the share of rows without a command) are per follower, and warnings name the follower.
+- `roboloom record` and `infer` save without asking by default. The operator screen then keeps the warnings of the last saved episode on the screen until the next save ([Operator screen](../reference/operator-screen.md#record-and-infer)). <span class="status status--mock">Mock only</span>
 
 ```python
 ok = s.record("pick up the cup", 30, keep=lambda ep: ep.ok)

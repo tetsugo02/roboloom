@@ -112,7 +112,10 @@ class SessionBackend:
         self._release = False
         self._phase = "launching"
         self._warning = ""
-        self._quality: tuple[str, ...] = ()
+        self._quality: tuple[str, ...] = ()  # the stopped episode's
+        # the last saved episode's, and how many in a row were saved with warnings
+        self._last_quality = ""
+        self._quality_streak = 0
         self._episode = False
         self._recording = False
         self._rec_started: float | None = None
@@ -427,6 +430,7 @@ class SessionBackend:
                 quality=self._quality,
                 home_prompt=self._home_prompt if not self._busy else None,
                 saves=self._saves,
+                last_quality=self._last_quality,
             )
 
     @staticmethod
@@ -634,6 +638,17 @@ class SessionBackend:
         for warning in self._quality:
             self._log(f"quality: {warning}", "warn")
 
+    def _saved_quality(self, result: EpisodeResult) -> None:
+        """Keep a saved episode's quality warnings on the screen until the next save:
+        an automatic save does not stop for the operator to read them."""
+        with self._lock:
+            self._quality_streak = self._quality_streak + 1 if result.warnings else 0
+            self._last_quality = ""
+            if result.warnings:
+                n = self._quality_streak
+                which = "last episode" if n == 1 else f"last {n} episodes"
+                self._last_quality = f"{which}: {'; '.join(result.warnings)}"
+
     def _execute(self, session: Session, command: str) -> None:
         name, _, task = command.partition(" ")
         self._warning = ""
@@ -711,6 +726,7 @@ class SessionBackend:
                     if plan.save and not discarded:
                         self._phase = "saving"
                         result = session.save()
+                        self._saved_quality(result)
                         if result.pending:
                             self._phase = "queued for save"
                     else:
@@ -775,6 +791,7 @@ class SessionBackend:
                 raise
             self._episode = False
             self._quality = ()
+            self._saved_quality(result)
             self._log(describe(result))
             if self.recording is not None:
                 self._advance(session)

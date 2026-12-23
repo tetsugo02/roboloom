@@ -6,6 +6,7 @@ import asyncio
 from collections import deque
 from typing import ClassVar
 
+from rich.cells import cell_len
 from rich.table import Table
 from rich.text import Text
 from textual import events
@@ -593,13 +594,16 @@ class OperatorApp(App[str]):
             head.append("  UNSAVED", style="bold yellow")
         self.query_one("#summary-head", Static).update(head)
 
-        label, parts = state.upper(), []
+        label, parts, task = state.upper(), [], ""
         if notice.capabilities.gravity:
             label = notice.phase
         elif state == "recording":
             label, parts = "● REC", _recording_progress(notice)
-            if notice.task:
-                parts.append(f"task: {notice.task}")
+            task = f"  task: {notice.task}" if notice.task else ""
+            # The index in the dataset only where the task is still whole beside it.
+            width = self.query_one("#summary-state").size.width
+            if cell_len("  ".join([label, *parts]) + task) > width:
+                parts = [part.partition(" (dataset episode ")[0] for part in parts]
         elif state in ("teleop", "hold"):
             label = "TELEOP (no recording)" if state == "teleop" else "HOLD"
             saved = f"saved {notice.saved_episodes}"
@@ -626,8 +630,12 @@ class OperatorApp(App[str]):
             state_line.append("  NOT SAVED", style=WATCH)
         if parts:
             state_line.append("  " + "  ".join(parts))
+        state_line.append(task)
+        # last: a long line is cut at its end
         if state == "stopped" and notice.quality:
             state_line.append("  Quality: " + "; ".join(notice.quality), style=WATCH)
+        elif state != "stopped" and notice.last_quality:
+            state_line.append(f"  {notice.last_quality}", style=WATCH)
         self.query_one("#summary-state", Static).update(state_line)
 
         detail = _line()

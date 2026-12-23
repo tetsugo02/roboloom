@@ -46,6 +46,8 @@ quality:
 | `min_action_valid_rate` | 数値 | `0.9` | 割合 | `action.valid` が1の行の割合がこれを下回ると警告 |
 | `max_interval_ms` | 数値 | `100` | ms | followerの制御周期の最長の間隔がこれを超えると警告 |
 
+警告は1件ずつlogに出ます．操作画面は，最後に保存したepisodeの警告を[状態banner](../operator-screen.md#record-and-infer)にも残します．<span class="status status--mock">模擬のみ</span>
+
 ## 動画のcodec（video_codec） { #video-codec }
 
 `storage: video` の画像sensorの MP4 の codec は，`nodes/recorder.yaml` の `video_codec` で選びます．robotによらず同じです．`storage: image`（PNG），音声，関節などの保存は変わりません．

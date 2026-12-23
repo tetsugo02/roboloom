@@ -41,6 +41,9 @@ With the `record` extra, episodes are saved as **LeRobotDataset** (format v3.0; 
 
 Results (`EpisodeResult.metrics`, `.warnings`) report missing rate, valid action rate and
 per-follower control intervals. Use `keep=lambda ep: ep.ok` to drop warned episodes.
+The operator screen keeps the last saved episode's warnings in its banner until the next
+save: `last episode: digit_left: 6% of rows missing (limit 5%)`, or `last 3 episodes: ...`
+when they repeat (Mock only).
 
 ## Appending and resuming
 

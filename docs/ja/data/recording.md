@@ -210,6 +210,7 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
   - `min_action_valid_rate`（既定 0.9）
   - `max_interval_ms`（既定 100）
 - `control_interval_ms` と `action_missing_rate`（指令のなかった行の割合）はfollowerごとで，警告にはfollowerの名前が出ます．
+- `roboloom record` と `infer` は，既定では確認せずに保存します．その場合も，操作画面は最後に保存したepisodeの警告を次の保存まで表示します（[操作画面](../reference/operator-screen.md#record-and-infer)）．<span class="status status--mock">模擬のみ</span>
 
 ```python
 ok = s.record("pick up the cup", 30, keep=lambda ep: ep.ok)

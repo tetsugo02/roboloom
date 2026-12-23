@@ -602,6 +602,72 @@ async def test_stopped_quality_is_shown_in_the_banner_and_above_the_actions():
 
 
 @pytest.mark.asyncio
+async def test_the_last_saved_episodes_quality_is_shown_until_one_is_stopped():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    last = "last 2 episodes: digit_left: 6% of rows missing (limit 5%)"
+    shown = replace(
+        backend.snapshot, mode="record / mock", task="pick", last_quality=last
+    )
+    states: tuple[OperatorState, ...] = ("hold", "teleop", "homing", "complete")
+    async with app.run_test(size=(80, 24)) as pilot:
+        for state in states:
+            backend.publish(replace(shown, state=state, saved_episodes=3))
+            await pilot.pause()
+            line = app.query_one("#summary-state", Static).content
+            assert isinstance(line, Text)
+            assert line.plain.endswith(f"  {last}"), line.plain
+            assert str(line.spans[-1].style) == WATCH
+            if state == "hold":  # between two episodes: whole at 80 columns
+                assert line.cell_len <= app.query_one("#summary-state").size.width
+
+        # during an episode the task goes first: a narrow terminal cuts the end
+        backend.publish(
+            replace(shown, state="recording", episode="episode 3/9", duration_s=30.0)
+        )
+        await pilot.pause()
+        line = _status_text(app, "#summary-state")
+        assert line.index("0%") < line.index("task: pick") < line.index(last)
+
+        # a stopped episode's own warnings are there instead
+        backend.publish(replace(shown, state="stopped", quality=("too few rows",)))
+        await pilot.pause()
+        line = _status_text(app, "#summary-state")
+        assert "Quality: too few rows" in line and last not in line
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("width", [80, 100, 120, 140])
+async def test_progress_and_task_come_before_the_rest_of_the_line(width):
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    number = " (dataset episode 141)"
+    progress = "00:12 / 00:30  [████░░░░░░] 40%"
+    task = "task: pick the pen and place it"  # 86 cells with the progress, + 22
+    async with app.run_test(size=(width, 30)) as pilot:
+        for last in ("", "last episode: digit_left: 6% of rows missing (limit 5%)"):
+            backend.publish(
+                replace(
+                    backend.snapshot,
+                    state="recording",
+                    mode="infer / mock",
+                    episode=f"episode 2/10{number}",
+                    elapsed_s=12.0,
+                    duration_s=30.0,
+                    task="pick the pen and place it",
+                    last_quality=last,
+                )
+            )
+            await pilot.pause()
+            shown = app.query_one("#summary-state", Static).render_line(0).text.strip()
+            beside = number if width >= 120 else ""
+            whole = f"● REC  episode 2/10{beside}  {progress}  {task}  {last}".strip()
+            assert whole.startswith(shown), shown
+            assert (task if width >= 100 else "task: pick the pen") in shown
+            assert app.query_one("#summary").region.height == 3
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("size", [(80, 24), (120, 36), (200, 50)])
 async def test_session_actions_fit_viewport(size):
     backend = FakeBackend()

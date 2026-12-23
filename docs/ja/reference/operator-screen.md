@@ -224,10 +224,11 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 開始 | 準備後に Start を選ぶ．記録計画で home を指定した場合は，[Move home](#move-home) で初回の移動を確定または省略する <span class="status status--mock">Mock only</span> |
 | 保存 | 既定では `record` は自動で保存し，`infer` はtaskがある場合に自動で保存する．Stopでepisodeを早く終えた場合も，同じ保存方針を適用する |
 | 保存確認 | 時間・step 数・Stop で episode が止まると，`--confirm` では `STOPPED — save or discard` と品質の警告があればその内容を表示する．Save・`Save success`・`Save failure`・Discard から選ぶ．開始や teleop の前に保存か破棄を済ませる．書き込み完了時か保存待ちに入った時点で回数に数える． <span class="status status--mock">模擬のみ</span> |
+| 前回の保存の品質 | 最後に保存した episode の[品質の警告](configuration/recorder.md#quality)を，次の episode を保存するまで状態 banner に残す．自動で保存した episode でも残る：`last episode: digit_left: 6% of rows missing (limit 5%)`．警告のある episode が2回以上続くと，`last 3 episodes: ...` のように回数を示し，警告は最後の episode のものを出す．警告のない episode を保存すると消え，破棄した episode では変わらない．次の episode を始めるまでは，警告1件なら80桁に収まる．記録中は task の後ろに出るので，端末の幅が狭いと切れる．保存か破棄を待つ間は，代わりにその episode の警告を `Quality: ...` に出す <span class="status status--mock">模擬のみ</span> |
 | Discard | 記録中または保存の判断を待つ間に Discard を確定すると episode を破棄する．同じ episode 番号を再び準備し，home の指定があれば自動で初期姿勢へ移動する <span class="status status--mock">Mock only</span> |
 | 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由と，方策のlog fileのpathをlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
-| episode番号 | `episode 3/10 (dataset episode 42)` は，今回の実行の3回目で，保存すればdatasetの42番になることを示す．前の番号は起動のたびに1から始まる．後ろの番号は0から始まり，前の実行のepisodeから続く．`roboloom label` に渡すのは後ろの番号．保存待ちのepisodeは，保存できたものとして数える．その保存が失敗すると番号は1つ減るので，確定した番号は `saved dataset episode N` の行で確かめる．何も保存しない実行では出ない <span class="status status--mock">模擬のみ</span> |
+| episode番号 | `episode 3/10 (dataset episode 42)` は，今回の実行の3回目で，保存すればdatasetの42番になることを示す．前の番号は起動のたびに1から始まる．後ろの番号は0から始まり，前の実行のepisodeから続く．`roboloom label` に渡すのは後ろの番号．保存待ちのepisodeは，保存できたものとして数える．その保存が失敗すると番号は1つ減るので，確定した番号は `saved dataset episode N` の行で確かめる．記録中は，進捗と task の横に入る幅がなければ後ろの番号を省く（25文字の task なら，およそ110桁より狭いとき）．何も保存しない実行では出ない <span class="status status--mock">模擬のみ</span> |
 | Detail | 説明 |
 | --- | --- |
 | — | episode 中は状態 banner の2行目に進捗が出ます． |

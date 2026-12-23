@@ -114,6 +114,7 @@ class FakeSession(Session):
         self.started: list[str] = []
         self.stopped = 0
         self.stop_warnings: list[str] = []
+        self.queued = False  # background saving: `save` returns before the write
         self.homed = 0
         self.home_poses: list[str | None] = []
         self.discarded = 0
@@ -193,7 +194,15 @@ class FakeSession(Session):
         while not self.save_gate.wait(0.01):
             self._check_cancelled()
         self.saved += 1
-        return EpisodeResult(self.started[-1], True, 10, self.saved - 1, label=label)
+        return EpisodeResult(
+            self.started[-1],
+            not self.queued,
+            10,
+            None if self.queued else self.saved - 1,
+            warnings=self.stop_warnings,
+            label=label,
+            pending=self.queued,
+        )
 
     def discard(self, *, aborted: dict | None = None) -> None:
         self._check_cancelled()
@@ -925,6 +934,88 @@ def test_a_typed_task_does_not_make_inference_save(tmp_path):
         assert session.started == ["pick", "inference"]  # the policy gets it
         assert (session.saved, session.discarded) == (0, 2)
         assert len([n for n in said() if n.level == "warn"]) == 1
+    finally:
+        backend.shutdown()
+
+
+MISSING = "digit_left: 6% of rows missing (limit 5%)"
+STALLED = "follower: control tick stalled 140 ms (limit 100 ms)"
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_the_quality_of_an_automatic_save_stays_until_the_next_one(tmp_path, queued):
+    session = FakeSession(tmp_path)
+    session.queued = queued
+    plan = RecordingPlan("task", 30, 9)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+
+    def episode(warnings: list[str], end: str = "stop") -> tuple[str, str]:
+        """What the screen says of the last episode during one and after it."""
+        session.stop_warnings = warnings
+        during = _recording(notices, backend, "start")
+        after = _ended(notices, backend, end)
+        # never as that of a stopped episode, which waits for save or discard
+        assert during.quality == after.quality == ()
+        return during.last_quality, after.last_quality
+
+    try:
+        assert notices.wait_phase("ready: episode 1/9", "start").last_quality == ""
+        first = f"last episode: {MISSING}"
+        assert episode([MISSING]) == ("", first)
+        # a discarded episode is not one of the dataset: it changes nothing
+        assert episode([STALLED], "discard") == (first, first)
+        second = f"last 2 episodes: {MISSING}; {STALLED}"
+        assert episode([MISSING, STALLED]) == (first, second)
+        assert episode([MISSING]) == (second, f"last 3 episodes: {MISSING}")
+        assert episode([]) == (f"last 3 episodes: {MISSING}", "")
+        assert episode([STALLED]) == ("", f"last episode: {STALLED}")
+        assert session.saved == 5
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("plan", [None, RecordingPlan("task", 30, 3, confirm=True)])
+def test_a_chosen_save_keeps_the_episodes_quality_on_the_screen(tmp_path, plan):
+    session = FakeSession(tmp_path)
+    session.stop_warnings = [MISSING]
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        backend.submit("stop")
+        stopped = notices.wait(
+            lambda n: isinstance(n, Snapshot) and n.state == "stopped" and n.quality
+        )
+        assert isinstance(stopped, Snapshot)
+        assert (stopped.quality, stopped.last_quality) == ((MISSING,), "")
+        saved = _ended(notices, backend, "save")
+        assert (saved.quality, saved.last_quality) == ((), f"last episode: {MISSING}")
+        _recording(notices, backend, "start task")
+        since = len(notices.items)
+        backend.submit("stop")
+        phase = stopped.phase.replace("1/3", "2/3")
+        notices.wait_phase(phase, "discard", since=since)
+        kept = _ended(notices, backend, "discard")
+        assert kept.last_quality == f"last episode: {MISSING}"
+    finally:
+        backend.shutdown()
+
+
+def test_an_episode_that_is_not_saved_leaves_no_quality(tmp_path):
+    session = FakeSession(tmp_path)
+    session.stop_warnings = [MISSING]
+    plan = RecordingPlan("inference", 30, 3, save=False)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        assert _ended(notices, backend, "stop").last_quality == ""
     finally:
         backend.shutdown()
 
