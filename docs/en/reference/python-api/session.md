@@ -53,7 +53,7 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 - `launch` waits until every node has started reporting its status.
 - Every `start` is checked: the follower must be within `alignment_tolerance` of the leader, not only at the first alignment. `record` waits for this (`ready_timeout`, default 60 s) before each episode; `start` raises `SessionError` when the arms differ.
 - Real hardware is the default. Pass `mock=True` to run mock devices.
-- `launch` uses `options` and `mock` only when the configuration is given as a path or robot name. When passing a loaded `RobotConfig`, choose them with `load_config(..., options=..., mock=...)` first.
+- `options` and `mock` go with a path or a robot name. When passing a loaded `RobotConfig`, choose them with `load_config(..., options=..., mock=...)` first: `Session.launch(cfg, mock=True)` is a `ConfigError`, as with `experiment`, `sensors`, `observe` and `video_codec`.
 - Each node process receives the enabled options in `ROBOLOOM_OPTIONS` and the mode in `ROBOLOOM_MODE`.
 - Leaving the `with` block normally calls `close()`.
   - Discards any in-progress episode.

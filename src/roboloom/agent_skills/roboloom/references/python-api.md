@@ -15,6 +15,7 @@ def launch(  # Session.launch
     cls,
     config,  # robot name ("rakuda2"), path, or a loaded RobotConfig
     *,
+    experiment=None,  # an experiment's name, file or mapping (see configuration.md)
     options=None,  # whole set of options to enable; None = defaults
     mock=None,  # True mock devices, False hardware, None = YAML mode (default hardware)
     sensors=None,  # recorded sensors to start; None = defaults, [] = none
@@ -29,9 +30,9 @@ def launch(  # Session.launch
 ) -> Session: ...
 ```
 
-- `options` / `mock` apply only when `config` is a name or path. For a `RobotConfig`,
-  choose them in `load_config(config, options=..., mock=...)`; `sensors`, `observe`
-  and `video_codec` with a `RobotConfig` are an error (choose them in `load_config`).
+- `options`, `mock`, `experiment`, `sensors`, `observe` and `video_codec` go with a name
+  or path. With a loaded `RobotConfig` each of them is a `ConfigError`: choose them in
+  `load_config(config, options=..., mock=...)`.
 - Use it as a context manager. Leaving the block discards an in-progress episode, asks
   the operator (if any) to support the arms, stops the dataflow. The leader goes limp;
   the follower keeps torque unless release was chosen. From a script decide explicitly:
@@ -143,7 +144,7 @@ Each node process gets `ROBOLOOM_OPTIONS` and `ROBOLOOM_MODE` in its environment
 
 ## Policies
 
-`Session.launch(cfg, options=["policy"], policy="pkg.mod:load", policy_kwargs={...})`;
+`Session.launch("rakuda2", options=["policy"], policy="pkg.mod:load", policy_kwargs={...})`;
 then `record(...)` saves evaluation episodes to the `-eval` dataset. See
 [policy.md](policy.md).
 

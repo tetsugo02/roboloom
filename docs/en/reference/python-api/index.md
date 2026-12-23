@@ -27,7 +27,7 @@
 | Check gravity compensation | `roboloom gravity-check [robot] leader right_arm --with gravity` | `setup.gravity_check(...)` |
 | Tune gravity compensation | `roboloom tune-gravity [robot] leader right_arm --with gravity` | `setup.open_tuning(...)` → `TuningSession` |
 | Record an episode | `roboloom record [robot] --task ... --seconds 30` | `Session.launch(...)` → `record(...)` |
-| Run with a policy | `roboloom infer [robot] --policy pkg:make --seconds 30` | `Session.launch(cfg, options=["policy"], policy="pkg:make")` → `record(...)` |
+| Run with a policy | `roboloom infer [robot] --policy pkg:make --seconds 30` | `Session.launch("rakuda2", options=["policy"], policy="pkg:make")` → `record(...)` |
 | Record continuously from the operation screen | `roboloom run [robot]` | The `Session.launch(...)` status screen and `start()` / `stop()` / `save()` |
 | Install the skill for coding agents | `roboloom skills install` | `roboloom.agent_skills.install(root=".", targets=("agents", "claude"), force=False)`, `agent_skills.check(...)` |
 

@@ -443,14 +443,15 @@ class Session:
 
         - `options`: the launch options to enable (None: their defaults); `mock`:
           True runs mock devices, False real ones (None: the YAML's `mode`, default
-          hardware). Both apply only when `config` is a path or name.
+          hardware).
         - `experiment`: an experiment's name (`configs/roboloom/<name>.yaml`), its
           file, a mapping with the same keys (e.g. what Hydra composed) or an
           `Experiment`. It gives the robot (when `config` is left out), the options
           (when `options` is left out), what is laid over the nodes and where the
           episodes go. Its task, seconds or steps are yours to pass to `record`.
-        - `sensors`, `observe`, `video_codec`: as in `load_config` (None: the YAML);
-          with a `RobotConfig`, choose them in `load_config` instead.
+        - `sensors`, `observe`, `video_codec`: as in `load_config` (None: the YAML).
+        - With a loaded `RobotConfig`, choose all of the above in `load_config`: giving
+          any of them here is a `ConfigError`.
         - `policy` ("module:callable") and `policy_kwargs` replace the policy of a
           `type: policy` controller.
         - `screen`: the node-status screen, drawn on a thread ("auto": when stdout is
@@ -458,16 +459,21 @@ class Session:
         - `operator`: asked to support the arms before closing makes an actuated leader
           go limp ("auto": a TerminalOperator when stdin is a terminal; None: no question).
         """
-        if isinstance(config, RobotConfig) and (
-            sensors is not None
-            or observe is not None
-            or video_codec is not None
-            or experiment is not None
-        ):
-            raise ConfigError(
-                "select sensors, observe, the experiment and video_codec in load_config "
-                "before passing RobotConfig"
-            )
+        if isinstance(config, RobotConfig):
+            choices = {
+                "experiment": experiment,
+                "mock": mock,
+                "options": options,
+                "sensors": sensors,
+                "observe": observe,
+                "video_codec": video_codec,
+            }
+            given = [name for name, value in choices.items() if value is not None]
+            if given:  # ignoring `mock=True` would start the real robot
+                raise ConfigError(
+                    f"choose {', '.join(given)} in load_config(...) before passing a "
+                    "RobotConfig: a loaded configuration is launched as it is"
+                )
         chosen = (
             experiment
             if experiment is None or isinstance(experiment, Experiment)

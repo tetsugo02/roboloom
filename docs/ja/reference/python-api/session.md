@@ -53,7 +53,7 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 - `launch` は，すべてのnodeが状態を報告し始めるまで待ちます．
 - 毎回の `start` の前に，followerがleaderから `alignment_tolerance` 以内にあるかを確かめます（最初の位置合わせだけではありません）．`record` はepisodeごとに，揃うまで待ちます（`ready_timeout`，既定 60 秒）．`start` は，ずれていると `SessionError` を出します．
 - 既定は実機です．mock deviceで動かすときは `mock=True` を渡します．
-- `launch` の `options`・`mock` は，設定をpathか機体名で渡したときだけ使われます．読み込み済みの `RobotConfig` を渡す場合は，`load_config(..., options=..., mock=...)` で選んでおきます．
+- `launch` の `options`・`mock` は，設定をpathか機体名で渡すときに使います．読み込み済みの `RobotConfig` を渡す場合は，`load_config(..., options=..., mock=...)` で選んでおきます．`Session.launch(cfg, mock=True)` は，`experiment`・`sensors`・`observe`・`video_codec` と同じく `ConfigError` になります．
 - 各nodeのprocessには，有効なoptionが `ROBOLOOM_OPTIONS`，modeが `ROBOLOOM_MODE` で渡ります．
 - 通常は `with` を抜けると `close()` を呼びます．
   - 途中のepisodeがあれば破棄する．
