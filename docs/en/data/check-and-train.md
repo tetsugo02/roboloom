@@ -51,11 +51,31 @@ uv run lerobot-train \
   --output_dir=outputs/train/act_rakuda2
 ```
 
-- `--dataset.episodes` selects rows only. The normalization statistics stay those of the whole dataset (`meta/stats.json`). When the left-out episodes hold outlying values, make a dataset without them instead, as below.
-- LeRobot's `lerobot-edit-dataset --operation.type delete_episodes --operation.episode_indices "[2, 5]"` writes a new dataset without those episodes and aggregates the statistics of the kept ones again (`--root`, `--new_root` and `--new_repo_id` give the places). The episodes are renumbered from 0. roboloom's files (`meta/roboloom.json`, `meta/roboloom_episodes.jsonl`) are not copied to the new dataset.
-- To recompute the statistics of a whole dataset, use `lerobot-edit-dataset --operation.type recompute_stats`.
-- Both need `lerobot[dataset]`, which `--extra train` (`lerobot[training]`) installs. roboloom has not checked these tools; see LeRobot's documentation for their use.
+- `--dataset.episodes` selects rows only. The normalization statistics stay those of the whole dataset (`meta/stats.json`). When the left-out episodes hold outlying values, make a dataset without them instead ([Deleting episodes](#delete-episodes)).
+- To recompute the statistics of a whole dataset, use LeRobot's `lerobot-edit-dataset --operation.type recompute_stats`. It needs `lerobot[dataset]`, which `--extra train` (`lerobot[training]`) installs. roboloom has not checked this tool; see LeRobot's documentation for its use.
 - The `--dataset.*` options of `lerobot-train` have no setting that selects rows by `action.valid` or the like. To select rows, read `LeRobotDataset(...).hf_dataset` and drop them yourself ([Missing data](format.md#missing-data)).
+
+## Deleting episodes { #delete-episodes }
+
+<span class="status status--mock">Mock only</span> `roboloom delete-episodes` writes a new dataset without the episodes you name ([CLI](../reference/cli.md#delete-episodes)). The dataset it reads is not changed.
+
+```bash
+uv run roboloom delete-episodes rakuda2 2 5 --output .roboloom/rakuda2/datasets/rakuda2-clean --reason "dropped the cup"
+```
+
+1. End the recording session. The command refuses while an episode is being recorded or still to be saved. With `background_save: false` it only notices one that is being saved.
+2. Run the command. It checks the new dataset as `check-dataset` does and prints the old and new numbers (`renumbered: 0..1 -> 0..1, 3..4 -> 2..3, 6 -> 4`).
+3. To go on recording into the new dataset, give it the old one's directory name; the command prints the `mv` lines. Keep the old directory until you have looked at the new one.
+
+| What | In the new dataset |
+| --- | --- |
+| Rows, videos, statistics | Those of the kept episodes, numbered from 0. The statistics are the kept episodes' own |
+| Verdicts, notes, `fields`, metrics, policy records | Kept with their episode, under its new number ([Episode records](recording.md#episode-records)) |
+| Runs that ended early | All of them; they belong to no episode ([Runs that ended early](recording.md#aborted-runs)) |
+| `meta/roboloom.json` | Each run's `first_episode` has its new number, and runs without a kept episode are left out. `edited` tells the date, the removed episodes (old numbers), the reason and the old directory's name ([Dataset metadata](recording.md#metadata)) |
+| Your own files | Not copied and not changed. A hook's log or a table that names episodes by index keeps the old numbers |
+
+LeRobot's own `lerobot-edit-dataset --operation.type delete_episodes` does not copy roboloom's files: the verdicts, notes and policy records are lost.
 
 ## Training with LeRobot { #training }
 

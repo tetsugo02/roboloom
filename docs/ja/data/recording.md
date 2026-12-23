@@ -145,6 +145,8 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 起動時に方策のfactoryやkwargsを上書きすると，`sessions[].policy` に上書きした `factory`・`kwargs` の項目が入ります．設定のsnapshotには設定fileの値を残します．<span class="status status--mock">Mock only</span>
 
+[`roboloom delete-episodes`](check-and-train.md#delete-episodes) で作ったdatasetには，`edited` のリストがあります．1回の削除ごとに，`date`，`removed_episodes`（元のdatasetでの番号），`reason`，`by`（roboloomの版），`source`（元のdatasetのdirectory名）が入ります．<span class="status status--mock">模擬のみ</span>
+
 ## episodeごとの記録 { #episode-records }
 
 datasetへの書き込みが成功すると，recorderは `meta/roboloom_episodes.jsonl` への1行（JSON）の追記を試みます．このfileへの追記が中断・失敗した場合も，datasetへの書き込みは確定したままです．

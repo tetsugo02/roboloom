@@ -145,6 +145,8 @@ A dataset created by an earlier version from a decimal `dataset_fps` has `"fps":
 
 When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files. <span class="status status--mock">Mock only</span>
 
+A dataset made with [`roboloom delete-episodes`](check-and-train.md#delete-episodes) has an `edited` list, one entry per deletion: `date`, `removed_episodes` (as the dataset it was made from numbered them), `reason`, `by` (the roboloom version) and `source` (that dataset's directory name). <span class="status status--mock">Mock only</span>
+
 ## Episode records { #episode-records }
 
 After the dataset write succeeds, the recorder attempts to append one line (JSON) to `meta/roboloom_episodes.jsonl`. The dataset commit can survive an interrupted or failed append to this file.

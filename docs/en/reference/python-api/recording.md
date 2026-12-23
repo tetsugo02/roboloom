@@ -12,6 +12,16 @@ The part of `roboloom.recording` that reads and checks a recorded dataset. The c
     options:
       heading_level: 3
 
+## Deleting episodes { #delete-episodes }
+
+::: roboloom.recording.edit
+    options:
+      heading_level: 3
+      members:
+        - delete_episodes
+        - renumber
+        - describe_renumbering
+
 ## Episode records { #episodes }
 
 ::: roboloom.recording.episodes
@@ -19,6 +29,7 @@ The part of `roboloom.recording` that reads and checks a recorded dataset. The c
       heading_level: 3
       members:
         - read
+        - lines
         - label
         - summary
         - total

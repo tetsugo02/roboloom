@@ -51,11 +51,31 @@ uv run lerobot-train \
   --output_dir=outputs/train/act_rakuda2
 ```
 
-- `--dataset.episodes` は行を選ぶだけです．正規化の統計は，dataset全体の `meta/stats.json` のまま使います．除いたepisodeに外れた値がある場合は，次の方法で除いたdatasetを作ります．
-- LeRobotの `lerobot-edit-dataset --operation.type delete_episodes --operation.episode_indices "[2, 5]"` は，episodeを除いた新しいdatasetを作り，残したepisodeの統計を集め直します（`--root` と `--new_root`，`--new_repo_id` で場所を指定します）．episodeの番号は0から振り直されます．roboloomのfile（`meta/roboloom.json`，`meta/roboloom_episodes.jsonl`）は新しいdatasetに写りません．
-- dataset全体の統計を計算し直すときは，`lerobot-edit-dataset --operation.type recompute_stats` を使います．
-- どちらも `lerobot[dataset]` が要ります．`--extra train`（`lerobot[training]`）で入ります．roboloomではこれらの道具の動作を確かめていません．使い方はLeRobotの説明を参照してください．
+- `--dataset.episodes` は行を選ぶだけです．正規化の統計は，dataset全体の `meta/stats.json` のまま使います．除いたepisodeに外れた値がある場合は，除いたdatasetを作ります（[episodeを消す](#delete-episodes)）．
+- dataset全体の統計を計算し直すときは，LeRobotの `lerobot-edit-dataset --operation.type recompute_stats` を使います．`lerobot[dataset]` が要ります．`--extra train`（`lerobot[training]`）で入ります．roboloomではこの道具の動作を確かめていません．使い方はLeRobotの説明を参照してください．
 - `lerobot-train` の `--dataset.*` には，`action.valid` などで行を選ぶ設定はありません．行を選ぶときは，`LeRobotDataset(...).hf_dataset` を読んで自分で除いてください（[欠損の扱い](format.md#missing-data)）．
+
+## episodeを消す { #delete-episodes }
+
+<span class="status status--mock">模擬のみ</span> `roboloom delete-episodes` は，指定したepisodeを除いた新しいdatasetを作ります（[CLI](../reference/cli.md#delete-episodes)）．元のdatasetは変えません．
+
+```bash
+uv run roboloom delete-episodes rakuda2 2 5 --output .roboloom/rakuda2/datasets/rakuda2-clean --reason "dropped the cup"
+```
+
+1. 記録を終了します．記録中か保存待ちのepisodeがある間は，commandが拒否します．`background_save: false` のときに分かるのは，保存中のepisodeだけです．
+2. commandを実行します．新しいdatasetを `check-dataset` と同じように検査し，元の番号と新しい番号を表示します（`renumbered: 0..1 -> 0..1, 3..4 -> 2..3, 6 -> 4`）．
+3. 新しいdatasetに続けて記録するときは，元のdirectoryの名前を付けます．使う `mv` はcommandが表示します．元のdirectoryは，新しいdatasetを確かめるまで残しておきます．
+
+| 対象 | 新しいdataset |
+| --- | --- |
+| 行，動画，統計 | 残したepisodeのもの．番号は0から振り直す．統計は残したepisodeだけのもの |
+| 成否，メモ，`fields`，指標，方策の記録 | episodeの新しい番号で残る（[episodeごとの記録](recording.md#episode-records)） |
+| 途中で終わった回 | すべて残る．どのepisodeにも属さないため（[途中で終わった回](recording.md#aborted-runs)） |
+| `meta/roboloom.json` | 起動ごとの `first_episode` を新しい番号に直し，残したepisodeのない起動は除く．`edited` に，日付，消したepisode（元の番号），理由，元のdirectoryの名前が残る（[datasetのmetadata](recording.md#metadata)） |
+| 自分で作ったfile | 写さず，変えもしない．番号でepisodeを指すhookのlogや表は，元の番号のまま |
+
+LeRobotの `lerobot-edit-dataset --operation.type delete_episodes` は，roboloomのfileを写しません．成否，メモ，方策の記録は失われます．
 
 ## LeRobotで学習する { #training }
 

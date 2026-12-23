@@ -173,12 +173,20 @@ def _entries(path: Path) -> list[dict]:
     return entries
 
 
+def lines(root: str | Path) -> list[dict]:
+    """The lines of the episode records, oldest first and not merged (`read` does that).
+    A line cut off by a crash is skipped."""
+    return [
+        entry
+        for entry in _entries(Path(root) / EPISODES)
+        if isinstance(entry.get("episode"), int)
+    ]
+
+
 def read(root: str | Path) -> dict[int, dict]:
     """Episode index -> its record. A line cut off by a crash is skipped."""
     merged: dict[int, dict] = {}
-    for entry in _entries(Path(root) / EPISODES):
-        if not isinstance(entry.get("episode"), int):
-            continue
+    for entry in lines(root):
         if (
             "saved" in entry
         ):  # the episode itself: whatever the index held before is gone

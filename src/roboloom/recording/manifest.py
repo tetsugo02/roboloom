@@ -10,6 +10,10 @@
          "options": ["gravity"], "mode": "hardware", "first_episode": 0,
          "config": "3f2a9c0d1e4b5a67", "policy": {"factory": "my_lab:load",
                                                "kwargs": {"checkpoint": "/models/last"}}}
+      ],
+      "edited": [                              one entry per `roboloom delete-episodes`
+        {"date": "2026-11-20", "removed_episodes": [2, 5], "reason": "dropped the cup",
+         "by": "roboloom delete-episodes 0.2.4", "source": "rakuda2"}
       ]
     }
 
@@ -19,6 +23,8 @@ recorded with can be looked up later. Files a node file points to (gravity model
 tuning, calibration) are not copied.
 `policy` is present when a launch overrides the factory or its arguments and
 contains only the overridden keys. The episode record has the loaded policy's metadata.
+`edited` tells how the dataset was made from another one: `source` is the name of that
+dataset's directory, and `removed_episodes` are numbered as in it.
 """
 
 from __future__ import annotations
@@ -156,6 +162,29 @@ def note_session(root: Path, cfg: RobotConfig, first_episode: int) -> None:
         entry["config"] = name
     data.setdefault("sessions", []).append(entry)
     _write(root, data)
+
+
+def note_edit(
+    source: Path, target: Path, entry: dict, kept: dict[int, int], count: int
+) -> None:
+    """Give `target`, a copy of `source` with only the episodes in `kept` (old index ->
+    new index, of `count`), the manifest of `source` and an `edited` entry. A run's
+    `first_episode` is then its first kept episode; a run that kept none is left out."""
+    data = read(source)
+    if runs := data.get("sessions"):
+        firsts = [run.get("first_episode") for run in runs]
+        sessions = []
+        for i, (run, first) in enumerate(zip(runs, firsts, strict=True)):
+            if not isinstance(first, int):  # not known which episodes it saved
+                sessions.append(run)
+                continue
+            end = next((f for f in firsts[i + 1 :] if isinstance(f, int)), count)
+            new = [kept[k] for k in range(first, end) if k in kept]
+            if new:
+                sessions.append({**run, "first_episode": new[0]})
+        data["sessions"] = sessions
+    data.setdefault("edited", []).append(entry)
+    _write(target, data)
 
 
 def _write(root: Path, data: dict) -> None:

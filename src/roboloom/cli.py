@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import shlex
 import sys
 import tempfile
 import time
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 CONFIGURED = {
     "check-dataset",
     "check-policy",
+    "delete-episodes",
     "label",
     "results",
     "convert-handheld",
@@ -171,6 +173,7 @@ def _with_config(argv: list[str]) -> list[str]:
         command in ONLY_CONFIG
         or (command == "session" and word not in SESSION_OPERATIONS)
         or (command == "label" and not _starts_with_episode(rest))
+        or (command == "delete-episodes" and not word.isdigit())
         or is_configuration(word)
     ):
         return [command, "--config", word, *rest[1:]]
@@ -516,6 +519,22 @@ def main(argv: list[str] | None = None) -> None:
     )
     offline.add_argument(
         "--out", metavar="DIR", help="write rows.parquet, one row per action, here"
+    )
+    cut = sub.add_parser(
+        "delete-episodes",
+        parents=[configured, devices],
+        help="copy a dataset without some of its episodes, with the verdicts, notes and "
+        "policy records of the others; names a robot (its dataset, with --with/--without "
+        "as recorded) or a dataset directory, which is not changed",
+    )
+    cut.add_argument(
+        "episodes", nargs="+", type=int, help="the episodes' indices in the dataset"
+    )
+    cut.add_argument(
+        "--output", required=True, metavar="DIR", help="the new dataset's directory"
+    )
+    cut.add_argument(
+        "--reason", metavar="TEXT", help="kept in the new dataset's meta/roboloom.json"
     )
     sess = sub.add_parser(
         "session", parents=[configured], help="send one command to a running `run`"
@@ -938,6 +957,26 @@ def _dispatch(args: argparse.Namespace) -> None:
         print(checked.describe())
         if not checked.ok:
             raise SystemExit(1)
+        return
+    if args.command == "delete-episodes":
+        from .recording import edit, episodes
+
+        target = _dataset_root(args)
+        try:
+            kept = edit.renumber(episodes.total(target), args.episodes)
+            made = edit.delete_episodes(target, args.episodes, args.output, args.reason)
+        except (ValueError, OSError) as exc:
+            raise ConfigError(str(exc)) from exc
+        print(made.describe())
+        print(f"renumbered: {edit.describe_renumbering(kept)}")
+        # `mv` onto a directory (kept from an earlier deletion) would move into it
+        names = (f"{target}.before{n}" for n in ("", *range(2, 1000)))
+        aside = next(name for name in names if not os.path.lexists(name))
+        old, new = shlex.quote(str(target)), shlex.quote(args.output)
+        print(
+            f"{target} is unchanged. To go on recording into the new dataset, give it "
+            f"that name:\n  mv {old} {shlex.quote(aside)} && mv {new} {old}"
+        )
         return
     if args.command == "validate":
         cfg = _load(args)

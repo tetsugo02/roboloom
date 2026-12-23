@@ -80,6 +80,7 @@ plain modeではSessionの通知を `[level] note` の形式で標準エラー�
 | [`serve-policy`](#serve-policy) | 方策を別のprocessから提供する |
 | [`check-policy`](#check-policy) | 記録したepisodeで方策とhookを確かめる |
 | [`check-dataset`](#check-dataset) | 記録したdatasetを検査する |
+| [`delete-episodes`](#delete-episodes) | 一部のepisodeを除いたdatasetを作る |
 | [`label`](#label) | 保存済みのepisodeに評価の成否を付ける |
 | [`results`](#results) | 評価の成功数を，task・方策・項目ごとに数える |
 | [`convert-handheld`](#convert-handheld) | 手に持って記録したdatasetを学習用に変換する |
@@ -354,6 +355,28 @@ roboloom check-dataset [robot | DATASET_DIR] [--recover] [COMMON_OPTIONS]
 
 ```bash
 uv run roboloom check-dataset --with digit
+```
+
+## roboloom delete-episodes { #delete-episodes }
+
+<span class="status status--mock">模擬のみ</span> 一部のepisodeを除いたdatasetを作ります．残したepisodeの成否，メモ，項目，方策の記録は，新しい番号で残ります（[episodeを消す](../data/check-and-train.md#delete-episodes)）．元のdatasetは変えません．新しいdatasetは `check-dataset` と同じように検査し，問題があれば何も残しません．
+
+```text
+roboloom delete-episodes [robot | DATASET_DIR] <episode> [<episode> ...] --output DIR [--reason TEXT] [COMMON_OPTIONS]
+```
+
+| option | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 元のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
+| `episode` | int | 必須 | 除くepisodeの番号 |
+| `--output DIR` | path | 必須 | 新しいdatasetのdirectory．すでにあれば拒否する |
+| `--reason TEXT` | str | — | 新しいdatasetの `meta/roboloom.json` に残す理由 |
+| 共通のoption | — | — | [共通のoption](#common-options)（dataset名を決める `--with`・`--without`・`--experiment`） |
+
+記録中か保存待ちのepisodeがあるdatasetと，`problems` のあるdatasetは拒否します．ただし，除くepisodeの動画の長さが合わないだけなら受け付けます．すべてのepisodeを除くこともできません．
+
+```bash
+uv run roboloom delete-episodes --with digit 2 5 --output datasets/clean --reason "dropped the cup"
 ```
 
 ## roboloom label { #label }

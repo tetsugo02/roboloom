@@ -80,6 +80,7 @@ Plain mode prints session notes to stderr as `[level] note`. It waits for queued
 | [`serve-policy`](#serve-policy) | Serve a policy from another process |
 | [`check-policy`](#check-policy) | Check a policy and its hooks on a recorded episode |
 | [`check-dataset`](#check-dataset) | Check a recorded dataset |
+| [`delete-episodes`](#delete-episodes) | Copy a dataset without some of its episodes |
 | [`label`](#label) | Give a saved episode its evaluation verdict |
 | [`results`](#results) | Count an evaluation's successes by task, policy and field |
 | [`convert-handheld`](#convert-handheld) | Turn a hand-held recording into a training dataset |
@@ -354,6 +355,28 @@ roboloom check-dataset [robot | DATASET_DIR] [--recover] [COMMON_OPTIONS]
 
 ```bash
 uv run roboloom check-dataset --with digit
+```
+
+## roboloom delete-episodes { #delete-episodes }
+
+<span class="status status--mock">Mock only</span> Copy a dataset without some of its episodes, keeping the verdicts, notes, fields and policy records of the others under their new numbers ([Deleting episodes](../data/check-and-train.md#delete-episodes)). The dataset it reads is not changed. The new one is checked as `check-dataset` does; nothing is left behind when that fails.
+
+```text
+roboloom delete-episodes [robot | DATASET_DIR] <episode> [<episode> ...] --output DIR [--reason TEXT] [COMMON_OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset to read; select a dataset whose name an option changes with `--with` |
+| `episode` | int | required | The indices of the episodes to leave out |
+| `--output DIR` | path | required | The new dataset's directory; refused when it exists |
+| `--reason TEXT` | str | — | Kept in the new dataset's `meta/roboloom.json` |
+| Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
+
+It refuses a dataset with an episode still being recorded or saved, a dataset with other `problems` than a wrong video length of an episode to leave out, and leaving out every episode.
+
+```bash
+uv run roboloom delete-episodes --with digit 2 5 --output datasets/clean --reason "dropped the cup"
 ```
 
 ## roboloom label { #label }

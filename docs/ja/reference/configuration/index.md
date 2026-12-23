@@ -280,7 +280,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 - command lineに書いた値が優先します（`--experiment drawer --seconds 10`）．`seconds` も `steps` もどちらにもなければ拒否します．
 - `steps` のepisodeは，方策が指定の手数を実行した時点で終わります．推論待ちで遅れる場合に備えて，上限時間（`steps / rate_hz × 1.5 + 5` 秒）でも終わり，そのときは何手で終わったかを表示します．
 - 未知のkeyは拒否します．
-- `validate`，`check-dataset`，`label`，`results` も `--experiment` を受けます（その実験の構成と保存先を指します）．
+- `validate`，`check-dataset`，`delete-episodes`，`label`，`results` も `--experiment` を受けます（その実験の構成と保存先を指します）．
 - 保存したdatasetの `meta/roboloom.json` には，実験の名前と，重ねたあとの設定が残ります．
 - `backend: server` の方策は，同じfileからserverを起動できます（`roboloom serve-policy --experiment <file>`）．
 

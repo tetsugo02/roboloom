@@ -154,7 +154,8 @@ that require it; an option that changes recorded features **must** have a `datas
 Keep `.roboloom/<robot>/` for the robot's own settings (ports, measured values, limits,
 poses). What an experiment changes goes into `configs/roboloom/<name>.yaml` of the
 project; run it with `roboloom infer --experiment <name>` (also `record`, `validate`,
-`check-dataset`, `label`, `results`; a word with `/` or ending `.yaml` is a path).
+`check-dataset`, `delete-episodes`, `label`, `results`; a word with `/` or ending `.yaml`
+is a path).
 
 ```yaml
 help: evaluation of the drawer policy

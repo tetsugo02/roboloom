@@ -151,6 +151,13 @@ streaming_encoding: false
 - `roboloom check-dataset [robot|dataset dir]` reads a dataset only and lists what is
   broken (exit code 1), the share of rows whose `valid` is 0 and the counts of verdicts and
   of runs that ended early. Run it before training and after a crash. **Do not repair a dataset by editing its files.**
+- To delete episodes, use `roboloom delete-episodes [robot|dataset dir] 2 5 --output DIR
+  --reason "..."` (Mock only), not `lerobot-edit-dataset`: LeRobot's tool loses the verdicts,
+  notes and policy records. It writes a new dataset and leaves the source as it is; the kept
+  episodes are numbered from 0 again, so tables and logs that name episodes by index are out
+  of date (it prints old -> new). `meta/roboloom.json` gets an `edited` entry. In Python:
+  `roboloom.recording.edit.delete_episodes(source, [2, 5], output, reason=None)`. Do not swap
+  the directories or remove the old one without asking the user.
 
 ## Training
 

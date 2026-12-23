@@ -12,6 +12,16 @@
     options:
       heading_level: 3
 
+## episodeを消す { #delete-episodes }
+
+::: roboloom.recording.edit
+    options:
+      heading_level: 3
+      members:
+        - delete_episodes
+        - renumber
+        - describe_renumbering
+
 ## episodeごとの記録 { #episodes }
 
 ::: roboloom.recording.episodes
@@ -19,6 +29,7 @@
       heading_level: 3
       members:
         - read
+        - lines
         - label
         - summary
         - total
