@@ -21,7 +21,7 @@ from rich.text import Text
 from ..controllers.teleop import teleop_mode
 from ..errors import Cancelled
 from ..recording.episodes import LABELS, describe_fields, parse_save
-from ..runtime.node import start_warning
+from ..runtime.node import next_episode_index, start_warning
 from ..runtime.session import (
     EpisodeResult,
     Session,
@@ -46,7 +46,7 @@ def describe(result: EpisodeResult) -> str:
     verdict = f", labelled {result.label}" if result.label else ""
     named = f", {describe_fields(result.fields)}" if result.fields else ""
     return (
-        f"saved episode {result.index}: '{result.task}', {result.frames} frames"
+        f"saved dataset episode {result.index}: '{result.task}', {result.frames} frames"
         f"{verdict}{named}"
     )
 
@@ -86,10 +86,21 @@ def record(
 BAR = 20  # characters of the progress bar
 
 
-def episode_number(index: int, planned: int) -> str:
-    if index < planned:
-        return f"episode {index + 1}/{planned}"
-    return f"episode {index + 1} ({planned} planned)"
+def dataset_index(session: Session) -> int | None:
+    """The index the next episode gets in the dataset if it is saved, or None before the
+    recorder has reported. A forecast: it counts the queued saves as done."""
+    return next_episode_index(session.status().get("recorder", {}).get("fields", {}))
+
+
+def episode_number(index: int, planned: int, dataset: int | None = None) -> str:
+    """Which episode of the plan it is (`index` from 0) and, when known, its index in the
+    dataset, which goes on from the episodes of earlier runs."""
+    number = (
+        f"episode {index + 1}/{planned}"
+        if index < planned
+        else f"episode {index + 1} ({planned} planned)"
+    )
+    return number if dataset is None else f"{number} (dataset episode {dataset})"
 
 
 def progress(
@@ -99,13 +110,14 @@ def progress(
     seconds: float,
     step: int | None = None,
     steps: int | None = None,
+    dataset: int | None = None,
 ) -> str:
     """One line on how far episode `index` (from 0) of `planned` is: by the policy's
     actions when the episode has `steps`, else by time.
 
-        episode 2/10  step 137/500  [█████░░░░░░░░░░░░░░░] 27%  72.6 s left
+        episode 2/10 (dataset episode 41)  step 137/500  [█████░░░░░░░░░░░░░░░] 27%  72.6 s left
     """
-    number = episode_number(index, planned)
+    number = episode_number(index, planned, dataset)
     if steps:
         done = min(1.0, (step or 0) / steps)
         count = f"  step {min(step or 0, steps)}/{steps}"
@@ -129,8 +141,10 @@ class _Progress:
         planned: int,
         seconds: float,
         steps: int | None,
+        dataset: int | None,
     ):
         self.session = session
+        self.dataset = dataset
         self.index, self.planned, self.seconds, self.steps = (
             index,
             planned,
@@ -157,6 +171,7 @@ class _Progress:
                     self.seconds,
                     self.step,
                     self.steps,
+                    self.dataset,
                 ),
                 flush=True,
             )
@@ -232,6 +247,7 @@ def _plain(
         episode_home = False
     results = []
     k = 0
+    dataset: int | None = None  # the index of episode k in the dataset, once saved
     verdict: str | None = None
     fields: dict[str, str | None] = {}
 
@@ -244,7 +260,7 @@ def _plain(
             for warning in stopped.warnings:
                 print(f"  quality: {warning}", flush=True)
             prompt = (
-                f"{episode_number(k, episodes)}: "
+                f"{episode_number(k, episodes, dataset)}: "
                 "save [success|failure] [name=value ...] or discard? "
             )
             while True:
@@ -274,8 +290,10 @@ def _plain(
         length = (
             f"{steps} steps (at most {seconds:.0f} s)" if steps else f"{seconds:g} s"
         )
-        print(f"episode {k + 1}/{episodes}: recording {length}", flush=True)
-        watch = _Progress(session, k, episodes, seconds, steps)
+        dataset = dataset_index(session) if saves else None
+        number = episode_number(k, episodes, dataset)
+        print(f"{number}: recording {length}", flush=True)
+        watch = _Progress(session, k, episodes, seconds, steps, dataset)
         result = session.record(
             task,
             seconds,
@@ -357,6 +375,9 @@ def _keys(
                 return None
             return ch
 
+        def following() -> int | None:
+            return dataset_index(session) if saves else None
+
         def go_home(pose: str | None = None) -> None:
             """Move home; keys stay live (q, e) while the arms move."""
             if teleop and not handback:
@@ -380,9 +401,8 @@ def _keys(
                 if warning:
                     prompt(f"not ready: {warning}", "yellow")
                 else:
-                    prompt(
-                        f"episode {k + 1}/{episodes}: press Enter to record {seconds:g} s"
-                    )
+                    number = episode_number(k, episodes, following())
+                    prompt(f"{number}: press Enter to record {seconds:g} s")
                 pressed = key()
                 if pressed == "h" and has_home:
                     go_home()
@@ -390,15 +410,20 @@ def _keys(
                 if pressed in ("\r", "\n") and warning is None:
                     break
                 time.sleep(0.1)
-            began = time.monotonic()
+            began, dataset = time.monotonic(), following()
 
-            def tick(status: dict, k: int = k, began: float = began) -> None:
+            def tick(
+                status: dict,
+                k: int = k,
+                began: float = began,
+                dataset: int | None = dataset,
+            ) -> None:
                 key()
                 elapsed = time.monotonic() - began
                 done = steps_done(status, episode=session.episode_id)
-                prompt(progress(k, episodes, elapsed, seconds, done, steps))
+                prompt(progress(k, episodes, elapsed, seconds, done, steps, dataset))
 
-            prompt(progress(k, episodes, 0.0, seconds, 0, steps))
+            prompt(progress(k, episodes, 0.0, seconds, 0, steps, dataset))
             results.append(
                 session.record(
                     task, seconds, keep=keep, on_tick=tick, steps=steps, saves=saves

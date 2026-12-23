@@ -121,7 +121,8 @@ streaming_encoding: false
   `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`), `label` (`success` /
   `failure` / null), `note` and `fields`. Set the verdict when saving (`save(label=...)`,
   `record(..., label=...)`, typed `save success`) or afterwards with
-  `roboloom label [robot] <episode> success|failure` (appends a line; later lines win).
+  `roboloom label [robot] <episode|last> success|failure` (appends a line; later lines win;
+  in Python `episodes.label(root, episodes.last(root), "success")`).
   Read it with `roboloom.recording.episodes.read(root)`; LeRobot ignores the file.
 - `fields` (Mock only) are named values such as the object or the cause of a failure:
   `save(fields={"object": "cup", "distance_cm": 5})`, `record(..., fields=...)`, typed

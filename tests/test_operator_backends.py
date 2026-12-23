@@ -480,7 +480,7 @@ def test_a_typed_verdict_is_saved_with_the_episode(tmp_path):
         notices.wait(
             lambda n: (
                 isinstance(n, LogEvent)
-                and "saved episode 0" in n.text
+                and "saved dataset episode 0" in n.text
                 and "labelled failure" in n.text
             )
         )

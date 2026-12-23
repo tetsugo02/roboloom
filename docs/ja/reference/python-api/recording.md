@@ -22,6 +22,7 @@
         - label
         - summary
         - total
+        - last
         - saved
         - read_aborted
         - aborted

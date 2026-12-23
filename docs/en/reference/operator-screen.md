@@ -156,7 +156,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Save log line | Meaning |
 | --- | --- |
 | `queued for save (N pending)` | The recorder accepted `save` <span class="status status--mock">Mock only</span> |
-| `saved episode N 'task' (F frames)` | The background write completed. Quality metrics can follow on the same line <span class="status status--mock">Mock only</span> |
+| `saved dataset episode N 'task' (F frames)` | The background write completed. `N` is the episode's index in the dataset. Quality metrics can follow on the same line <span class="status status--mock">Mock only</span> |
 | `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | A background write failed. External saves show `episode 'task'` and startup retries show `an episode left from an earlier run ('task')`. The notification includes the retry instruction when the report has a spool path <span class="status status--mock">Mock only</span> |
 | `the episode was not saved (<cause>); dropped` | A synchronous write failed and the recorder dropped the episode <span class="status status--mock">Mock only</span> |
 
@@ -227,10 +227,11 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Discard | Confirm Discard to drop the current episode during recording or while waiting for a save decision. The same episode number is prepared again, with an automatic home move when configured. <span class="status status--mock">Mock only</span> |
 | Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason and the path of the policy's log file, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
+| Episode number | `episode 3/10 (dataset episode 42)`: the third episode of this run, and the index it gets in the dataset if it is saved. The first starts at 1 in every run; the second counts from 0 over all runs, and `roboloom label` takes it. It counts the saves still queued as done. When one of them fails, the index is one lower; the `saved dataset episode N` line is what holds. Not shown when the run saves nothing <span class="status status--mock">Mock only</span> |
 | Detail | Description |
 | --- | --- |
 | — | During an episode the second line of the status banner shows progress. |
-| — | `● REC  episode 2/10  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
+| — | `● REC  episode 2/10 (dataset episode 41)  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
 | — | When the length is given in steps (`infer --steps`, `steps` in an experiment file), the counter shows the policy's actions in the current episode. It starts at zero and the episode ends at the target count or time limit. With a length in seconds the bar shows the share of the time. <span class="status status--mock">Mock only</span> |
 
 ## Gravity tuning { #gravity-tuning }

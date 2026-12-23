@@ -70,6 +70,7 @@ ONLY_CONFIG = {
     "check-policy",
     "results",
 }
+LAST = "last"  # `label last`: the newest episode of the dataset
 SESSION_OPERATIONS = (
     "start",
     "stop",
@@ -134,6 +135,25 @@ class _VersionAction(argparse.Action):
         parser.exit()
 
 
+def _episode(text: str) -> int | str:
+    """The episode `label` names: its index in the dataset, or LAST."""
+    try:
+        return text if text == LAST else int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected an episode's index in the dataset or {LAST}, not {text!r}"
+        ) from None
+
+
+def _starts_with_episode(words: list[str]) -> bool:
+    """`label 3 ...` or `label last ...`. `last` followed by an episode is a robot or a
+    dataset directory of that name."""
+    following = words[1] if len(words) > 1 else ""
+    return words[0].isdigit() or (
+        words[0] == LAST and not (following == LAST or following.isdigit())
+    )
+
+
 def _with_config(argv: list[str]) -> list[str]:
     """Move an optional leading configuration word into `--config`, so `roboloom run`,
     `roboloom run rakuda2` and `roboloom commission follower` all parse."""
@@ -150,7 +170,7 @@ def _with_config(argv: list[str]) -> list[str]:
     if (
         command in ONLY_CONFIG
         or (command == "session" and word not in SESSION_OPERATIONS)
-        or (command == "label" and not word.isdigit())  # before the episode number
+        or (command == "label" and not _starts_with_episode(rest))
         or is_configuration(word)
     ):
         return [command, "--config", word, *rest[1:]]
@@ -522,7 +542,11 @@ def main(argv: list[str] | None = None) -> None:
         "note or named values; names a robot (its dataset, with --with/--without as "
         "recorded) or a dataset directory",
     )
-    lab.add_argument("episode", type=int, help="the episode's index in the dataset")
+    lab.add_argument(
+        "episode",
+        type=_episode,
+        help="the episode's index in the dataset, or `last` for its newest one",
+    )
     lab.add_argument("verdict", nargs="?", choices=LABELS)
     lab.add_argument("--note", help="free text kept with the verdict")
     lab.add_argument(
@@ -865,6 +889,17 @@ def _dispatch(args: argparse.Namespace) -> None:
         target = _dataset_root(args)
         try:
             fields = dict(episodes.parse_field(text) for text in args.field or ())
+            if args.episode == LAST:
+                args.episode = episodes.last(target)
+                known = episodes.read(target).get(args.episode, {})
+                print(
+                    f"last: dataset episode {args.episode}"
+                    + (
+                        f", {known['task']!r}, saved {known['saved']}"
+                        if "saved" in known
+                        else " (no record)"
+                    )
+                )
             record = episodes.label(
                 target, args.episode, args.verdict, args.note, fields
             )

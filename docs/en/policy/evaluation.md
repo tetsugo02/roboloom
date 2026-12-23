@@ -9,12 +9,13 @@ Runs saved with `roboloom infer --task <text>` (`record` in Python) go into the 
 ```bash
 uv run roboloom infer --seconds 30 --episodes 10 --confirm --task "pick up the cup"
 uv run roboloom label --with policy 3 failure --note "missed the grasp"   # afterwards, for episode 3
+uv run roboloom label --with policy last success                           # the newest saved episode
 uv run roboloom check-dataset --with policy                                # labels: 7 success, 3 failure, ...
 ```
 
 - With `--confirm`, type `save success` or `save failure` in the operator screen's input or at the `--plain` prompt. Use `save` to keep an episode without a verdict or `discard` to repeat its episode number. <span class="status status--mock">Mock only</span>
 - For episodes collected with `roboloom run`, type the same save commands in the operator screen or send `roboloom session save success` from another terminal. In Python, use `record(..., label=...)` or `save(label=...)`.
-- To set or change a verdict afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). `roboloom check-dataset` counts the verdicts of the whole dataset ([CLI](../reference/cli.md#check-dataset)), `roboloom results` those of each task, policy and condition ([Counting the results](#results)).
+- To set or change a verdict afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). `<episode>` is the index in the dataset: the screens and the log give it as `dataset episode 42`, next to the number in this run (`episode 3/10`). `last` is the newest saved episode <span class="status status--mock">Mock only</span>. `roboloom check-dataset` counts the verdicts of the whole dataset ([CLI](../reference/cli.md#check-dataset)), `roboloom results` those of each task, policy and condition ([Counting the results](#results)).
 - The record also holds what the policy reported for the run (inference time `infer_max_ms`, the steps asynchronous inference dropped as late `dropped`, its error) and the recorder's metrics. The keys are listed in [Episode records](../data/recording.md#episode-records).
 - Each saved policy episode includes its loaded factory and kwargs or server settings under `controllers.<controller>.policy`. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
 - A run that ended early (ESTOP, FAULT, a failed policy) is not saved. Its outcome goes into another file, `meta/roboloom_aborted.jsonl`, and `roboloom check-dataset` prints their number on a line of its own: without them, a policy that often has to be stopped looks better than it is. <span class="status status--mock">Mock only</span> [Runs that ended early](../data/recording.md#aborted-runs)

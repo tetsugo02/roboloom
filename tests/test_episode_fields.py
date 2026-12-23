@@ -348,7 +348,7 @@ def test_results_and_reports_show_the_fields():
     fields = {"object": "red cup", "distance_cm": 5}
     result = EpisodeResult("pick", True, 9, 3, label="failure", fields=fields)
     shown = "labelled failure, object=red cup, distance_cm=5"
-    assert describe(result) == f"saved episode 3: 'pick', 9 frames, {shown}"
+    assert describe(result) == f"saved dataset episode 3: 'pick', 9 frames, {shown}"
     report = {"command": "saved", "index": 3, "task": "pick", "saved_frames": 9}
     line = describe_report({**report, "fields": fields}).plain
     assert line.endswith("  object=red cup, distance_cm=5")

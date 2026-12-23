@@ -361,13 +361,13 @@ uv run roboloom check-dataset --with digit
 保存済みのepisodeに，評価の成否，メモ，[項目](../policy/evaluation.md#fields) を付ける・付け直します．指定しなかったものはそのまま残ります．datasetの `meta/roboloom_episodes.jsonl` に追記し，成否の数を表示します（[episodeごとの記録](../data/recording.md#episode-records)）．
 
 ```text
-roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
+roboloom label [robot | DATASET_DIR] <episode | last> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 対象のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
-| `episode` | int | 必須 | datasetでのepisode番号 |
+| `episode` | intか `last` | 必須 | datasetでのepisode番号．`last` はいちばん新しいepisodeで，そのtaskと保存した時刻を表示する．それより新しいepisodeがまだ保存待ちの間は拒否する <span class="status status--mock">模擬のみ</span> |
 | `verdict` | `success`，`failure` | — | 成否．`--note` も `--field` もなければ必須 |
 | `--note TEXT` | str | — | 成否と一緒に残すメモ |
 | `--field NAME=VALUE` | str | — | episodeに残す名前と値．繰り返して指定できる．`NAME=` はその項目を消す <span class="status status--mock">模擬のみ</span> |
@@ -375,6 +375,7 @@ roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [
 
 ```bash
 uv run roboloom label --with policy 3 failure     # 評価のdatasetのepisode 3
+uv run roboloom label --with policy last failure  # いちばん新しいepisode
 uv run roboloom label --with policy 3 --field object=cup --field cause=slip
 ```
 

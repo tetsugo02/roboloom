@@ -1257,7 +1257,7 @@ class Session:
 
     def _quality_notes(self, result: EpisodeResult) -> None:
         for warning in result.warnings:
-            self.note(f"episode {result.index} quality: {warning}", "warn")
+            self.note(f"dataset episode {result.index} quality: {warning}", "warn")
 
     def wait_saves(self, timeout: float | None = None) -> list[EpisodeResult]:
         """Collect queued saves in submission order. Report failures after all finish."""

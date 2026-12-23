@@ -446,6 +446,9 @@ def _session(node, cfg: RobotConfig):
     def recorder_report(msg: Envelope) -> None:
         payload = msg.payload
         state = recorder_state_after(payload)
+        if payload.get("command") == "save" and "episodes" in payload:
+            # a synchronous save tells the next episode's index before the status does
+            payload = {**payload, "pending": 0, "total_episodes": payload["episodes"]}
         progress = "pending" in payload
         recorder = latest.get("recorder")
         if recorder is not None and msg.t_ready_ns >= recorder["t_ns"]:
@@ -456,11 +459,7 @@ def _session(node, cfg: RobotConfig):
                     pending_saves=payload["pending"], episodes=payload["total_episodes"]
                 )
             elif state == "idle" and payload.get("command") == "save":
-                recorder["fields"]["pending_saves"] = 0
-                if "episodes" in payload:
-                    # a synchronous save tells the next episode's index before the
-                    # status does
-                    recorder["fields"]["episodes"] = payload["episodes"]
+                recorder["fields"]["pending_saves"] = 0  # the save failed
             if state is not None or progress:
                 recorder["t_ns"] = msg.t_ready_ns
         report({**payload, "recorder_t_ns": msg.t_ready_ns} if progress else payload)

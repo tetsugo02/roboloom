@@ -129,7 +129,7 @@ def test_cli_records_one_episode_by_name(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "saved episode 0: 'wave'" in result.stdout
+    assert "saved dataset episode 0: 'wave'" in result.stdout
 
 
 def test_quality_limits_become_warnings():

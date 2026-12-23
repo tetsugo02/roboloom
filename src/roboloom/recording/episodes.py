@@ -29,6 +29,7 @@ from typing import Any
 import numpy as np
 
 from ..core.checks import finite
+from . import journal, spool
 
 EPISODES = "meta/roboloom_episodes.jsonl"
 ABORTED = "meta/roboloom_aborted.jsonl"
@@ -271,6 +272,26 @@ def total(root: str | Path) -> int:
     if not info.exists():
         raise ValueError(f"{root} holds no meta/info.json: not a LeRobot dataset")
     return int(json.loads(info.read_text()).get("total_episodes", 0))
+
+
+def last(root: str | Path) -> int:
+    """The index of the newest episode of the dataset under `root`. Raises ValueError when
+    it holds none, and while a newer one is still to be saved: it has no index yet."""
+    root = Path(root)
+    waiting, _ = spool.counts(root)
+    # a verdict written before the episode's own record would be lost (`read`)
+    saving = (root / journal.JOURNAL).exists() or spool.finishing(root)
+    count = total(root)  # read last: a save that ends in between is counted
+    if waiting or saving:
+        what = f"{waiting} in {spool.DIRECTORY}" if waiting else "a save is unfinished"
+        raise ValueError(
+            f"the newest episode is still to be saved into {root} ({what}): wait until "
+            "it is saved, or give the index of the episode you mean"
+            f"{spool.failed_note(root)}"
+        )
+    if not count:
+        raise ValueError(f"{root} holds no episodes")
+    return count - 1
 
 
 def label(

@@ -64,7 +64,7 @@ uv run roboloom infer --mock --seconds 10 --plain --task "chunk eval" \
   --policy chunk_mlp:load --policy-kwargs "{\"checkpoint\": \"$PWD/outputs/chunk_mlp.pt\"}"
 ```
 
-- `saved episode 0: 'chunk eval', ... frames` と出れば，記録から推論まで通っています．
+- `saved dataset episode 0: 'chunk eval', ... frames` と出れば，記録から推論まで通っています．
 - checkpointは絶対pathで渡します．相対pathは，projectのrootからは解決されません（dataflowは一時directoryから起動します）．
 - 模擬の記録はほとんど動かないので，方策の出来は確かめられません．経路の確認だけです．動きのあるdataを記録して学習するには，模擬のleaderに [`mock_motion`](../reference/configuration/inputs.md#mock-motion) を付けます．
 

@@ -61,10 +61,27 @@ def failed(root: Path) -> list[Path]:
     ]
 
 
+def failed_note(root: Path) -> str:
+    """How to go on when accepted episodes could not be saved before, or ''."""
+    names = [f"{DIRECTORY}/{path.name}" for path in failed(root)]
+    if not names:
+        return ""
+    return (
+        f". The save of {', '.join(names)} failed before (`roboloom check-dataset` shows "
+        "why); if opening the dataset for recording does not save it, delete that "
+        "directory to drop the episode"
+    )
+
+
 def counts(root: Path) -> tuple[int, int]:
     paths = [p for p in _directories(root) if not (p / COMMITTED).exists()]
     accepted = sum(_ready(path) for path in paths)
     return accepted, len(paths) - accepted
+
+
+def finishing(root: Path) -> bool:
+    """An episode is in the dataset, but its record may not be written yet."""
+    return any((path / COMMITTED).exists() for path in _directories(root))
 
 
 def next_sequence(root: Path) -> int:

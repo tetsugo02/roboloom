@@ -120,7 +120,7 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 - leaderを合わせます．episodeを記録してStop，Saveを選び，recorder行に `saving 1 queued` が出ることを確かめます．保存待ちに空きがあれば，すぐStartできます．
 - 保存待ちが `max_pending_saves` 件の状態でStartし，`N episodes are waiting to be saved (max_pending_saves M); wait, then retry start` が出ることを確かめます．
-- 保存待ちの処理が終わるとlogに `saved episode N '...'` が出ることを確かめます．
+- 保存待ちの処理が終わるとlogに `saved dataset episode N '...'` が出ることを確かめます．
 - 保存待ちがある間に終了し，保存が終わってから操作画面が閉じることを確かめます．終了後に検査用datasetを調べます．
 - 保存に失敗した場合は，操作画面に `episode #<n> '...' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` がerrorとして出ることを確かめます．
 

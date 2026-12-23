@@ -513,11 +513,16 @@ def describe_report(report: dict) -> Text:
         ticks = list((m.get("control_interval_ms") or {}).values())  # per follower
         p99 = max((t.get("p99", 0) for t in ticks), default=0)
         worst = max((t.get("max", 0) for t in ticks), default=0)
-        saved = (
-            f"saved episode {report['index']} '{report['task']}' ({report['saved_frames']} frames)"
-            if report.get("command") == "saved"
-            else f"saved {report['saved_frames']} frames (episodes {report.get('episodes')})"
-        )
+        if report.get("command") == "saved":
+            saved = (
+                f"saved dataset episode {report['index']} '{report['task']}' "
+                f"({report['saved_frames']} frames)"
+            )
+        else:
+            saved = f"saved {report['saved_frames']} frames"
+            # a synchronous save gives the number of episodes in the dataset after it
+            if held := report.get("episodes"):
+                saved += f" (dataset episode {held - 1})"
         text = f"{saved}  tick p99 {p99:.1f} ms max {worst:.1f} ms"
         if missing:
             text += f"  missing % {missing}"

@@ -156,7 +156,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 保存のlog | 意味 |
 | --- | --- |
 | `queued for save (N pending)` | recorderが `save` を受け付けた <span class="status status--mock">模擬のみ</span> |
-| `saved episode N 'task' (F frames)` | backgroundでの書き込みが完了した．同じ行に品質の指標が続くことがある <span class="status status--mock">模擬のみ</span> |
+| `saved dataset episode N 'task' (F frames)` | backgroundでの書き込みが完了した．`N` はdatasetでのepisode番号．同じ行に品質の指標が続くことがある <span class="status status--mock">模擬のみ</span> |
 | `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | backgroundでの書き込みが失敗した．外部からの保存は `episode 'task'`，起動時の再試行は `an episode left from an earlier run ('task')` と表示する．reportにspoolのpathがあれば再試行の案内が付く <span class="status status--mock">模擬のみ</span> |
 | `the episode was not saved (<cause>); dropped` | 同期書き込みが失敗し，recorderがepisodeを破棄した <span class="status status--mock">模擬のみ</span> |
 
@@ -227,10 +227,11 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Discard | 記録中または保存の判断を待つ間に Discard を確定すると episode を破棄する．同じ episode 番号を再び準備し，home の指定があれば自動で初期姿勢へ移動する <span class="status status--mock">Mock only</span> |
 | 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由と，方策のlog fileのpathをlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
+| episode番号 | `episode 3/10 (dataset episode 42)` は，今回の実行の3回目で，保存すればdatasetの42番になることを示す．前の番号は起動のたびに1から始まる．後ろの番号は0から始まり，前の実行のepisodeから続く．`roboloom label` に渡すのは後ろの番号．保存待ちのepisodeは，保存できたものとして数える．その保存が失敗すると番号は1つ減るので，確定した番号は `saved dataset episode N` の行で確かめる．何も保存しない実行では出ない <span class="status status--mock">模擬のみ</span> |
 | Detail | 説明 |
 | --- | --- |
 | — | episode 中は状態 banner の2行目に進捗が出ます． |
-| — | `● REC  episode 2/10  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
+| — | `● REC  episode 2/10 (dataset episode 41)  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
 | — | 長さをstep数で指定すると（`infer --steps`，実験fileの `steps`），現在のepisode内の方策の手数を表示します．ゼロから数え，目標の手数または制限時間でepisodeを終えます．長さを秒数で指定すると，経過時間の割合を表示します．<span class="status status--mock">Mock only</span> |
 
 ## Gravity tuning { #gravity-tuning }

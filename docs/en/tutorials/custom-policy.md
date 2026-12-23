@@ -64,7 +64,7 @@ uv run roboloom infer --mock --seconds 10 --plain --task "chunk eval" \
   --policy chunk_mlp:load --policy-kwargs "{\"checkpoint\": \"$PWD/outputs/chunk_mlp.pt\"}"
 ```
 
-- `saved episode 0: 'chunk eval', ... frames` means it went from recording to inference.
+- `saved dataset episode 0: 'chunk eval', ... frames` means it went from recording to inference.
 - Pass the checkpoint as an absolute path. A relative path is not resolved from the project root (the dataflow is started from a temporary directory).
 - The mock recording hardly moves, so this says nothing about the policy's quality. It checks the path only. To record and train on data with motion, give the mock leader a [`mock_motion`](../reference/configuration/inputs.md#mock-motion).
 

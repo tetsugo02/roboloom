@@ -361,13 +361,13 @@ uv run roboloom check-dataset --with digit
 Give a saved episode its evaluation verdict, a note or [fields](../policy/evaluation.md#fields), or change them. What is left out stays as it is. Appends to the dataset's `meta/roboloom_episodes.jsonl` and prints the count of verdicts ([Episode records](../data/recording.md#episode-records)).
 
 ```text
-roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
+roboloom label [robot | DATASET_DIR] <episode | last> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset; select a dataset whose name an option changes with `--with` |
-| `episode` | int | required | The episode's index in the dataset |
+| `episode` | int or `last` | required | The episode's index in the dataset. `last`: its newest episode, whose task and time of saving are printed; refused while a newer one is still to be saved <span class="status status--mock">Mock only</span> |
 | `verdict` | `success`, `failure` | — | The verdict; required without `--note` and `--field` |
 | `--note TEXT` | str | — | Free text kept with the verdict |
 | `--field NAME=VALUE` | str | — | A named value kept with the episode; may be repeated. `NAME=` removes the field <span class="status status--mock">Mock only</span> |
@@ -375,6 +375,7 @@ roboloom label [robot | DATASET_DIR] <episode> [success|failure] [--note TEXT] [
 
 ```bash
 uv run roboloom label --with policy 3 failure     # episode 3 of the evaluation dataset
+uv run roboloom label --with policy last failure  # the newest one
 uv run roboloom label --with policy 3 --field object=cup --field cause=slip
 ```
 

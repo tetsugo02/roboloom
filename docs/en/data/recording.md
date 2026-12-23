@@ -120,7 +120,7 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 - Align the leader. Record an episode, select Stop and then Save, and check that the recorder row shows `saving 1 queued`. With space in the queue, Start works immediately.
 - With `max_pending_saves` queued, try Start and check for `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start`.
-- Check that `saved episode N '...'` appears in the log after a queued save completes.
+- Check that `saved dataset episode N '...'` appears in the log after a queued save completes.
 - Quit with a queued save and confirm that saving finishes before the screen closes. Check the test dataset after exit.
 - If a save fails, check that the screen reports `episode #<n> '...' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` as an error.
 
