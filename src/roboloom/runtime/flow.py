@@ -20,6 +20,7 @@ STATE_PREFIX = "state_"  # a controller's input carrying one follower's state
 
 
 INTENT_PREFIX = "intent_"  # a policy node's inputs from its teleop controllers' inputs
+DERIVE_PREFIX = "derive_"  # a sensor's inputs from the nodes it is computed from
 
 
 def command_output(follower: str) -> str:
@@ -222,7 +223,20 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         for name, robot in cfg.followers.items()
     ]
     nodes += [
-        node(name, session, ["sample", "status"], rate(name, sensor))
+        node(
+            name,
+            {
+                **session,
+                **{
+                    f"{DERIVE_PREFIX}{n}": latest(
+                        f"{n}/{'state' if n in cfg.followers else 'sample'}"
+                    )
+                    for n in sensor.input_nodes()
+                },
+            },
+            ["sample", "status"],
+            rate(name, sensor),
+        )
         for name, sensor in cfg.sensors.items()
     ]
     # Bounded recorder queues: while `save` encodes video the recorder does not read, and dora

@@ -70,6 +70,7 @@ from roboloom.runtime.events import (
 from roboloom.runtime.events import _event, _quit, _send
 from roboloom.runtime.events import _events as _batch_events
 from roboloom.runtime.flow import (
+    DERIVE_PREFIX,
     INTENT_PREFIX,
     STATE_PREFIX,
     STATUS_SUFFIX,
@@ -743,6 +744,7 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
     on_sync = getattr(reader, "on_sync", None)
     sync_cancelled_ns = -1
     on_tracker = getattr(reader, "on_tracker", None)
+    on_input = getattr(reader, "on_input", None)
     gc_pauses = GcPauses()
     samples: deque[int] = deque(maxlen=60)
     work: deque[float] = deque(maxlen=60)  # ms in read()
@@ -778,6 +780,14 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
                 if on_tracker is not None:
                     on_tracker(msg)
                 continue
+            if (
+                event_id is not None
+                and event_id.startswith(DERIVE_PREFIX)
+                and msg is not None
+            ):
+                if on_input is not None:
+                    on_input(event_id.removeprefix(DERIVE_PREFIX), msg)
+                continue
             if event_id == "tick":
                 began = time.perf_counter()
                 sample = reader.read()
@@ -798,7 +808,10 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
                     if len(samples) > 1 and samples[-1] > samples[0]
                     else 0.0
                 )
+                own = extra() if extra is not None else {}
                 age_ms = (now - samples[-1]) / 1e6 if samples else None
+                # a reader may know better how old its data is (`sensors.derived`)
+                age_ms = own.get("age_ms", age_ms)
                 level = "ok" if age_ms is not None and age_ms < 500 else "warn"
                 fields = {
                     "rate_hz": round(rate, 1),
@@ -806,7 +819,7 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
                     "misses": misses,
                     **_work_fields(work),
                     "gc_max_ms": gc_pauses.take(),
-                    **(extra() if extra is not None else {}),
+                    **own,
                 }
                 _send(node, "status", status.make(fields, level, now))
     finally:

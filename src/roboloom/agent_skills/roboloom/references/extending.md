@@ -55,6 +55,8 @@ limits: [...]
   until the source has sent its first sample).
 - A follower also needs `safety_traits` and `open_bus(mock)` (a mock bus when `mock`).
 - A `Controller` subclass can read sensors or run without an operator input (below).
+- A value computed from several nodes and both recorded and observed: subclass
+  `roboloom.sensors.derived.DerivedSensor` ([sensors.md](sensors.md#computed-from-other-nodes)).
 - `Registry.register()` in a script does **not** work: every node is a new process that
   loads the configuration again. Name the class by reference. Do not monkeypatch
   registries or copy roboloom modules into the project.

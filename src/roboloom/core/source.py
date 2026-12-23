@@ -91,6 +91,12 @@ class Source(ABC):
         """Ports or serials this source owns exclusively."""
         return ()
 
+    def input_nodes(self) -> tuple[str, ...]:
+        """Nodes whose newest samples a sensor is computed from (`sensors.derived`): the
+        reader gets each through `on_input(name, msg)`, and `bind_inputs(sources)`, when
+        the class has it, the configured nodes by name on loading."""
+        return ()
+
     @abstractmethod
     def open(self, mock: bool, dataset_fps: float) -> Reader: ...
 

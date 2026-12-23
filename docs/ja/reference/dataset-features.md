@@ -19,6 +19,7 @@
 | `observation.images.<sensor>` | `video` か `image` | (高さ, 幅, 3) | camera・触覚の画像sensor（RealSense，DIGIT など） | RGB 画像．dtype はsensorの `storage`（既定 `video`．`image` は <span class="status status--mock">模擬のみ</span>）．`names` は `height`，`width`，`channels` |
 | `observation.audio.<sensor>` <span class="status status--dev">開発中</span> | int16 | (`sample_rate` / `dataset_fps`,) | `type: pcm_mono` | 1行ぶんの PCM |
 | `observation.audio.<sensor>` <span class="status status--dev">開発中</span> | float32 | (`n_mels`, 1 + `sample_rate`·`window_seconds` // `hop_length`) | `type: mel_mono` | 直近 `window_seconds` の対数mel power（低い周波数から） |
+| classの `features()` が返す名前 <span class="status status--mock">模擬のみ</span> | classで決まる | classで決まる | 自分のsensorのclassがある（[ほかのnodeから計算するsensor](../sensors/index.md#derived) など） | そのclassの値 |
 | `observation.effort_ext` <span class="status status--mock">模擬のみ</span> | float32 | (推定する関節数,) | estimator の `record: true` | 外力（推定の残差の符号を反転したもの）．単位は estimator の単位．`names` は `<follower>.<joint>` |
 | `observation.effort_ext.valid` <span class="status status--mock">模擬のみ</span> | float32 | (estimator の数,) | estimator の `record: true` | その estimator の推定が有効なら1 |
 | `observation.contact` <span class="status status--mock">模擬のみ</span> | float32 | (estimator の数,) | estimator の `record: true` | 接触を判定したら1 |

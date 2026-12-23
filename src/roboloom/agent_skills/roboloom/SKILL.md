@@ -97,6 +97,7 @@ outdated, run `uv run roboloom skills install --force`.
 | `opencv_rgb` web camera (Linux/macOS/Windows driver only) | Mock only; hardware unverified; Windows Session excluded | [sensors.md](references/sensors.md) |
 | `v4l2_rgb` fisheye camera (Pika wrist cameras) | In development, mock only | [sensors.md](references/sensors.md) |
 | `pcm_mono` microphone | Not in the guides; mock only here | [sensors.md](references/sensors.md) |
+| Sensor computed from other nodes (`DerivedSensor`, `inputs:`) | Mock only | [sensors.md](references/sensors.md#computed-from-other-nodes) |
 | `bilateral` option (force feedback) | Not verified on hardware; paused – do not use | – |
 
 ## Install (in the user's uv project)

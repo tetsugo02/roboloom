@@ -998,6 +998,40 @@ def _bind_parts(name: str, controller: Controller, inputs: dict) -> None:
     controller.bind_parts(built)  # type: ignore[attr-defined]  # a PartsController
 
 
+def _bind_inputs(
+    inputs: dict[str, InputDevice],
+    followers: dict[str, Follower],
+    sensors: dict[str, Source],
+) -> None:
+    """Give each sensor computed from other nodes the nodes it names."""
+    for name, held in inputs.items():
+        if read := held.input_nodes():
+            raise ConfigError(
+                f"inputs.{name}: {type(held).__name__} reads other nodes "
+                f"({', '.join(read)}), which only a sensor can"
+            )
+    nodes: dict[str, Recordable] = {**inputs, **followers, **sensors}
+    derived = [n for n, s in sensors.items() if s.input_nodes()]
+    for name in derived:
+        where, wanted = f"sensors.{name}.inputs", sensors[name].input_nodes()
+        if absent := [n for n in wanted if n not in nodes]:
+            raise ConfigError(
+                f"{where}: {', '.join(absent)} is not an input, follower or sensor in "
+                f"use (there: {', '.join(n for n in nodes if n not in derived)}); is it "
+                "misspelled, left out of the selected sensors, or part of an option?"
+            )
+        if name in wanted:
+            raise ConfigError(f"{where}: {name} cannot be computed from itself")
+        if chained := [n for n in wanted if n in derived]:
+            raise ConfigError(
+                f"{where}: {', '.join(chained)} is computed from other nodes itself; "
+                "name the nodes it reads instead"
+            )
+        bind = getattr(sensors[name], "bind_inputs", None)
+        if bind is not None:
+            bind({n: nodes[n] for n in wanted})
+
+
 def _check_calls(name: str, controller: Controller) -> None:
     """Refuse a controller class whose node would leave it without the samples it names
     or never call it: it would do nothing, and nothing would say why."""
@@ -1137,6 +1171,7 @@ def parse_config(tree: dict) -> RobotConfig:
     for name, sensor in sensors.items():
         _check_keys(sensor, tree["sensors"][name], f"sensors.{name}")
         _check_kind(sensor, f"sensors.{name}")
+    _bind_inputs(inputs, followers, sensors)
     estimators = {}
     for name, c in tree["estimators"].items():
         estimator = ESTIMATORS.get(c.get("type"), _search(c))(name, c)

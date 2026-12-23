@@ -125,6 +125,7 @@ roboloomに入っていないrobot，入力機器，sensor，controller，estima
 
 - 入力とsensorのclassは，sampleを送るときの種類の名前を `kind` に書きます（`kind = "force"`）．基底classが持っていれば（`JointInput`，`PoseInput`，`ImageSensor`）要りません．`kind` のないclassは，読み込みのときに拒否します．
 - 入力とsensorの `frame()` は，`features()` に書いた列だけを，書いたとおりのdtypeと形で返します．最初の行が違うepisodeは [記録されません](../data/recording.md#recorder-start-checks)． <span class="status status--mock">Mock only</span>
+- ほかのnodeから値を計算するsensorは，`roboloom.sensors.derived.DerivedSensor` を継承します（[例](../sensors/index.md#derived)）．<span class="status status--mock">模擬のみ</span>
 
 - 1つの操作者入力に従う `Controller` の派生class（`uses_input` の既定値は `True`）は，[episodeの外でのteleop](../controllers/index.md#teleop) に対応します．他のcontrollerを内包するcontrollerは，その動作に合わせて `follows_operator()` をoverrideします．<span class="status status--mock">Mock only</span>
 

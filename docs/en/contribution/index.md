@@ -125,6 +125,7 @@ A robot, input device, sensor, controller or estimator roboloom does not ship ca
 
 - An input or sensor class sets `kind`, the text its samples are published as (`kind = "force"`), unless its base class does (`JointInput`, `PoseInput`, `ImageSensor`). A class without it is refused on loading.
 - `frame()` of an input or sensor returns exactly the columns of `features()`, each with the declared dtype and shape. An episode whose first row differs [is not recorded](../data/recording.md#recorder-start-checks). <span class="status status--mock">Mock only</span>
+- A sensor whose value is computed from other nodes subclasses `roboloom.sensors.derived.DerivedSensor` ([example](../sensors/index.md#derived)). <span class="status status--mock">Mock only</span>
 
 - A `Controller` subclass that follows one operator input (`uses_input` defaults to `True`) supports [teleop outside an episode](../controllers/index.md#teleop). A controller that wraps other controllers overrides `follows_operator()` to describe its own behavior. <span class="status status--mock">Mock only</span>
 

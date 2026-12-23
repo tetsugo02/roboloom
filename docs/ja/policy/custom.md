@@ -167,6 +167,7 @@ roboloomはmodelの形を決めません．方策には，記録と同じ観測�
 | modelが動かす関節の選択 | 方策．ほかの関節には何を返してもよく（NaN），その関節を `hold` に挙げる |
 | 正規化（学習dataの統計） | 方策．統計はcheckpointと一緒に保存する |
 | 画像の縮小や切り出しなどの前処理 | 方策 |
+| 複数のnodeから計算し，記録もする値 | [自分のsensor](../sensors/index.md#derived)．`observe` に挙げる <span class="status status--mock">模擬のみ</span> |
 | 行動の形（状態からの差分，一部の関節だけ） | 方策が `infer` の中で絶対目標に戻す |
 | 観測の履歴，過去の行動 | roboloom（`observation_history`） |
 | 記録より低い行動周期 | k行おきに学習し，`rate_hz` を `dataset_fps / k` にする |

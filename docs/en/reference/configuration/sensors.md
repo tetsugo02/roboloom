@@ -7,7 +7,7 @@ Keys of the node YAML under `sensors:`. A sensor is only recorded; listed in `ob
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `type` | text | required | — | `realsense_rgb`, `digit`, `v4l2_rgb`, `opencv_rgb`, `pcm_mono`, `mel_mono` or `module:Class` |
-| `fps` | number | required for image sensors | Hz | Sensor node publication rate (follows the rules of [Control rate](followers.md#control-rate)); audio sensors have none (refused) |
+| `fps` | number | required for image sensors and [computed ones](#derived) | Hz | Sensor node publication rate (follows the rules of [Control rate](followers.md#control-rate)); audio sensors have none (refused) |
 
 ## Keys of image sensors { #image }
 
@@ -101,6 +101,18 @@ A mono microphone ([Audio](../../sensors/audio.md)). One chunk per dataset frame
 | `hop_length` | integer | `690` | samples | Frame step |
 | `n_mels` | integer | `64` | — | Number of mel bands |
 | `fmax` | number | `15000` | Hz | Highest frequency (at most the Nyquist frequency) |
+
+## Computed from other nodes (DerivedSensor) <span class="status status--mock">Mock only</span> { #derived }
+
+A class of your own built on `roboloom.sensors.derived.DerivedSensor` ([how to write one](../../sensors/index.md#derived)). It records the columns its `features()` returns.
+
+| Key | Type | Default | Unit | Description |
+| --- | --- | --- | --- | --- |
+| `type` | `module:Class` | required | — | The class |
+| `fps` | number | required | Hz | How often it computes at most, and the node's publication rate |
+| `inputs` | list of node names | required | — | The inputs, followers and sensors it computes from. The sensor itself, another computed sensor and a node that is not in use are refused |
+
+A class that reads more keys lists them: `keys = (*DerivedSensor.keys, "joint")`.
 
 ## Sensor selection { #sensor-selection }
 
