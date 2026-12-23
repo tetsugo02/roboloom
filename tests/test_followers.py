@@ -1,6 +1,7 @@
 """Several followers in one configuration: names, flow, recording, poses."""
 
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -10,6 +11,9 @@ import yaml
 from conftest import FakeDataset, dual_mock
 
 from roboloom.config import load_config, parse_config, read_config
+from roboloom.controllers.base import Controller
+from roboloom.controllers.joint import JointController
+from roboloom.controllers.policy import PolicyController
 from roboloom.core.protocol import Envelope
 from roboloom.core.source import Joined
 from roboloom.errors import ConfigError
@@ -341,8 +345,9 @@ class Recorder:
         return {"state": "following"}
 
 
-def run_controller(monkeypatch, controller, events) -> list[str]:
-    """Feed `events` (event id, message or None) to the controller node; the outputs sent."""
+def run_controller(monkeypatch, controller, events, statuses=None) -> list[str]:
+    """Feed `events` (event id, message or None) to the controller node; the outputs sent
+    (the status messages go to `statuses`)."""
     from roboloom.runtime import node as runtime
 
     quit = Envelope("session", "session", "b", 0, 0, 0, {"command": "quit"})
@@ -358,6 +363,8 @@ def run_controller(monkeypatch, controller, events) -> list[str]:
     class Node:
         def send_output(self, output, value):
             sent.append(output)
+            if output == "status" and statuses is not None:
+                statuses.append(Envelope.decode(value).payload)
 
     runtime._controller(Node(), controller)
     return [s for s in sent if s != "status"]
@@ -415,6 +422,448 @@ def test_a_silent_follower_resets_the_group(tmp_path, monkeypatch):
 
     sent = run_controller(monkeypatch, controller, [*events, later])
     assert controller.resets == 1 and controller.updates == 0 and sent == []
+
+
+# -- controllers of your own: observed samples, and a timer instead of an input ---------
+
+
+class Untimed(Controller):
+    """Follows no operator input, and nothing says when to call it."""
+
+    uses_input = False
+    keys = (*Controller.keys, "rate_hz", "observe")
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.samples: list[tuple[str, int]] = []
+        self.calls = self.resets = 0
+
+    def observes(self):
+        return list(self.cfg.get("observe", []))
+
+    def observe(self, name, msg):
+        self.samples.append((name, msg.seq))
+
+    def update(self, intent, views, now_ns=None):
+        raise AssertionError("it has no input")
+
+    def reset(self):
+        self.resets += 1
+
+
+class Sweep(Untimed):
+    """The node calls it `rate_hz` times a second."""
+
+    def update_timed(self, views, now_ns=None):
+        self.calls += 1
+        now = time.monotonic_ns()
+        return {n: self.command(n, v.target, now) for n, v in views.items()}
+
+
+class Both(JointController):
+    """An input-following controller that expects a timer as well."""
+
+    def update_timed(self, views, now_ns=None):
+        raise AssertionError("never called")
+
+
+class Deaf(JointController):
+    """A leader's controller that names a sensor but has no `observe`."""
+
+    def observes(self):
+        return ["camera"]
+
+
+class Touch(Deaf):
+    """A leader's controller that also reads a sensor."""
+
+    def observe(self, name, msg):
+        self.__dict__.setdefault("samples", []).append((name, msg.seq))
+
+
+class SameDict(Sweep):
+    """`status()` gives the dict it keeps, not a new one."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.fields = {"note": "sweeping"}
+
+    def status(self):
+        return self.fields
+
+
+class TimedPolicy(PolicyController):
+    """A policy controller that expects a timer of its own as well."""
+
+    def update_timed(self, views, now_ns=None):
+        raise AssertionError("never called")
+
+
+class PassesOn(PolicyController):
+    """A policy that hands what it observes to its teleop controllers."""
+
+    def observe(self, name, msg):
+        super().observe(name, msg)
+        for inner in self.nested():
+            inner.observe(name, msg)
+
+
+def sweep_tree(tmp_path: Path, **settings) -> dict:
+    """The dual mock without leaders, both followers driven by one `Sweep`."""
+    tree = policy_tree(tmp_path)
+    tree["controllers"] = {
+        "sweep": {
+            "type": "test_followers:Sweep",
+            "followers": ["follower", "left"],
+            "command_deadline_ms": 100,
+            "follower_timeout_ms": 1000,
+            **settings,
+        }
+    }
+    return tree
+
+
+def camera_sample(seq: int) -> Envelope:
+    return Envelope("image", "camera", "boot", seq, 0, 0, {})
+
+
+def both_states(left: str = "HOLD"):
+    return [
+        lambda: ("state_follower", follower_state("follower", [2000.0] * 17)),
+        lambda: ("state_left", follower_state("left", [1000.0] * 17, mode=left)),
+    ]
+
+
+def test_a_controller_without_an_input_runs_on_the_timer_with_its_samples(
+    tmp_path, monkeypatch
+):
+    cfg = parse_config(sweep_tree(tmp_path, rate_hz=50, observe=["camera"]))
+    sweep = cfg.controllers["sweep"]
+    assert isinstance(sweep, Sweep) and sweep.command_hz == 50
+    ticks = [
+        event
+        for k in range(40)
+        for event in (("observe_camera", camera_sample(k)), ("tick", None))
+    ]
+    sent = run_controller(monkeypatch, sweep, [*both_states(), *ticks])
+    assert sweep.calls == 40 and sweep.resets == 0
+    assert sent == ["command_follower", "command_left"] * 40
+    assert sweep.samples == [("camera", k) for k in range(40)]
+
+    nodes = {n["id"]: n for n in build_flow(cfg)["nodes"]}
+    inputs = nodes["sweep"]["inputs"]
+    assert inputs["tick"]["source"] == "dora/timer/hz/50"
+    assert inputs["tick"]["queue_size"] == 1  # a stall is not made up for in a burst
+    assert inputs["observe_camera"]["source"] == "camera/sample"
+
+
+def test_a_timed_controller_waits_for_fresh_and_healthy_followers(
+    tmp_path, monkeypatch
+):
+    clock = [time.monotonic_ns()]
+    monkeypatch.setattr(time, "monotonic_ns", lambda: clock[0])
+
+    def after(ms: int):
+        def tick():
+            clock[0] += ms * MS
+            return ("tick", None)
+
+        return tick
+
+    cfg = parse_config(sweep_tree(tmp_path, rate_hz=50))
+    sweep = cfg.controllers["sweep"]
+    assert isinstance(sweep, Sweep)
+    statuses: list[dict] = []
+    sent = run_controller(
+        monkeypatch,
+        sweep,
+        [
+            ("tick", None),  # no follower has reported
+            *both_states(),
+            after(300),  # the only tick that commands
+            after(2000),  # both states are older than follower_timeout_ms
+            *both_states(left="FAULT"),
+            after(300),
+            *both_states(left="FAULT"),
+        ],
+        statuses,
+    )
+    assert sweep.calls == 1 and sent == ["command_follower", "command_left"]
+    # once when the followers went silent, then at every state of the latched one
+    assert sweep.resets == 3
+    fields = [s["fields"] for s in statuses]
+    assert [f["state"] for f in fields] == [
+        "waiting_follower",
+        "ready",
+        "follower_fault",
+        "follower_fault",
+    ]
+    assert fields[0]["waiting_state"] == "follower, left"
+    assert fields[2]["stopped_by"] == "follower silent"
+    assert fields[3]["stopped_by"] == "left FAULT"
+    assert [s["level"] for s in statuses] == ["warn", "ok", "warn", "warn"]
+
+
+def test_a_reused_status_dict_does_not_keep_the_state_of_the_node(
+    tmp_path, monkeypatch
+):
+    clock = [time.monotonic_ns()]
+    monkeypatch.setattr(time, "monotonic_ns", lambda: clock[0])
+
+    def later():
+        clock[0] += 300 * MS
+        return ("tick", None)
+
+    tree = sweep_tree(tmp_path, rate_hz=50)
+    tree["controllers"]["sweep"]["type"] = "test_followers:SameDict"
+    statuses: list[dict] = []
+    run_controller(
+        monkeypatch,
+        parse_config(tree).controllers["sweep"],
+        [("tick", None), *both_states(), later],
+        statuses,
+    )
+    first, last = (s["fields"] for s in statuses)
+    assert first["state"] == "waiting_follower" and first["note"] == "sweeping"
+    assert last["state"] == "ready" and "waiting_state" not in last
+
+
+def test_a_joint_controller_gets_what_it_observes_and_still_follows_its_input(
+    tmp_path, monkeypatch
+):
+    tree = read_config(dual_mock(tmp_path))
+    tree["controllers"]["controller"]["type"] = "test_followers:Touch"
+    cfg = parse_config(tree)
+    nodes = {n["id"]: n for n in build_flow(cfg)["nodes"]}
+    assert "tick" not in nodes["controller"]["inputs"]
+    assert "tick" not in nodes["left_controller"]["inputs"]
+    controller = cfg.controllers["controller"]
+    assert isinstance(controller, Touch)
+
+    def intent(seq: int):
+        t = time.monotonic_ns()
+        payload = {"positions": [2000.0] * 17}
+        return ("intent", Envelope("joint_intent", "leader", "b", seq, t, t, payload))
+
+    sent = run_controller(
+        monkeypatch,
+        controller,
+        [
+            both_states()[0],
+            ("observe_camera", camera_sample(0)),
+            lambda: intent(0),
+            ("observe_camera", camera_sample(1)),
+            lambda: intent(1),
+        ],
+    )
+    assert controller.samples == [("camera", 0), ("camera", 1)]
+    assert sent == ["command_follower"] * 2 and controller.state == "following"
+
+
+def _leader_controller(tree: dict, name: str) -> dict:
+    return {**tree["controllers"]["controller"], "type": f"test_followers:{name}"}
+
+
+def _policy_with_teleop(tree: dict, policy: str, teleop: str) -> None:
+    """One follower, driven by a policy that observes the camera, with one leader."""
+    inner = _leader_controller(tree, teleop)
+    for role, left in (
+        ("followers", "left"),
+        ("inputs", "left_leader"),
+        ("controllers", "left_controller"),
+    ):
+        del tree[role][left]
+    del tree["controllers"]["controller"]
+    tree["controllers"]["policy"] = {
+        "type": policy,
+        "followers": ["follower"],
+        "factory": "policies:creep",
+        "observe": ["camera"],
+        "rate_hz": 10,
+        "max_speed": {"follower": 50},
+        "command_deadline_ms": 300,
+        "teleop": {"by_hand": inner},
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "settings", "message"),
+    [
+        ("Sweep", {}, r"sweep\.rate_hz: .*Sweep.*update_timed"),
+        ("Untimed", {"rate_hz": 50}, r"sweep: Untimed follows no input.*update_timed"),
+        ("Sweep", {"rate_hz": 0}, r"sweep\.rate_hz: expected positive"),
+    ],
+)
+def test_a_controller_nothing_would_call_is_refused(tmp_path, name, settings, message):
+    tree = sweep_tree(tmp_path, **settings)
+    tree["controllers"]["sweep"]["type"] = f"test_followers:{name}"
+    with pytest.raises(ValueError, match=message):
+        parse_config(tree)
+
+
+def test_a_timer_is_refused_for_a_controller_that_follows_an_input(tmp_path):
+    tree = read_config(dual_mock(tmp_path))
+    tree["controllers"]["controller"] = {
+        **_leader_controller(tree, "Both"),
+        "rate_hz": 50,
+    }
+    with pytest.raises(ConfigError, match=r"rate_hz: Both .*uses_input = False"):
+        parse_config(tree)
+
+
+@pytest.mark.parametrize(
+    ("policy", "teleop", "message"),
+    [
+        ("policy", "Both", r"policy\.by_hand: Both defines update_timed.*PolicyContr"),
+        (
+            "test_followers:TimedPolicy",
+            "Touch",
+            r"policy: TimedPolicy defines update_t",
+        ),
+    ],
+)
+def test_a_timer_is_refused_where_a_policy_node_would_not_call_it(
+    tmp_path, policy, teleop, message
+):
+    tree = read_config(dual_mock(tmp_path))
+    _policy_with_teleop(tree, policy, teleop)
+    with pytest.raises(ConfigError, match=message):
+        parse_config(tree)
+
+
+def test_observed_samples_nobody_would_read_are_refused(tmp_path):
+    tree = read_config(dual_mock(tmp_path / "own"))
+    tree["controllers"]["controller"] = _leader_controller(tree, "Deaf")
+    with pytest.raises(ConfigError, match=r"controller: Deaf observes camera.*observe"):
+        parse_config(tree)
+    # a controller inside another one gets samples only if its owner passes them on
+    tree = read_config(dual_mock(tmp_path / "policy"))
+    _policy_with_teleop(tree, "policy", "Touch")
+    with pytest.raises(ConfigError, match=r"policy\.by_hand: Touch observes camera"):
+        parse_config(tree)
+    tree = read_config(dual_mock(tmp_path / "passes"))
+    _policy_with_teleop(tree, "test_followers:PassesOn", "Touch")
+    policy = parse_config(tree).controllers["policy"]
+    policy.observe("camera", camera_sample(3))
+    (inner,) = policy.nested()
+    assert isinstance(inner, Touch) and inner.samples == [("camera", 3)]
+    inner_node = tree["controllers"]["policy"]["teleop"]["by_hand"]
+    inner_node["type"] = "test_followers:Deaf"  # passed on, but not taken
+    with pytest.raises(ConfigError, match=r"by_hand: Deaf .*not define observe"):
+        parse_config(tree)
+    inner_node["type"] = "test_followers:Touch"
+    tree["controllers"]["policy"]["observe"] = []  # then the owner gets none either
+    with pytest.raises(ConfigError, match=r"policy\.by_hand: Touch observes camera"):
+        parse_config(tree)
+
+
+def test_the_in_process_session_refuses_controllers_only_a_node_can_serve(tmp_path):
+    """It steps one controller on one input: no timer, and no samples for `observe`."""
+    from roboloom.api import InProcessSession
+
+    config = Path("examples/mock").resolve() / "config.yaml"
+    for name, message in (
+        ("Touch", r"controller: Touch observes camera.*use roboloom\.Session"),
+        ("Sweep", r"controller: .*without an input.*use roboloom\.Session"),
+    ):
+        path = tmp_path / name / "config.yaml"
+        shutil.copytree(config.parent, path.parent)
+        node = path.parent / "nodes" / "controller.yaml"
+        settings = yaml.safe_load(node.read_text())
+        if name == "Sweep":
+            settings = {
+                "followers": ["follower"],
+                "rate_hz": 50,
+                "command_deadline_ms": 100,
+            }
+        node.write_text(yaml.safe_dump({**settings, "type": f"test_followers:{name}"}))
+        with pytest.raises(ConfigError, match=message):
+            InProcessSession.from_yaml(path)
+
+
+OWN_CONTROLLERS = """
+import time
+
+from roboloom.controllers.base import Controller
+from roboloom.controllers.joint import JointController
+
+
+class Counts:
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.samples = self.calls = 0
+
+    def observes(self):
+        return ["camera"]
+
+    def observe(self, name, msg):
+        self.samples += 1
+
+    def status(self):
+        return {**super().status(), "samples": self.samples, "calls": self.calls}
+
+
+class Sweep(Counts, Controller):
+    uses_input = False
+
+    def update(self, intent, views, now_ns=None):
+        return {}
+
+    def update_timed(self, views, now_ns=None):
+        self.calls += 1
+        now = time.monotonic_ns()
+        return {
+            name: self.command(name, [view.target[0] + 2, *view.target[1:]], now)
+            for name, view in views.items()
+        }
+
+    def reset(self):
+        pass
+
+
+class Touch(Counts, JointController):
+    pass
+"""
+
+
+@pytest.mark.e2e
+def test_own_controllers_get_samples_and_ticks_in_mock(tmp_path):
+    """One follower follows its leader, the other a controller without an input; both
+    controllers read the camera."""
+    from roboloom.runtime.session import Session
+
+    path = dual_mock(tmp_path)
+    nodes = path.parent / "nodes"
+    (path.parent / "own_sweep.py").write_text(OWN_CONTROLLERS)
+    touch = yaml.safe_load((nodes / "controller.yaml").read_text())
+    touch["type"] = "own_sweep:Touch"
+    (nodes / "controller.yaml").write_text(yaml.safe_dump(touch))
+    sweep = {
+        "type": "own_sweep:Sweep",
+        "followers": ["left"],
+        "rate_hz": 50,
+        "command_deadline_ms": 100,
+    }
+    (nodes / "left_controller.yaml").write_text(yaml.safe_dump(sweep))
+    with Session.launch(path, log_dir=tmp_path / "logs") as s:
+        s.wait_ready(30)
+        s.record("sweep", 1.5)
+        (result,) = s.wait_saves()
+        status = s.status()
+        root = Path(s.cfg.output)
+    assert result.saved and result.metrics["action_valid_rate"] > 0.5, result.metrics
+    for name in ("controller", "left_controller"):
+        fields = status[name]["fields"]
+        assert fields["samples"] > 5 and fields["command_hz"] > 20, fields
+    assert status["controller"]["fields"]["state"] == "following"
+    fields = status["left_controller"]["fields"]
+    assert fields["state"] == "ready" and fields["calls"] > 50, fields
+    assert status["left_controller"]["level"] == "ok"
+    import pyarrow.parquet as pq
+
+    (table,) = (pq.read_table(f) for f in (root / "data").rglob("*.parquet"))
+    action = np.asarray(table["action"].to_pylist())
+    assert action[-1, 17] > action[0, 17] + 20  # left.torso_yaw moved on the timer
 
 
 @pytest.mark.e2e

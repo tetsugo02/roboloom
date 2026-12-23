@@ -10,6 +10,7 @@ Keys of the node YAML under `controllers:`. A controller turns an input (or a po
 | `followers` | list of text | required | — | Names of the followers it drives ([Followers and controllers](#followers)) |
 | `command_deadline_ms` | number | required | ms | How long a command is valid; after it the follower holds |
 | `follower_timeout_ms` | number | `150` | ms | When a follower's state gets older than this, commands to all its followers stop |
+| `rate_hz` | number | — | Hz | For a class of your own that follows no input, and required there: how often `update_timed` is called ([your own controller](../../contribution/index.md#own-controllers)). If the class declares `keys`, list it there. `policy` has [its own](policy.md) <span class="status status--mock">Mock only</span> |
 
 ### Followers and controllers { #followers }
 

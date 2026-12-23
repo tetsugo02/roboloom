@@ -92,8 +92,15 @@ class InProcessSession:
         source = mapper.source
         if source is None:
             raise ConfigError(
-                f"{mapper.name}: policy controllers run in the dora dataflow; "
-                "use roboloom.Session (or pass a policy to step())"
+                f"{mapper.name}: controllers without an input (a policy, or one on a "
+                "timer) run in the dora dataflow; use roboloom.Session (or pass a policy "
+                "to step())"
+            )
+        if observed := mapper.observes():
+            raise ConfigError(
+                f"{mapper.name}: {type(mapper).__name__} observes "
+                f"{', '.join(observed)}, which only the dora dataflow passes to it; "
+                "use roboloom.Session"
             )
         if getattr(source, "actuated", False):
             raise ConfigError(

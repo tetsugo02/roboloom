@@ -54,6 +54,7 @@ limits: [...]
   otherwise `start` is refused, because the episode could not be saved (with `msg` None:
   until the source has sent its first sample).
 - A follower also needs `safety_traits` and `open_bus(mock)` (a mock bus when `mock`).
+- A `Controller` subclass can read sensors or run without an operator input (below).
 - `Registry.register()` in a script does **not** work: every node is a new process that
   loads the configuration again. Name the class by reference. Do not monkeypatch
   registries or copy roboloom modules into the project.
@@ -73,6 +74,54 @@ uv run roboloom infer lab_arm --mock --seconds 5 --plain
 not ship (`<package>/template/`, or a directory holding `config.yaml`); the class's module
 can sit in the template so it lands next to `config.yaml`. `--update` finds the template
 again through `.template.json`.
+
+### Controllers that read sensors, or run on a timer (mock only)
+
+| Need | Define on the `Controller` subclass |
+| --- | --- |
+| Samples of other inputs or sensors | `observes() -> list[str]` (node names) and `observe(name, msg)`; `msg` is the newest `Envelope` (`msg.payload["image"]` for a camera or a DIGIT, `msg.t_capture_ns`) |
+| Commands without an operator input | `uses_input = False`, `update_timed(views, now_ns=None) -> dict[str, Envelope]` and `rate_hz` in the node YAML (add it to `keys` if the class declares them) |
+
+```python
+import time
+
+from roboloom.controllers.base import Controller
+
+
+class Drift(Controller):
+    uses_input = False
+    keys = (*Controller.keys, "rate_hz")
+
+    def update(self, intent, views, now_ns=None):
+        return {}  # abstract in the base; there is no input here
+
+    def update_timed(self, views, now_ns=None):
+        now = time.monotonic_ns()
+        out = {}
+        for name, view in views.items():
+            held = view.target or view.positions
+            out[name] = self.command(name, [x + 0.001 for x in held], now)
+        return out
+
+    def reset(self):
+        pass
+```
+
+- The node calls `update_timed` only while every follower has reported and none is silent
+  or latched, also outside an episode (the followers ignore it until `start`). Step from
+  `view.target` (`None` when the follower holds none): ticks missed in a stall are dropped. Keep `command_deadline_ms` longer
+  than a period. Both methods run on the node's control thread, so keep them short.
+- `status()` may give a `state`; an episode starts only in `following`, `ready` or
+  `running`. A timed controller that gives none is `ready`, `waiting_follower` or
+  `follower_fault`. `teleop` outside an episode is not available for it.
+- Loading refuses what the node would ignore: `observes()` without `observe()`,
+  `uses_input = False` without `update_timed()` or `intent_inputs()`, `update_timed()`
+  without `rate_hz` or in a subclass of the policy controller, a controller with
+  `update_timed()` inside `teleop:` or `parts:` (unless the outer class defines it too),
+  and one that observes there (unless the outer controller observes the same nodes and
+  defines `observe()` to pass them on).
+- A policy keeps `observe:` and its own `rate_hz`; use a policy or a hook for learned
+  behaviour, not `update_timed`.
 
 ## Downstream extension points that work
 

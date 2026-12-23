@@ -25,6 +25,7 @@ flowchart LR
 | [Leader](leader.md) | `joint` | 同じ関節を持つleader | <span class="status status--verified">実機検証済み</span> |
 | [方策](policy.md) | `policy` | 学習した方策（介入には `joint` のleaderも） | <span class="status status--verified">実機検証済み</span> |
 | [Pika SenseとIK](pose-ik.md) | `pose_ik`（腕ごとに分けるときは `parts`） | 手に持つ機器の姿勢 | <span class="status status--dev">開発中</span> |
+| [自分のclass](../contribution/index.md#own-controllers) | `module:Class` | 操作者の入力か，入力なし（timer，`rate_hz`）．sensorも読める | <span class="status status--mock">模擬のみ</span> |
 
 ## episodeの外でのteleop { #teleop }
 

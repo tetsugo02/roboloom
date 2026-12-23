@@ -147,6 +147,73 @@ uv run roboloom init lab_arm --template examples/own_robot
 uv run roboloom infer lab_arm --mock --seconds 5 --plain
 ```
 
+### A controller that reads sensors, or runs without an input { #own-controllers }
+
+<span class="status status--mock">Mock only</span>
+
+A `Controller` subclass may read inputs and sensors besides its input. One that follows no operator input runs on a timer.
+
+| To | Define | When it is called |
+| --- | --- | --- |
+| Read an input or a sensor | `observes()`, which returns the node names, and `observe(name, msg)` | For the newest sample of each, between the updates and on the same thread. Keep it short |
+| Command without an input | `uses_input = False`, `update_timed(views)`, and `rate_hz` in the YAML | `rate_hz` times a second, once every follower has reported its state and while none of them is silent or latched. Ticks missed in a stall are dropped, not made up for |
+
+```python
+import time
+
+from roboloom.controllers.base import Controller
+from roboloom.controllers.joint import JointController
+
+
+class HoldOnTouch(JointController):
+    """Follows the leader; holds while the fingertip is touched."""
+
+    touched = False
+
+    def observes(self):
+        return ["digit_left"]
+
+    def observe(self, name, msg):  # msg: the published Envelope (payload, t_capture_ns)
+        self.touched = msg.payload["image"].std() > 20
+
+    def update(self, intent, views, now_ns=None):
+        return {} if self.touched else super().update(intent, views, now_ns)
+
+
+class Drift(Controller):
+    """Follows nobody: moves every joint a little, 50 times a second."""
+
+    uses_input = False
+    keys = (*Controller.keys, "rate_hz")
+
+    def update(self, intent, views, now_ns=None):
+        return {}  # there is no input to follow
+
+    def update_timed(self, views, now_ns=None):
+        now = time.monotonic_ns()
+        out = {}
+        for name, view in views.items():
+            held = view.target or view.positions
+            out[name] = self.command(name, [x + 0.001 for x in held], now)
+        return out
+
+    def reset(self):
+        pass  # nothing to forget: every step starts from what the follower holds
+```
+
+```yaml
+# nodes/controller.yaml
+type: my_controllers:Drift
+followers: [arm]
+rate_hz: 50
+command_deadline_ms: 100   # longer than a period, or the follower holds in between
+```
+
+- An episode starts only when `status()` gives the `state` `following`, `ready` or `running`. A controller on a timer that gives none is `ready`. While it waits for a follower's state its `state` is `waiting_follower`; when a follower is silent or latched it is `follower_fault`.
+- `update_timed` also runs outside an episode. The followers ignore its commands until `start`, so step from each view's `target` (`None` when the follower holds none, as after a start without torque), not from a count of calls. [Teleop outside an episode](../controllers/index.md#teleop) is not available, because there is no input to follow.
+- A class whose node would ignore it is refused when the configuration is loaded: `observes()` without `observe()`, `uses_input = False` without `update_timed()` or `intent_inputs()`, `update_timed()` without `rate_hz`, and `update_timed()` in a subclass of the policy controller, which commands by its policy.
+- A controller inside another one (a policy's `teleop:`, `parts:`) gets no samples, so one that observes something is refused there, unless the outer controller observes the same nodes and its class defines `observe()` itself to pass the samples on. It has no timer either, so one that defines `update_timed()` is refused too, unless the outer class defines it as well and can call it.
+
 ## Operator UI extensions
 
 For new device kinds, keep device access in the backend and publish standard status fields. Optional explicit kind/role presenters, backend contracts, and Pilot/MockBus verification are described in [Operator screen](../reference/operator-screen.md).

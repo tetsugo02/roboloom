@@ -110,7 +110,7 @@ Each follower model and each actuated input model (a leader that runs control la
 
 `control_hz` in `follower.yaml` and the leader's `poll_hz` are the rates at which those nodes read and write their bus. The work of one period (reading the state, computing control laws, writing goals) must fit in the period. A higher rate makes the leader's current control and the follower's tracking finer.
 
-A node's rate (`control_hz`, `poll_hz`, a sensor's `fps`, a policy's `rate_hz`) is a whole number of Hz, or a rate whose period is a whole number of milliseconds (30, 120, 12.5 = 80 ms). dora's timers tick nothing else, so a value such as 29.97 is refused by `validate` and at launch.
+A node's rate (`control_hz`, `poll_hz`, a sensor's `fps`, the `rate_hz` of a policy or of a controller of your own) is a whole number of Hz, or a rate whose period is a whole number of milliseconds (30, 120, 12.5 = 80 ms). dora's timers tick nothing else, so a value such as 29.97 is refused by `validate` and at launch.
 
 Choose the rate as follows.
 

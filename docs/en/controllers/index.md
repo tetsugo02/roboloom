@@ -25,6 +25,7 @@ flowchart LR
 | [Leader](leader.md) | `joint` | a leader with the same joints | <span class="status status--verified">Hardware-verified</span> |
 | [Policy](policy.md) | `policy` | a learned policy (and a `joint` leader for interventions) | <span class="status status--verified">Hardware-verified</span> |
 | [Pika Sense and IK](pose-ik.md) | `pose_ik` (`parts` to split it per arm) | the pose of a hand-held device | <span class="status status--dev">In development</span> |
+| [Your own class](../contribution/index.md#own-controllers) | `module:Class` | an operator's input, or none (a timer, `rate_hz`); it may also read sensors | <span class="status status--mock">Mock only</span> |
 
 ## Teleop outside an episode { #teleop }
 

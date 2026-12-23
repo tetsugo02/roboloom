@@ -182,16 +182,20 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         outputs = [*(command_output(f) for f in c.followers), "status"]
         if c.source is not None:
             inputs["intent"] = f"{c.source.name}/sample"
-        # a policy reads the newest sample of what it observes, on its own timer
+        # the newest sample of what it observes, for `Controller.observe`
         inputs.update({f"observe_{n}": latest(f"{n}/sample") for n in c.observes()})
-        # ... and steps its teleop controllers on every sample of their inputs
+        # a policy steps its teleop controllers on every sample of their inputs
         inputs.update({f"{INTENT_PREFIX}{n}": f"{n}/sample" for n in c.intent_inputs()})
         if c.feedback is not None:
             inputs["estimate"] = latest(f"{c.feedback.estimator_name}/estimate")
             outputs.append("feedback")
         outputs.extend(sync_outputs.get(name, {}).values())
         # a policy runs at its command rate (rate_hz * interpolation_multiplier)
-        nodes.append(node(name, inputs, outputs, getattr(c, "command_hz", None)))
+        nodes.append(node(name, inputs, outputs, c.command_hz))
+        if c.command_hz is not None and not isinstance(c, PolicyController):
+            # at most one tick waits, so a stall is not followed by a burst of updates
+            # (a policy node collapses the ticks it missed itself)
+            nodes[-1]["inputs"]["tick"] = latest(nodes[-1]["inputs"]["tick"])
     # estimators run on each follower state they receive, so they need no timer
     nodes += [
         node(

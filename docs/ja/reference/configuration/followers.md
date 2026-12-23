@@ -110,7 +110,7 @@ followerと動作する入力機器（制御則で動くleader）の機種は，
 
 `follower.yaml` の `control_hz` と，leaderの `poll_hz` は，そのnodeがbusを読み書きする周期です．1周期の仕事（状態の読み出し，制御則の計算，目標値の書き込み）が周期に収まる必要があります．周期を上げると，leaderの電流制御とfollowerの追従が細かくなります．
 
-nodeの周期（`control_hz`，`poll_hz`，sensorの `fps`，方策の `rate_hz`）は，整数のHzか，1周期が整数のミリ秒になる値にします（30，120，12.5 = 80 msなど）．doraのtimerがそれ以外を刻めないためで，29.97のような値は `validate` と起動のときに拒否します．
+nodeの周期（`control_hz`，`poll_hz`，sensorの `fps`，方策や自分のcontrollerの `rate_hz`）は，整数のHzか，1周期が整数のミリ秒になる値にします（30，120，12.5 = 80 msなど）．doraのtimerがそれ以外を刻めないためで，29.97のような値は `validate` と起動のときに拒否します．
 
 周期は次の手順で決めます．
 

@@ -269,7 +269,7 @@ The CLI selection is in [Sensor selection in the CLI](../cli.md#sensor-selection
   - However, if the policy or sensors are slow, the control period is delayed too.
 - Run the real Rakuda-2 with `Session`.
   - `from_yaml` rejects configurations that use a motor-controlling leader (trigger spring, gravity compensation).
-  - `from_yaml` also rejects configurations that use a policy controller.
+  - `from_yaml` also rejects configurations that use a policy controller, or [a controller of your own](../../contribution/index.md#own-controllers) that runs on a timer or observes sensors.
 - In `InProcessSession.from_yaml(path, *, options=None, mock=None, sensors=None, dataset=None)`, `options` and `mock` mean the same as in `load_config`.
 
 This mock example uses no devices or sample files from the repository. The `record` extra is required. Do not reuse its joint ranges or speeds on hardware.

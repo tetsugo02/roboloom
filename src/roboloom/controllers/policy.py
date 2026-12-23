@@ -206,6 +206,7 @@ class PolicyController(Controller):
     uses_input: ClassVar[bool] = False
     accepts_hooks: ClassVar[bool] = True
     drives_all_followers: ClassVar[bool] = True
+    command_hz: float  # always on a timer
     keys = (
         *Controller.keys,
         "factory",

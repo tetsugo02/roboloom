@@ -1037,7 +1037,8 @@ def _follower(node, robot: Follower, cfg: RobotConfig):
 
 
 def _controller(node, controller: Controller):
-    """Step the controller on every intent once every follower it drives has reported.
+    """Step the controller on every intent, or on its timer when it follows no input
+    (`Controller.update_timed`), once every follower it drives has reported.
 
     A follower that latched FAULT or ESTOP, or whose state is older than
     `follower_timeout_ms`, resets the controller: no follower of the group gets a command
@@ -1051,6 +1052,7 @@ def _controller(node, controller: Controller):
     timeout_ns = int(controller.cfg.get("input_timeout_ms", 150) * 1e6)
     stale_ns = int(controller.cfg.get("follower_timeout_ms", 150) * 1e6)
     stopped = ""  # why the group is reset: a latched or silent follower
+    follows_input = controller.uses_input or bool(controller.intent_inputs())
     while True:
         event_id, msg = _event(node)
         if _quit(event_id, msg):
@@ -1106,9 +1108,31 @@ def _controller(node, controller: Controller):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+        elif (
+            event_id is not None and event_id.startswith("observe_") and msg is not None
+        ):
+            controller.observe(event_id.removeprefix("observe_"), msg)
+        elif event_id == "tick":
+            # the conditions of an intent, checked here on the timer
+            missing = [n for n in controller.followers if n not in views]
+            silent = [n for n, v in views.items() if now - v.t_ns > stale_ns]
+            if silent and not stopped:
+                controller.reset()
+                stopped = f"{silent[0]} silent"
+            elif not silent and stopped.endswith(" silent"):
+                stopped = ""
+            latched = [n for n, v in views.items() if v.mode in ("FAULT", "ESTOP")]
+            if not missing and not silent and not latched:
+                sent = controller.update_timed(views)
+                for name, command in sent.items():
+                    _send(node, command_output(name), command)
+                if sent:
+                    commands.append(time.monotonic_ns())
         if status.due(now):
             fields = controller.status()
-            if now - last_intent_ns > timeout_ns:
+            if not follows_input:  # a class may return the same dict every time, and
+                fields = dict(fields)  # a state added below must not stay in it
+            if follows_input and now - last_intent_ns > timeout_ns:
                 fields["state"] = "input_stale" if last_intent_ns else "waiting_input"
             waiting = [
                 n
@@ -1119,9 +1143,17 @@ def _controller(node, controller: Controller):
                 fields["waiting_state"] = ", ".join(waiting)
             if stopped:
                 fields["stopped_by"] = stopped
+            if not follows_input:  # ready as long as its followers report
+                if stopped:
+                    fields["state"] = "follower_fault"
+                elif waiting:
+                    fields["state"] = "waiting_follower"
+                else:
+                    fields.setdefault("state", "ready")
             recent = [t for t in commands if now - t < 1e9]
             fields["command_hz"] = len(recent)
-            level = "ok" if fields.get("state") == "following" else "warn"
+            going = ("following",) if follows_input else READY
+            level = "ok" if fields.get("state") in going else "warn"
             _send(node, "status", status.make(fields, level, now))
 
 
