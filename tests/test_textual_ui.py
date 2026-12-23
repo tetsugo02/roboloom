@@ -347,8 +347,17 @@ async def test_log_scroll_is_preserved_and_latest_is_explicit():
         await pilot.pause()
         assert not app.query_one("#logs").display
         app.query_one("#tabs", Tabs).active = "tab-3"
-        await pilot.pause(0.15)
         log = app.query_one(RichLog)
+        # the lines and the scroll to the last one come later; a garbage collection
+        # alone can take longer than a fixed pause
+        for _ in range(200):
+            if (
+                len(log.lines) == 100
+                and log.max_scroll_y
+                and log.is_vertical_scroll_end
+            ):
+                break
+            await pilot.pause(0.01)
         assert len(log.lines) == 100
         assert app.query_one("#menu").display
         log.scroll_home(animate=False)
@@ -359,7 +368,11 @@ async def test_log_scroll_is_preserved_and_latest_is_explicit():
         backend.publish(LogEvent("new event"))
         await pilot.pause()
         app.query_one("#tabs", Tabs).active = "tab-3"
-        await pilot.pause(0.15)
+        for _ in range(200):
+            if len(log.lines) == 101:
+                break
+            await pilot.pause(0.01)
+        await pilot.pause()
         assert len(log.lines) == 101
         assert log.scroll_y == old
         app.query_one("#tabs", Tabs).active = "tab-1"

@@ -59,6 +59,7 @@ Any other exception of the module's own code, such as a `SyntaxError` or `NameEr
 
   Raise when the configuration differs from what the policy was trained on. The controller turns `failed` and shows the reason on the screen. `Session.wait_ready` raises `SessionError` with that reason after the failure persists.
 - **`describe() -> dict` (optional)** runs once after setup, including `bind`. Return details such as `{"checkpoint_step": 12000, "training_run": "pick-7"}`. Saved episodes include the description. An exception or a return value of another type is recorded as `describe_error`, and inference can still run. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
+- **`close()` (optional)** runs once when [another policy replaces it](run.md#load-policy), after its hooks have closed, or when a check refuses it while loading. Release what the policy opened there. Without it, the policy is only dropped. It is not called when the dataflow ends. <span class="status status--mock">Mock only</span>
 
 The Python types and functions are in [Python API: policy](../reference/python-api/policy.md).
 
@@ -83,7 +84,7 @@ Package updates do not overwrite existing project configurations. `roboloom init
 - When `infer` or `reset` raises, the controller stops sending commands and turns `failed`; the followers hold. The reason shows on the controller's row of the screen, with the path of the policy's log file (`log`), which has the traceback.
 - `roboloom infer`, `Session.record` and the timed runs of the operator screen discard that episode (it is not saved). `Session.record` raises `EpisodeFailed`.
 - Once `stop` or `discard` has ended the episode, the policy is `ready` again. No restart is needed: the next `start` begins with `policy.reset()`. The reason stays on the screen until that `start`.
-- A policy that did not load (including a `bind` that raised) stays `failed`. Fix it and launch again.
+- A policy that did not load (including a `bind` that raised) stays `failed`. Fix it and launch again, or [load another one](run.md#load-policy) if only its arguments were wrong.
 - An episode in which a follower latched FAULT or ESTOP is discarded in the same way.
 
 ### What the policy prints and logs { #output }

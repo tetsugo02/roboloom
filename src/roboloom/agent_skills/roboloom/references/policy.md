@@ -241,6 +241,17 @@ with Session.launch(
         s.record(f"pick up the cup (eval {k})", seconds=30, label=judge)
 ```
 
+To compare checkpoints without a restart (Mock only), load the next one between two
+episodes: `s.load_policy({"checkpoint": "/abs/b.ckpt"})`, `roboloom session load_policy
+kwargs.checkpoint=/abs/b.ckpt`, or the same words in the operator screen's command input.
+`kwargs` are laid over the loaded ones (dots for nested keys);
+`factory=<module:callable>` starts from empty kwargs; no words reload the same policy. The
+new policy is built and checked beside the old one (both in memory); a failure keeps the old
+one and raises `SessionError`. Refused during an episode, before save/discard, while
+teleoperating and with `backend: server`. `observe`, `rate_hz`, `hooks:` and the dataset stay
+as launched, and edited Python code needs a new launch. Each episode's record names the
+policy that ran it. An optional `close()` of the policy is called when it is replaced.
+
 `label`: `"success"` / `"failure"`, or a function of the stopped `EpisodeResult`
 returning one (None: no verdict). The verdict, the policy's status (`infer_max_ms`,
 `dropped`, `error`) and the metrics go to the evaluation dataset's

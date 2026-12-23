@@ -147,6 +147,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)） |
 | `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | command 欄だけで使う．方策の controller が必要．終わるまで方策の行に `loading` と表示し，Start と Teleop は無効になる．読み込みが終わると，log に方策の名前が出る．断ったときは今の方策が残り，次の `start` まで行に `policy not loaded: <理由>` と表示する．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | 機器の性質（[脱力したときと放置したときの性質](configuration/followers.md#torque-off-and-unattended)）から，支える機器と物を外す機器を示して確認する |
 | `estop` | 非常停止．送信失敗・送信済みだが未確認・新しいfollower状態でのESTOP確認を区別する．busやdataflowが切断されている場合の到達は保証できない |
 | `quit` | 終了確認を開く |

@@ -228,6 +228,7 @@ def controller(f: dict) -> tuple[str, Text]:
                     "stale_drops",
                     "hook_error",
                     "log",
+                    "policy_load",
                 ),
             )
         )
@@ -241,6 +242,10 @@ def controller(f: dict) -> tuple[str, Text]:
         detail = joined([detail, Text("teleop sync timed out", style=WATCH)])
     if hook_error := f.get("hook_error"):
         detail = joined([detail, Text(f"hook error: {hook_error}", style=WATCH)])
+    load = f.get("policy_load") or {}
+    if load.get("state") == "refused":  # until the next start or load
+        text = f"policy not loaded: {load.get('error')}"
+        detail = joined([detail, Text(text, style=WATCH)])
     if log := f.get("log"):  # where the tracebacks are
         detail = joined([detail, f"log: {log}"])
     return state, detail
@@ -513,6 +518,8 @@ def describe_report(report: dict) -> Text:
             return Text(f"stopped ({rows} rows); save or discard", style="cyan")
         if command == "home":
             return Text("home: moving to the saved pose", style="magenta")
+        if command == "load_policy":
+            return Text("loading the policy; the followers hold", style="cyan")
         return Text(f"{command} done", style="dim")
     if "follower_mode" in report:
         style = "bold red" if report["follower_mode"] in ("FAULT", "ESTOP") else "cyan"

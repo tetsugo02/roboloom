@@ -40,6 +40,7 @@
 | `discard` | episodeを破棄する |
 | `teleop` | followerを操作者の入力に従わせる．利用条件は [episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
 | `stop_teleop` | episodeの外でteleopを終え，followerを保持する．[episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | episode の外で，動いている dataflow に別の方策を読み込む．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | 支持確認後に追従を止め，通電している入力機器とfollowerを脱力する |
 | `home [NAME]` | 設定の既定姿勢または指定した姿勢へゆっくり動く．駆動する leader は follower と一緒に動き，到着後に通常の制御へ戻る |
 | `estop` | 非常停止する |
@@ -180,7 +181,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
-| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．終了時の動作は上の表を参照．<span class="status status--mock">模擬のみ</span> |
+| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．`load_policy` も，読み込みが終わるか断られるまで次の行を受け付けず，読み込んだ方策または `error: <message>` を表示する．その間も Ctrl-C は ESTOP として働く．終了時の動作は上の表を参照．<span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
 ```bash
@@ -253,18 +254,21 @@ uv run roboloom infer --experiment drawer         # configs/roboloom/drawer.yaml
 ```text
 roboloom session [robot] <operation> [argument]
 roboloom session [robot] home [NAME]
+roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]
 ```
 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 操作を送る `run` の設定（optionは問わない） |
-| `operation` | 下記のどれか | 必須 | `start`，`stop`，`save`，`discard`，`home`，`estop`，`release`，`quit`．方策に `teleop:` があれば `teleop`・`policy`・`stop_teleop` も（[teleopと介入](../policy/intervention.md#teleop)）．すべてのcontrollerが操作者の入力に従う構成では，[episodeの外でのteleop](../controllers/index.md#teleop) に `teleop`・`stop_teleop` を使えます．記録はありません．<span class="status status--mock">Mock only</span> |
+| `operation` | 下記のどれか | 必須 | `start`，`stop`，`save`，`discard`，`home`，`estop`，`release`，`quit`．方策の controller があれば `load_policy` も．方策に `teleop:` があれば `teleop`・`policy`・`stop_teleop` も（[teleopと介入](../policy/intervention.md#teleop)）．すべてのcontrollerが操作者の入力に従う構成では，[episodeの外でのteleop](../controllers/index.md#teleop) に `teleop`・`stop_teleop` を使えます．記録はありません．<span class="status status--mock">Mock only</span> |
 | `argument` | str | — | `start` の task，`save` の成否（`success` または `failure`），`home` の姿勢名．`NAME` を省くと各 controller の既定姿勢を使う |
+| `KEY=VALUE` | 文字列，複数可 | — | `load_policy` だけで使う．`kwargs.<key>=<value>` は今の方策の kwargs を1つ変え，`factory=<module:callable>` は別の方策を指す．読み込みの終わりと断った理由は，操作画面と plain の出力に出る（[値の書き方と条件](../policy/run.md#load-policy)） <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom session home
 uv run roboloom session home ready
 uv run roboloom session save success
+uv run roboloom session load_policy kwargs.checkpoint=$PWD/outputs/act/last
 ```
 
 ## roboloom serve-policy { #serve-policy }

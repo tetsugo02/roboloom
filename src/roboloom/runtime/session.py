@@ -53,6 +53,7 @@ from ..ui.client import SessionClient
 from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
 from .flow import write_flow
+from .policy_load import policy_node, refusal
 
 
 @dataclass(frozen=True)
@@ -958,7 +959,7 @@ class Session:
 
     # -- commands ---------------------------------------------------------------
 
-    def send(self, command: str, task: str = "", **extra: str) -> int:
+    def send(self, command: str, task: str = "", **extra: Any) -> int:
         """Send one command to every node; returns its id (echoed in the reports).
         Pass the returned id to `wait_report` so it knows which command was sent.
         `extra`: what else the command carries (`save`: label, note)."""
@@ -1363,6 +1364,58 @@ class Session:
             if time.monotonic() >= deadline:
                 raise SessionError(
                     f"stop_teleop: {', '.join(waiting)} still following after {timeout:g} s"
+                )
+            time.sleep(0.05)
+
+    # -- another policy, without a restart -----------------------------------------
+
+    def load_policy(
+        self,
+        kwargs: Mapping[str, Any] | None = None,
+        *,
+        factory: str | None = None,
+        timeout: float = 120.0,
+    ) -> None:
+        """Load another policy into the running dataflow; returns once it is ready.
+
+        Only between episodes: the last one is saved or discarded and nobody
+        teleoperates. The new policy is built and checked (`options`, `bind`, its hooks)
+        beside the present one, which is replaced only when that succeeds. The devices
+        stay connected and the followers hold.
+
+        - `kwargs` are laid over the arguments the present policy was loaded with, nested
+          mappings key by key. Without any, the same policy is loaded again.
+        - `factory` ("module:callable") names another one; its arguments start empty.
+
+        What the policy observes, its rate, the hooks and the dataset stay as launched:
+        a policy that needs others is refused by its own `bind`, or needs a new launch.
+
+        Raises SessionError when it is refused (the present policy stays usable) or not
+        ready within `timeout` seconds (it goes on loading). With `backend: server` it is
+        always refused, because the server loads the policy.
+        """
+        name = policy_node(self.cfg)
+        if name is None:
+            raise ConfigError(f"{self.cfg.path} has no `type: policy` controller")
+        extra: dict[str, Any] = {}
+        if factory is not None:
+            extra["factory"] = factory
+        if kwargs is not None:
+            extra["kwargs"] = dict(kwargs)
+        deadline = time.monotonic() + timeout
+        ident = self.send("load_policy", **extra)
+        self.wait_report(ident)
+        while True:
+            self._check_alive()
+            fields = self.status().get(name, {}).get("fields", {})
+            load = fields.get("policy_load") or {}
+            if load.get("id") == ident and load.get("state") == "loaded":
+                return
+            if load.get("id") == ident and load.get("state") == "refused":
+                raise SessionError(with_log(refusal(load, fields), fields))
+            if time.monotonic() > deadline:
+                raise SessionError(
+                    f"load_policy: not ready within {timeout:g} s; it goes on loading"
                 )
             time.sleep(0.05)
 

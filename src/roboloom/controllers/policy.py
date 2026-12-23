@@ -95,9 +95,10 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import numpy as np
 
@@ -130,6 +131,7 @@ from ..inputs.base import TakeoverSyncInput
 from ..robots.base import Follower
 from .base import Controller, FollowerView, HeldTakeover, Takeover
 from .joint import JointController
+from .policy_swap import SETTLE_S, Candidate, Load, Needs, own, retire
 
 if TYPE_CHECKING:
     from ..core.source import Recordable
@@ -162,8 +164,6 @@ class _Inference:
 
 
 log = logging.getLogger(__name__)
-
-SETTLE_S = 10.0  # how long a reset waits for an inference that is still running
 
 
 @dataclass(frozen=True)
@@ -364,6 +364,8 @@ class PolicyController(Controller):
         self._parse_homes(cfg.get("home"))
         self.policy: Policy | None = None
         self.provenance: dict[str, object] = {}
+        # the `factory` and `kwargs` it was loaded with (None: the YAML's)
+        self.arguments: tuple[str | None, dict | None] = (None, None)
         self.sources: dict[str, Recordable] = {}  # set by `bind`
         self.dataset_fps = 30.0  # set by `bind`
         self.max_age_ms: dict[str, float] = {}  # per observed source, set by `bind`
@@ -380,6 +382,10 @@ class PolicyController(Controller):
         self.running = False
         self.state = "loading"
         self.error = ""
+        self.loading: Load | None = None  # the build of `begin_load`, while it runs
+        self.load_report: dict[str, object] = {}  # how the last `begin_load` went
+        # the provenance of the policy that ran the episode not yet saved or discarded
+        self.episode_policy: dict[str, object] = {}
         self.infer_ms: deque[float] = deque(maxlen=20)
         self.last_ns = 0
         self.control = ""  # who commands the followers: "", "policy" or "teleop"
@@ -393,6 +399,12 @@ class PolicyController(Controller):
     def configure(self, history: object, hold: object, horizon: object) -> None:
         """`observation_history`, `hold` and `action_horizon`, from the YAML or from the
         policy's `options()`."""
+        self._apply(self._check_needs(history, hold, horizon))
+
+    def _check_needs(
+        self, history: object, hold: object, horizon: object, timing: bool = False
+    ) -> Needs:
+        """Check these settings without using them yet."""
         name = self.name
         if isinstance(history, bool) or not isinstance(history, int) or history < 1:
             raise ValueError(
@@ -408,13 +420,23 @@ class PolicyController(Controller):
                 f"{name}.hold: {unknown or 'repeated names'}; the action's entries are "
                 f"{', '.join(self.names)}"
             )
-        if tuple(hold) != self.hold:
-            self._configure_teleop_sync(self.teleop, hold)
-        self.history = history
-        self.hold = tuple(hold)
+        sync = self._plan_teleop_sync(self.teleop, hold)
+        return Needs(
+            history,
+            tuple(hold),
+            int(positive(horizon, f"{name}.action_horizon")),
+            timing,
+            sync,
+        )
+
+    def _apply(self, needs: Needs) -> None:
+        self._configure_teleop_sync(needs.sync)
+        self.history = needs.history
+        self.hold = needs.hold
         self.hold_index = [self.names.index(x) for x in self.hold]
-        self.horizon = int(positive(horizon, f"{name}.action_horizon"))
-        self.frames = deque(maxlen=history)
+        self.horizon = needs.horizon
+        self.frames = deque(maxlen=needs.history)
+        self.timing = needs.timing
 
     def _clear(self) -> None:
         """Forget queued actions, the interpolation and the observation history."""
@@ -481,7 +503,7 @@ class PolicyController(Controller):
             raise ConfigError(
                 f"{self.name}.teleop: no teleop controller drives {', '.join(missing)}"
             )
-        self._configure_teleop_sync(controllers, self.hold)
+        self._configure_teleop_sync(self._plan_teleop_sync(controllers, self.hold))
         for c in controllers.values():
             c.publisher = self.publisher  # one command sequence per follower
             c.command_extra = {"intervention": True}
@@ -494,12 +516,13 @@ class PolicyController(Controller):
         """The inputs the teleop controllers follow (not observed by the policy)."""
         return [c.source.name for c in self.teleop.values() if c.source is not None]
 
-    def _configure_teleop_sync(
+    def _plan_teleop_sync(
         self, controllers: Mapping[str, Controller], hold: Sequence[str]
-    ) -> None:
+    ) -> dict[JointController, tuple[tuple[int, ...], tuple[int, ...]]]:
+        """The joints each controller syncs and those it rests, refused if it cannot."""
         sync = self.teleop_sync
         if sync is None:
-            return
+            return {}
         where = f"{self.name}.teleop_sync"
         joints: dict[JointController, tuple[tuple[int, ...], tuple[int, ...]]] = {}
         for name, controller in controllers.items():
@@ -541,6 +564,15 @@ class PolicyController(Controller):
                     f"outside teleop_hold for {follower.name}"
                 )
             joints[controller] = tuple(indices), tuple(rest_indices)
+        return joints
+
+    def _configure_teleop_sync(
+        self,
+        joints: Mapping[JointController, tuple[tuple[int, ...], tuple[int, ...]]],
+    ) -> None:
+        sync = self.teleop_sync
+        if sync is None:
+            return
         for controller, (drive_joints, rest_joints) in joints.items():
             controller.configure_sync(
                 drive_joints,
@@ -575,6 +607,7 @@ class PolicyController(Controller):
 
     def begin_teleop(self, capture_ns: int | None = None) -> dict[str, Envelope] | None:
         """Hand off from the held targets and return any sync requests by input name."""
+        self._check_not_loading()
         if not self.teleop:
             raise RuntimeError(f"{self.name} has no teleop controllers (teleop:)")
         views = self._views()
@@ -824,7 +857,23 @@ class PolicyController(Controller):
 
     def load(self, factory: str | None = None, kwargs: dict | None = None) -> None:
         """Import and build the policy; `factory`/`kwargs` override the configuration."""
-        from ..policy import OPTIONS, load_policy
+        if self.policy is None:  # what `begin_load` changes, also after a failure here
+            self.arguments = factory, own(kwargs)
+        # there is no policy to protect: `hold` counts for teleoperation from here on, also
+        # when `bind` or a hook refuses the policy and only teleoperation is left
+        self._install(self._build(factory, kwargs, self._apply))()
+
+    def _build(
+        self,
+        factory: str | None = None,
+        kwargs: dict | None = None,
+        needed: Callable[[Needs], None] | None = None,
+    ) -> Candidate:
+        """Import, build and check a policy and its hooks. The controller stays as it is
+        and can go on with its present policy (`begin_load` does this on a thread); what
+        was built is closed again when a check refuses it. `needed` is told what the
+        policy needs before `bind`."""
+        from ..policy import load_policy
         from ..policy.provenance import (
             describe_policy,
             local_policy,
@@ -843,7 +892,10 @@ class PolicyController(Controller):
             server = self.server
         else:
             reference = factory or self.cfg["factory"]
-            arguments = (self.cfg.get("kwargs", {}) if kwargs is None else kwargs) or {}
+            # the factory's own copy: these are the base of the next `begin_load`
+            arguments = (
+                own(self.cfg.get("kwargs", {}) if kwargs is None else kwargs) or {}
+            )
             robot_dir = str(self.cfg.get("__robot_dir__") or "")
             local = (
                 reference,
@@ -856,95 +908,215 @@ class PolicyController(Controller):
             )
             policy = load_policy(reference, arguments, search=[robot_dir])
             server = {key: arguments[key] for key in SERVER_KEYS if key in arguments}
-        options = getattr(policy, "options", None)
-        self.timing = False
-        if callable(options):  # what the model needs, stated by the policy itself
-            wanted = options()
-            if not isinstance(wanted, Mapping) or not set(wanted) <= set(OPTIONS):
-                raise ValueError(
-                    f"{self.name}: the policy's options() must be a mapping with keys "
-                    f"from {sorted(OPTIONS)}"
-                )
-            timing = wanted.get("timing", False)
-            if not isinstance(timing, bool):
-                raise ConfigError(
-                    f"{self.name}: the policy's options(): timing must be true or "
-                    f"false, not {timing!r}"
-                )
-            self.timing = timing
-            self.configure(
-                wanted.get("observation_history", self.history),
-                wanted.get("hold", list(self.hold)),
-                wanted.get("action_horizon", self.horizon),
+        if policy is self.policy:
+            raise ConfigError(
+                f"{self.name}: the factory returned the policy that is loaded already; "
+                "it must make a new one on every call"
             )
-        bind = getattr(policy, "bind", None)
-        if callable(bind):  # the policy checks it gets what it was trained on
-            bind(self.spec())
-        self.policy = policy
+        hooks = None
+        offered: Sequence[object] = ()
         try:
-            self._bind_hooks()
+            needs = self._needs_of(policy)
+            if needed is not None:
+                needed(needs)
+            spec = partial(self._spec, needs.history, needs.hold)
+            bind = getattr(policy, "bind", None)
+            if callable(bind):  # the policy checks it gets what it was trained on
+                bind(spec())
+            offered = self._offered_hooks(policy)
+            # a spec of their own: `bind` may have changed the mapping it was given
+            hooks, hook_sources = self._build_hooks(offered, spec())
+            if isinstance(policy, RemotePolicy):
+                provenance: dict[str, object] = {
+                    "backend": "server",
+                    "server": {**server, "address": policy.address},
+                }
+                description = policy.describe_metadata()
+            else:
+                assert local is not None
+                provenance = local_policy(*local)
+                description = describe_policy(policy)
         except BaseException:
-            self.policy = None
+            # hooks that were refused are closed already; the policy may be one of them
+            if hooks is not None or all(hook is not policy for hook in offered):
+                retire(policy, hooks)
             raise
-        if isinstance(policy, RemotePolicy):
-            provenance: dict[str, object] = {
-                "backend": "server",
-                "server": {**server, "address": policy.address},
-            }
-            description = policy.describe_metadata()
-        else:
-            assert local is not None
-            provenance = local_policy(*local)
-            description = describe_policy(policy)
-        self.provenance = provenance | description
-        self.state = "ready"
+        return Candidate(
+            policy,
+            hooks,
+            hook_sources,
+            needs,
+            provenance | description,
+            (factory, own(kwargs)),
+        )
 
-    def _bind_hooks(self) -> None:
-        """Called after policy.bind: factories and policy contributions share validation."""
-        offered = getattr(self.policy, "hooks", None)
+    def begin_load(
+        self,
+        factory: str | None = None,
+        kwargs: dict | None = None,
+        ident: int | None = None,
+    ) -> None:
+        """Load another policy on a thread, outside an episode; `poll_load` uses it once
+        it is built and keeps the present one when it is refused. `kwargs` are laid over
+        those the present policy was loaded with (`config.overlay`); with `factory` they
+        start empty. `status()["policy_load"]` tells how the load `ident` goes. What the
+        policy observes, its rate, the hooks and their write limits stay the YAML's."""
+        from ..config import overlay
+
+        self._check_not_loading()
+        if self.running or self.control:
+            raise RuntimeError("stop the episode or the teleoperation first")
+        if factory is None:
+            factory, loaded = self.arguments
+            if kwargs is None:
+                kwargs = loaded
+            else:
+                base = self.cfg.get("kwargs") if loaded is None else loaded
+                kwargs = cast(dict, overlay(base or {}, kwargs))
+        elif not factory:  # e.g. `factory=$UNSET`: never the YAML's with other kwargs
+            raise RuntimeError("factory is empty; expected <module:callable>")
+        elif kwargs is None:
+            kwargs = {}
+        self.loading = Load(ident, partial(self._build, factory, kwargs))
+        self.load_report = {"id": ident, "state": "loading", "error": ""}
+        self.state, self.error = "loading", ""
+
+    def poll_load(self) -> bool:
+        """Finish a load whose policy is built or refused; True when that happened now.
+        A built one is used at once, and is loaded when the one before is closed: its
+        hooks are done with their last episode before the next one can start. That
+        happens on a thread, because the node has to go on reading its events."""
+        load = self.loading
+        if load is None or not load.done.is_set():
+            return False
+        if load.candidate is not None and not load.installed:
+            load.close_with(self._install(load.candidate))
+            self.state = "loading"
+        if load.closing:
+            return False
+        self.loading = None
+        if load.candidate is None:
+            self.refuse_load(load.ident, load.error)
+            return True
+        self.load_report = {"id": load.ident, "state": "loaded", "error": ""}
+        self.state, self.error = "ready", ""
+        return True
+
+    def refuse_load(self, ident: int | None, error: str) -> None:
+        """Report a load that did not happen; the present policy, if any, stays."""
+        self.load_report = {"id": ident, "state": "refused", "error": error}
+        if self.loading is not None or self.running or self.control:
+            return
+        if self.policy is None:
+            self.state, self.error = "failed", f"loading the policy: {error}"
+        else:
+            self.state, self.error = "ready", ""
+
+    def _check_not_loading(self) -> None:
+        if self.loading is not None:
+            raise RuntimeError("a policy is being loaded; wait until it is ready")
+
+    def _needs_of(self, policy: Policy) -> Needs:
+        """What the model needs, stated by the policy itself (`options()`), else the
+        YAML's: never what the policy loaded before it had asked for."""
+        from ..policy import OPTIONS
+
+        options = getattr(policy, "options", None)
+        wanted = options() if callable(options) else {}
+        if not isinstance(wanted, Mapping) or not set(wanted) <= set(OPTIONS):
+            raise ValueError(
+                f"{self.name}: the policy's options() must be a mapping with keys "
+                f"from {sorted(OPTIONS)}"
+            )
+        timing = wanted.get("timing", False)
+        if not isinstance(timing, bool):
+            raise ConfigError(
+                f"{self.name}: the policy's options(): timing must be true or "
+                f"false, not {timing!r}"
+            )
+        return self._check_needs(
+            wanted.get("observation_history", self.cfg.get("observation_history", 1)),
+            wanted.get("hold", self.cfg.get("hold", [])),
+            wanted.get("action_horizon", self.cfg.get("action_horizon", 1)),
+            timing,
+        )
+
+    def _install(self, new: Candidate) -> Callable[[], None]:
+        """Use a built policy from now on; returns what closes the one it replaces. That
+        may wait for a running inference and for the last events of its hooks."""
+        old, hooks, running = self.policy, self.hooks, self.orphans
+        self._apply(new.needs)
+        self._use_hooks(new.hooks, new.hook_sources)
+        self.policy, self.provenance = new.policy, new.provenance
+        self.arguments = new.arguments
+        self.orphans = []
+        self.infer_ms.clear()  # the times of the old policy
+        self.state = "ready"
+        return partial(retire, old, hooks, running)
+
+    @staticmethod
+    def _offered_hooks(policy: Policy | None) -> Sequence[object]:
+        """The policy's own `hooks()`, asked for after `bind`."""
+        offered = getattr(policy, "hooks", None)
         contributed = offered() if callable(offered) else ()
         if not isinstance(contributed, Sequence) or isinstance(
             contributed, (str, bytes)
         ):
             raise ConfigError("policy hooks() must return a sequence of Hook objects")
-        spec = self.spec()
+        return contributed
+
+    def _build_hooks(
+        self, contributed: Sequence[object], spec: PolicySpec
+    ) -> tuple[HookChain, dict[str, tuple[str, ...]]]:
+        """Called after policy.bind: factories and policy contributions share validation."""
         hook_spec = HookSpec(
             names=tuple(self.names),
             units=spec.units,
-            hold=self.hold,
+            hold=spec.hold,
             observation=spec.observation,
             rate_hz=self.rate_hz,
             command_hz=self.command_hz,
             dataset_fps=self.dataset_fps,
             sources=("policy", "teleop") if self.teleop else ("policy",),
         )
-        self.hooks.close()
-        self.hooks = HookChain(
+        chain = HookChain(
             build_hooks(
-                self.hook_entries,
+                [replace(e, kwargs=own(e.kwargs)) for e in self.hook_entries],
                 contributed,
                 hook_spec,
                 search=[str(self.cfg.get("__robot_dir__") or "")],
             )
         )
-        for controller in self.teleop.values():
-            controller.step_hooks = self.hooks
-            controller.step_context = self._teleop_context
         # Map observation keys to their producers once, without decoding any samples.
         from ..recording.schema import joined_parts
 
         sources = {**self.followers, **self.sources}
-        self._hook_sources: dict[str, tuple[str, ...]] = {
+        producers: dict[str, tuple[str, ...]] = {
             key: (name,)
             for name, source in sources.items()
             for key in source.features(self.dataset_fps)
         }
-        self._hook_sources.update(
+        producers.update(
             {
                 key: tuple(name for name, _ in parts)
                 for key, parts in joined_parts(sources, self.dataset_fps).items()
             }
         )
+        return chain, producers
+
+    def _use_hooks(
+        self, chain: HookChain, producers: dict[str, tuple[str, ...]]
+    ) -> None:
+        self.hooks, self._hook_sources = chain, producers
+        for controller in self.teleop.values():
+            controller.step_hooks = chain
+            controller.step_context = self._teleop_context
+
+    def _bind_hooks(self) -> None:
+        """Build the hooks of the present policy again."""
+        self.hooks.close()
+        offered = self._offered_hooks(self.policy)
+        self._use_hooks(*self._build_hooks(offered, self.spec()))
 
     def _event(self, event: Event) -> None:
         try:
@@ -955,6 +1127,9 @@ class PolicyController(Controller):
 
     def spec(self) -> PolicySpec:
         """The observation's features and the action's names this policy is given."""
+        return self._spec(self.history, self.hold)
+
+    def _spec(self, history: int, hold: tuple[str, ...]) -> PolicySpec:
         from ..policy import PolicySpec
         from ..recording.schema import observation_features, state_names
 
@@ -965,8 +1140,8 @@ class PolicyController(Controller):
             action=tuple(state_names(self.followers)),
             rate_hz=self.rate_hz,
             dataset_fps=self.dataset_fps,
-            history=self.history,
-            hold=self.hold,
+            history=history,
+            hold=hold,
             units=tuple(f.unit for f in self.followers.values() for _ in f.joint_names),
             inference=self.inference,
         )
@@ -978,6 +1153,7 @@ class PolicyController(Controller):
         episode_id: int | None = None,
     ) -> None:
         """Start after the previous end event; refuse a blocked start after 60 s."""
+        self._check_not_loading()
         if self.policy is None:
             raise RuntimeError("policy not loaded")
         if self.running:
@@ -996,9 +1172,10 @@ class PolicyController(Controller):
         self.policy.reset()
         self.task, self.episode_index, self.running = task, episode_index, True
         self._clear()
-        self.stale, self.error = False, ""
+        self.stale, self.error, self.load_report = False, "", {}
         self.last_ns = 0
         self.state, self.control = "running", "policy"
+        self.episode_policy = dict(self.provenance)
         self.episode = {
             "task": task,
             "episode_index": episode_index,
@@ -1017,7 +1194,7 @@ class PolicyController(Controller):
         self.running = False
         self.control = ""
         self._clear()
-        if self.policy is not None:
+        if self.loading is None and self.policy is not None:
             self.state = "ready"
         if self.episode is None:
             return
@@ -1073,6 +1250,9 @@ class PolicyController(Controller):
         """End a running episode, drain events (60 s cap), then close hooks."""
         self.stop("shutdown")
         self.hooks.close()
+        load, self.loading = self.loading, None
+        if load is not None:
+            load.end()
 
     def observe(self, name: str, msg: Envelope) -> None:
         self.latest[name] = msg
@@ -1408,8 +1588,12 @@ class PolicyController(Controller):
         }
         if self.ended is not None:
             out["ended"] = self.ended
-        if self.policy is not None and self.provenance:
+        if self.episode_policy:
+            out["policy"] = self.episode_policy
+        elif self.policy is not None and self.provenance:
             out["policy"] = self.provenance
+        if self.load_report:
+            out["policy_load"] = self.load_report
         if self.inference == "async":
             out["inference"] = "async"
             out["dropped"] = self.dropped

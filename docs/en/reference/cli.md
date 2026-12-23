@@ -40,6 +40,7 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `discard` | Discard the episode |
 | `teleop` | Drive the followers with operator input. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop) for availability. |
 | `stop_teleop` | End teleop and hold the followers outside an episode. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop). |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Between episodes, load another policy into the running dataflow. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | Stop following and release actuated inputs and followers after confirming support |
 | `home [NAME]` | Move slowly to the configured default poses or the named pose. An actuated leader moves with its follower and returns to its normal laws after arrival |
 | `estop` | Emergency stop |
@@ -180,7 +181,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to start |
-| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. See the plain session exit table above. <span class="status status--mock">Mock only</span> |
+| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. `load_policy` likewise takes no other line until the policy is loaded or refused, then prints which policy it is or `error: <message>`; Ctrl-C stays ESTOP meanwhile. See the plain session exit table above. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
 
 ```bash
@@ -253,18 +254,21 @@ Send one operation to a running `run`.
 ```text
 roboloom session [robot] <operation> [argument]
 roboloom session [robot] home [NAME]
+roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration of the running `run` (whatever its options) |
-| `operation` | one of below | required | `start`, `stop`, `save`, `discard`, `home`, `estop`, `release`, `quit`; with `teleop:` in the policy also `teleop`, `policy`, `stop_teleop` ([teleoperation and interventions](../policy/intervention.md#teleop)). When every controller follows operator input, `teleop` and `stop_teleop` are available for [teleop outside an episode](../controllers/index.md#teleop) without recording. <span class="status status--mock">Mock only</span> |
+| `operation` | one of below | required | `start`, `stop`, `save`, `discard`, `home`, `estop`, `release`, `quit`; with a policy controller also `load_policy`; with `teleop:` in the policy also `teleop`, `policy`, `stop_teleop` ([teleoperation and interventions](../policy/intervention.md#teleop)). When every controller follows operator input, `teleop` and `stop_teleop` are available for [teleop outside an episode](../controllers/index.md#teleop) without recording. <span class="status status--mock">Mock only</span> |
 | `argument` | str | — | Task for `start`, verdict (`success` or `failure`) for `save`, pose name for `home`. Omit `NAME` to use each controller's configured default |
+| `KEY=VALUE` | text, repeatable | — | Only for `load_policy`: `kwargs.<key>=<value>` changes one of the loaded policy's kwargs, `factory=<module:callable>` names another policy. The operator screen and the plain output say when it is loaded or why not ([values and rules](../policy/run.md#load-policy)) <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom session home
 uv run roboloom session home ready
 uv run roboloom session save success
+uv run roboloom session load_policy kwargs.checkpoint=$PWD/outputs/act/last
 ```
 
 ## roboloom serve-policy { #serve-policy }

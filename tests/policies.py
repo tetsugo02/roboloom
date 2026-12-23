@@ -27,7 +27,8 @@ class Creep:
         return chunk
 
 
-def creep(step: float = 5.0, horizon: int = 4) -> Creep:
+def creep(step: float = 5.0, horizon: int = 4, load_s: float = 0.0) -> Creep:
+    time.sleep(load_s)  # a model that takes a while to load
     return Creep(step, horizon)
 
 
@@ -98,6 +99,20 @@ class BadEvents:
 
 def bad_events() -> BadEvents:
     return BadEvents()
+
+
+class ClosingEvents:
+    """An event-only hook that says when it is closed."""
+
+    def on_event(self, event) -> None:
+        pass
+
+    def close(self) -> None:
+        print("closing the events")
+
+
+def closing_events() -> ClosingEvents:
+    return ClosingEvents()
 
 
 class Gate:

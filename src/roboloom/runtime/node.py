@@ -50,6 +50,7 @@ COMMANDS = (
     "teleop",
     "policy",
     "stop_teleop",
+    "load_policy",  # another policy, outside an episode (runtime.policy_load)
 )
 from roboloom.runtime.events import (
     _decode_event as _decode_event,  # noqa: PLC0414 - re-exported for the node loops
@@ -61,6 +62,13 @@ from roboloom.runtime.flow import (
     STATE_PREFIX,
     STATUS_SUFFIX,
     command_output,
+)
+from roboloom.runtime.policy_load import (
+    USAGE,
+    AwaitedLoad,
+    load_warning,
+    parse_words,
+    policy_node,
 )
 from roboloom.trackers.base import Tracker
 
@@ -343,13 +351,16 @@ def teleop_warning(
         if recording:
             return "during an episode use stop (or policy to hand back)"
         return None
+    if latest.get(mode.policy, {}).get("fields", {}).get("state") == "loading":
+        return f"{mode.policy}: a policy is being loaded; wait, then retry teleop"
     return _follower_home_warning(cfg, latest)
 
 
 def parse_command(line: str) -> dict:
     """A command line from the FIFO: JSON {"id", "command", "task"} from a Session
-    (`save` may carry "label" and "note"), or plain `start <task>` / `save <label>`
-    typed by an operator (no id)."""
+    (`save` may carry "label" and "note", `load_policy` "factory" and "kwargs"), or plain
+    `start <task>` / `save <label>` / `load_policy kwargs.<key>=<value>` typed by an
+    operator (no id). A `load_policy` line that cannot be read has an "error"."""
     line = line.strip()
     if line.startswith("{"):
         try:
@@ -364,11 +375,24 @@ def parse_command(line: str) -> dict:
         for key in ("label", "note", "pose"):
             if data.get(key):
                 request[key] = str(data[key])
+        if request["command"] == "load_policy":
+            for key, kind in (("factory", str), ("kwargs", dict)):
+                if data.get(key) is None:
+                    continue
+                if not isinstance(data[key], kind):
+                    request["error"] = f"{key}: expected {USAGE}"
+                request[key] = data[key]
         return request
     command, _, task = line.partition(" ")
     request = {"command": command, "task": task.strip()}
     if command == "save" and request["task"]:  # `save success`
         request["label"], request["task"] = request["task"], ""
+    if command == "load_policy":
+        request["task"] = ""
+        try:
+            request |= parse_words(task)
+        except ConfigError as exc:  # the caller refuses it
+            request["error"] = str(exc)
     return request
 
 
@@ -391,6 +415,7 @@ def _session(node, cfg: RobotConfig):
     quitting = False
     recorder_closed = False
     external_save_ids = itertools.count(-1, -1)
+    awaited: AwaitedLoad | None = None  # a load_policy the policy node has not ended
 
     def report(payload: dict) -> None:
         print(payload, flush=True)
@@ -495,6 +520,24 @@ def _session(node, cfg: RobotConfig):
                     if warning is not None:
                         report({**request, "warning": warning})
                         continue
+                if cmd == "load_policy":
+                    now = time.monotonic_ns()
+                    warning = request.get("error") or load_warning(cfg, latest, now)
+                    if warning is not None:
+                        request.pop("error", None)
+                        if request.get("id") is None:
+                            # typed: `infer --plain` shows notes alone, and unseen the
+                            # next episodes would count for the wrong policy
+                            text = f"{cmd} not started: {warning}"
+                            report({"note": text, "level": "warn"})
+                        else:
+                            report({**request, "warning": warning})
+                        continue
+                    if request.get("id") is None:
+                        request["id"] = next(external_save_ids)
+                    policy = policy_node(cfg)
+                    assert policy is not None  # checked by load_warning
+                    awaited = AwaitedLoad(policy, request["id"], latest, now)
                 if cmd == "save":
                     # nothing is saved under a mistyped verdict
                     try:
@@ -515,7 +558,7 @@ def _session(node, cfg: RobotConfig):
                     }
                 _send(node, "control", p.make("session", request))
                 # progress shows in the robot, leader and policy status
-                if cmd in ("home", "teleop", "policy", "stop_teleop"):
+                if cmd in ("home", "teleop", "policy", "stop_teleop", "load_policy"):
                     report({**request, "ok": True})
                 if cmd == "quit":
                     quitting = True
@@ -537,6 +580,12 @@ def _session(node, cfg: RobotConfig):
                 # a status made before the report that set the state says the old one
                 if msg.t_ready_ns >= latest.get(name, {}).get("t_ns", 0):
                     latest[name] = {**msg.payload, "t_ns": msg.t_ready_ns}
+                    if awaited is not None and name == awaited.node:
+                        fields = latest[name]["fields"]
+                        if awaited.seen(fields):
+                            if awaited.ident < 0:  # typed: nobody waits for the end
+                                report(awaited.note(fields))
+                            awaited = None
             now = time.monotonic_ns()
             if (
                 status_path and latest and now - written_ns > 200_000_000
@@ -1133,6 +1182,8 @@ def _policy(node, controller: PolicyController):
     sync_outputs = controller.sync_outputs()
     log_path = node_log.path_for(controller.name)
     while True:
+        if controller.poll_load():
+            status.last_ns = None
         for event_id, msg in _events(node):
             if _quit(event_id, msg):
                 return
@@ -1179,7 +1230,11 @@ def _policy(node, controller: PolicyController):
                 command = msg.payload["command"]
                 if command == "start":
                     stopped = ""
+                if command in ("start", "load_policy"):
                     status.last_ns = None  # publish the new episode or refusal promptly
+                if command in ("save", "discard", "load_policy"):
+                    # the last episode's record has its policy by now, or there is none
+                    controller.episode_policy = {}
                 if command in ("start", "teleop", "policy", "stop_teleop") and (
                     controller.policy is not None
                 ):
@@ -1214,6 +1269,12 @@ def _policy(node, controller: PolicyController):
                         )
                     elif command == "policy" and controller.policy is not None:
                         controller.resume_policy()
+                    elif command == "load_policy":
+                        controller.begin_load(
+                            msg.payload.get("factory"),
+                            msg.payload.get("kwargs"),
+                            msg.payload.get("id"),
+                        )
                 except (
                     RuntimeError
                 ) as exc:  # refused: shown on the screen, the followers hold
@@ -1222,6 +1283,8 @@ def _policy(node, controller: PolicyController):
                         controller.refuse_start(
                             msg.payload.get("id"), controller.error or f"start: {exc}"
                         )
+                    elif command == "load_policy":
+                        controller.refuse_load(msg.payload.get("id"), str(exc))
                     else:
                         controller.error = f"{command}: {exc}"
                 except Exception as exc:  # e.g. the policy's reset() raised
@@ -1273,6 +1336,7 @@ def _policy(node, controller: PolicyController):
             # what these say in one line is in the log with its traceback
             if log_path is not None and (
                 fields.get("hook_errors")
+                or fields.get("policy_load", {}).get("state") == "refused"
                 or (fields.get("error") and fields["state"] != "stale_observation")
             ):
                 fields["log"] = str(log_path)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -78,6 +79,7 @@ SESSION_OPERATIONS = (
     "teleop",
     "policy",
     "stop_teleop",
+    "load_policy",
 )
 
 
@@ -480,6 +482,13 @@ def main(argv: list[str] | None = None) -> None:
         default="",
         help="start: the task; home: the pose name; save: the episode's verdict (success or failure)",
     )
+    sess.add_argument(
+        "changes",
+        nargs="*",
+        metavar="KEY=VALUE",
+        help="load_policy: kwargs.<key>=<value> laid over the loaded policy's kwargs, "
+        "factory=<module:callable> for another policy",
+    )
     lab = sub.add_parser(
         "label",
         parents=[configured, devices],
@@ -512,6 +521,8 @@ def main(argv: list[str] | None = None) -> None:
         "--force", action="store_true", help="replace a copy that differs"
     )
     args = parser.parse_args(_with_config(list(sys.argv[1:] if argv is None else argv)))
+    if args.command == "session" and args.operation != "load_policy" and args.changes:
+        parser.error(f"unrecognized arguments: {' '.join(args.changes)}")
     try:
         _run_settings(args)
         _dispatch(args)
@@ -753,9 +764,13 @@ def _dispatch(args: argparse.Namespace) -> None:
     if args.command == "session":
         # the FIFO belongs to the configuration file, whatever options the run chose
         cfg = load_config(resolve_config(args.config), mock=True)
-        send_session(
-            fifo_for(cfg), " ".join(x for x in (args.operation, args.task) if x)
-        )
+        line = " ".join(x for x in (args.operation, args.task) if x)
+        if args.operation == "load_policy":  # as JSON: a value may have spaces
+            from .runtime.policy_load import parse_words
+
+            words = [x for x in (args.task, *args.changes) if x]
+            line = json.dumps({"command": args.operation, **parse_words(words)})
+        send_session(fifo_for(cfg), line)
         return
     if args.command == "convert-handheld":
         from .handheld.convert import convert
@@ -1125,10 +1140,16 @@ def send_session(fifo: Path, line: str) -> None:
 def _plain_loop(session: Session) -> None:
     """Line input for plain runs. The caller closes the session after the loop."""
     from .runtime.node import COMMANDS, parse_command
+    from .runtime.policy_load import USAGE, loaded, policy_node
     from .runtime.session import SessionError
     from .ui.render import describe_report
 
-    usages = {"start": "<task>", "save": "[success|failure]", "home": "[pose]"}
+    usages = {
+        "start": "<task>",
+        "save": "[success|failure]",
+        "home": "[pose]",
+        "load_policy": USAGE,
+    }
     print(
         "Commands: "
         + ", ".join(f"{c} {usages[c]}" if c in usages else c for c in COMMANDS)
@@ -1181,6 +1202,23 @@ def _plain_loop(session: Session) -> None:
                     key: request[key] for key in ("label", "note") if key in request
                 }
                 ident = session._send_save(**extra)
+            elif command == "load_policy":
+                # Until its end is known, the next episode could run the old policy
+                # unnoticed; no time limit, as Ctrl-C ends the wait with ESTOP.
+                try:
+                    if "error" in request:
+                        raise ConfigError(request["error"])
+                    print("loading the policy; Ctrl-C sends ESTOP", flush=True)
+                    session.load_policy(
+                        request.get("kwargs"),
+                        factory=request.get("factory"),
+                        timeout=math.inf,
+                    )
+                except RoboloomError as exc:
+                    print(f"error: {exc}", flush=True)
+                else:
+                    node = policy_node(session.cfg) or ""
+                    print(loaded(session.status()[node]["fields"]), flush=True)
             else:
                 session.client.send(line)
         except OSError:

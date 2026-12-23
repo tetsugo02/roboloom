@@ -84,6 +84,8 @@ class Policy(Protocol):
     Optional `describe() -> dict` is called once after setup, including `bind`,
     to record details such as the checkpoint step or training run in episode
     metadata. A description error is recorded and inference can still run.
+    Optional `close()` is called when another policy replaces this one in a running
+    dataflow (`Session.load_policy`), or when a check refuses it while loading.
     """
 
     def reset(self) -> None:

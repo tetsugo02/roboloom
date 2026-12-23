@@ -40,6 +40,47 @@ uv run roboloom infer piper-mock --seconds 20 \
 - directoryでは調べた通常fileのサイズの合計と最新の更新時刻を残します．fileがなければdirectory自体の更新時刻を使います．directory引数ごとに最大10,000項目を調べ，内部のsymlinkはたどりません．記録するpathは最大16件です．値や項目を省略した場合や走査が不完全な場合は `truncated: true` が付きます．fileの内容はその場所に置いたままで，hashは計算しません．
 - `meta/roboloom.json` の `sessions[].policy` に，起動時に明示的に上書きしたfactoryやkwargsも残します．[datasetのmetadata](../data/recording.md#metadata) と [episodeごとの記録](../data/recording.md#episode-records) を参照してください．
 
+## 起動し直さずに別の方策を読み込む <span class="status status--mock">Mock only</span> { #load-policy }
+
+checkpoint を比べるときは，episode と episode の間に，動いている dataflow へ次の checkpoint を読み込めます．camera，触覚 sensor，follower の接続はそのままです．
+
+| どこから | 方法 |
+| --- | --- |
+| 操作画面 | Ctrl-L を押し，`load_policy kwargs.checkpoint=/data/b.ckpt` と入力する |
+| 別の terminal | `roboloom session load_policy kwargs.checkpoint=/data/b.ckpt` |
+| Python | `s.load_policy({"checkpoint": "/data/b.ckpt"})`（[Session](../reference/python-api/session.md)） |
+
+| 語 | 意味 |
+| --- | --- |
+| `kwargs.<key>=<value>` | 今の方策を読み込んだときの kwargs に重ねる．書かなかった key は残る．入れ子の mapping は点で区切る（`kwargs.model.horizon=8`）．list は置き換える（`name` か `group` を持つ mapping の list は，同じ名前の項目ごとに重ねる）．値は，JSON として読めれば JSON，`[` か `{` で始まれば YAML，それ以外は文字列．空白を含む値は shell と同じように引用符で囲む |
+| `factory=<module:callable>` | 別の方策にする．kwargs は空から始まる |
+| なし | 同じ方策を同じ kwargs で読み込み直す．checkpoint の file を書き換えたあとなどに使う |
+
+```python
+for checkpoint in checkpoints:  # absolute paths
+    s.load_policy({"checkpoint": checkpoint})
+    s.record("pick up the cup", seconds=30)
+```
+
+1. 新しい方策の読み込みと検査（`options()`，`bind`，hook）は，別の thread で行います．その間，controller は `loading` を表示し，`start` と `teleop` を断ります．follower は保持します．
+2. 成功すると，今の方策と入れ替えます．hook も作り直します．古い hook が最後の event を処理して閉じると，controller は `ready` になります．
+3. 失敗すると，今の方策が残り，そのまま始められます．理由は controller の行に，traceback は方策の log file に出ます（[log](custom.md#output)）．
+
+| 断る場合 | 代わりにすること |
+| --- | --- |
+| episode の途中と，保存も破棄もしていない間 | 先に保存か破棄をする |
+| teleop 中 | 先に `stop_teleop` を送る |
+| `backend: server` | 方策を読み込むのは [方策の server](remote.md)．server を別の方策で起動し，`infer` も起動し直す |
+
+- `observe`，`rate_hz`，`hooks:` とその `writes`，dataset は起動時のままです．`options()` が返さなかった設定は，YAML の値に戻ります．別の sensor や別の周期が要る方策では，起動し直してください．
+- episode ごとの記録には，その episode で使った方策が入ります（`controllers.<controller>.policy`）．`meta/roboloom.json` の `sessions[].policy` にあるのは，起動時の指定だけです．
+- `roboloom label` と `check-dataset` が表示する成功の数は，dataset の全 episode を数えます．方策ごとには分けません．
+- 読み込みの間は，両方の model が memory に載ります．GPU に両方が載らないときは読み込みが失敗し，今の方策が残ります．
+- 読み込んだ Python の module は残ります．方策の code を書き換えたときは，起動し直してください．
+- port のように1つしか使えないものを hook が開く場合，古い hook が使っている間は新しい hook を作れず，読み込みを断ります．
+- `infer --plain` は次の episode を自動で始めます．`--confirm` が尋ねるのも，まだ保存していない間です．どちらでも command を送る時間がないので，操作画面か Python を使ってください．
+- 起動時に読み込めなかった方策も，同じ方法で入れ替えられます．
+
 ## 周期と手数 { #rate-and-steps }
 
 - 方策nodeは，`rate_hz` の周期で行動を1手ずつ取り出します．並んでいる行動がなくなると，`infer` を呼びます．

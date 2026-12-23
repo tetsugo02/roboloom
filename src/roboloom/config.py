@@ -11,6 +11,7 @@ here opens a device.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -547,6 +548,24 @@ def overlay(base: object, top: object) -> object:
         ]
         return [*merged, *over.values()]
     return top
+
+
+def parse_change(text: str) -> tuple[str, object]:
+    """`a.b.c=value` as (path, value). The value is JSON when it reads as JSON (`5`,
+    `1e-4`, `true`, `null`), YAML when it starts with `[` or `{`, else the text."""
+    path, sep, raw = text.partition("=")
+    if not sep or not all(path.split(".")):
+        raise ConfigError(f"{text!r}: expected <key>[.<key>...]=<value>")
+    try:
+        return path, json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+    if not raw.startswith(("[", "{")):
+        return path, raw
+    try:
+        return path, yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{text!r}: {exc}") from None
 
 
 def _without(data: dict, dotted: object, where: str) -> None:

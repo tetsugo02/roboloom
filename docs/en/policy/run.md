@@ -40,6 +40,47 @@ uv run roboloom infer piper-mock --seconds 20 \
 - For a directory, size is the sum of regular files scanned and mtime is their newest modification time, or the directory's own mtime if no files were found. The scan visits at most 10,000 entries per directory argument and skips nested symlinks. Up to 16 paths are recorded. Metadata limits can shorten values or omit entries, and `truncated: true` marks an incomplete result. File contents are left in place and are never hashed.
 - `meta/roboloom.json` also keeps the explicit factory or kwargs overrides in each run's `sessions[].policy` entry. See [Dataset metadata](../data/recording.md#metadata) and [Episode records](../data/recording.md#episode-records).
 
+## Loading another policy without a restart <span class="status status--mock">Mock only</span> { #load-policy }
+
+To compare checkpoints, load the next one into the running dataflow between two episodes. The cameras, tactile sensors and followers stay connected.
+
+| From | How |
+| --- | --- |
+| Operator screen | Ctrl-L, then `load_policy kwargs.checkpoint=/data/b.ckpt` |
+| Another terminal | `roboloom session load_policy kwargs.checkpoint=/data/b.ckpt` |
+| Python | `s.load_policy({"checkpoint": "/data/b.ckpt"})` ([Session](../reference/python-api/session.md)) |
+
+| Words | Meaning |
+| --- | --- |
+| `kwargs.<key>=<value>` | Laid over the kwargs the present policy was loaded with; the others stay. Dots go into nested mappings (`kwargs.model.horizon=8`), and lists are replaced (one of mappings with a `name` or `group` merges entry by entry). The value is JSON if it reads as JSON, YAML if it starts with `[` or `{`, else text. Quote a value with spaces, as in a shell |
+| `factory=<module:callable>` | Another policy. Its kwargs start empty |
+| none | The same policy with the same kwargs again, e.g. after its checkpoint file has changed |
+
+```python
+for checkpoint in checkpoints:  # absolute paths
+    s.load_policy({"checkpoint": checkpoint})
+    s.record("pick up the cup", seconds=30)
+```
+
+1. The new policy is built and checked (`options()`, `bind`, its hooks) on a thread. The controller shows `loading`, and `start` and `teleop` are refused meanwhile. The followers hold.
+2. If that succeeds, it replaces the present policy, with newly built hooks. The controller turns `ready` once the old hooks have handled their last events and are closed.
+3. If it fails, the present policy stays and can be started. The reason shows on the controller's row, and the traceback is in the policy's log file ([logs](custom.md#output)).
+
+| Refused | Instead |
+| --- | --- |
+| During an episode, or while it is neither saved nor discarded | Save or discard it first |
+| While teleoperating | `stop_teleop` first |
+| With `backend: server` | The [policy server](remote.md) loads the policy: start it with the other one and launch again |
+
+- `observe`, `rate_hz`, the `hooks:` with their `writes`, and the dataset stay as launched. The settings `options()` does not return are the YAML's again. A policy that needs other sensors or another rate needs a new launch.
+- Each episode's record has the policy that ran it (`controllers.<controller>.policy`). `sessions[].policy` in `meta/roboloom.json` has only what was given at launch.
+- The success counts that `roboloom label` and `check-dataset` print cover all episodes of the dataset, whichever policy ran them.
+- While it loads, both models are in memory. On a GPU that cannot hold both, loading fails and the present policy stays.
+- Python modules stay imported: after editing a policy's code, launch again.
+- A hook that needs something only one can hold, such as a port, cannot be built while the old one has it, and the load is refused.
+- `infer --plain` starts the next episode by itself, and `--confirm` asks while the episode is still unsaved, so neither leaves time for the command. Use the operator screen or Python.
+- A policy that failed to load at launch can be replaced in the same way.
+
 ## Rate and steps { #rate-and-steps }
 
 - The policy node takes one action every `1/rate_hz`. When no action is queued, it calls `infer`.
