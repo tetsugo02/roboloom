@@ -253,6 +253,8 @@ class SessionBackend:
                     problems.append(
                         with_log(f"{node.name}: controller failed: {why}", fields)
                     )
+                if fields.get("state") == "disconnected":
+                    problems.append(f"{node.name}: {fields.get('error')}")
                 diff, tolerance = fields.get("worst_diff"), fields.get("tolerance")
                 if not alignment and (
                     fields.get("state") == "aligning"

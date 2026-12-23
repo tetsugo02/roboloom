@@ -83,7 +83,7 @@ Package updates do not overwrite existing project configurations. `roboloom init
 
 - When `infer` or `reset` raises, the controller stops sending commands and turns `failed`; the followers hold. The reason shows on the controller's row of the screen, with the path of the policy's log file (`log`), which has the traceback.
 - `roboloom infer`, `Session.record` and the timed runs of the operator screen discard that episode (it is not saved). `Session.record` raises `EpisodeFailed`.
-- Once `stop` or `discard` has ended the episode, the policy is `ready` again. No restart is needed: the next `start` begins with `policy.reset()`. The reason stays on the screen until that `start`.
+- Once `stop` or `discard` has ended the episode, the policy is `ready` again. No restart is needed: the next `start` begins with `policy.reset()`. The reason stays on the screen until that `start`. If a policy server has ended, [restart the server](remote.md#restart).
 - A policy that did not load (including a `bind` that raised) stays `failed`. Fix it and launch again, or [load another one](run.md#load-policy) if only its arguments were wrong.
 - An episode in which a follower latched FAULT or ESTOP is discarded in the same way.
 

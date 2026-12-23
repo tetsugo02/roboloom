@@ -20,6 +20,9 @@ connects meanwhile is told so instead of being left waiting.
 Every call carries a number the answer repeats. An answer that arrives after its call
 timed out is dropped, so it is never taken for the answer to the next call.
 
+When the server is gone, the policy node connects again between two episodes, so only the
+server has to be started again (`PolicyController.poll_link`).
+
 Wire format: `multiprocessing.connection` (the key authenticates both ends with HMAC;
 nothing is encrypted, so keep it on the loopback interface or a trusted network). A
 message is a JSON header followed by the raw bytes of its arrays: no pickle, so a peer
@@ -36,8 +39,10 @@ import struct
 import threading
 import time
 import traceback
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
+from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client, Connection, Listener
 from typing import Any
 
@@ -135,6 +140,10 @@ def served_by_experiment(path: str) -> tuple[str, dict, dict[str, Any]]:
 
 class RemotePolicyError(RuntimeError):
     """The policy on the server raised; the message carries its type and text."""
+
+
+class NoServerError(ConfigError):
+    """Nobody listens at the server's address (yet)."""
 
 
 # -- messages ---------------------------------------------------------------------
@@ -245,9 +254,11 @@ class RemotePolicy:
         connect_timeout_s: float = 30.0,
     ):
         self.address, self.timeout_s = address, float(timeout_s)
+        self.authkey_env = authkey_env
         self.lock = threading.Lock()
         self.events: tuple[str, ...] = ()
         self.calls = 0  # the number of the last call; its answer repeats it
+        self.lost = ""  # that the connection is lost, once it is: every call says so
         target, key = _address(address), _authkey(None, authkey_env)
         deadline = time.monotonic() + connect_timeout_s
         while True:  # the server may still be loading its model
@@ -256,7 +267,7 @@ class RemotePolicy:
                 break
             except ConnectionRefusedError as exc:
                 if time.monotonic() >= deadline:
-                    raise ConfigError(
+                    raise NoServerError(
                         f"remote policy: no server at {address} (start it with "
                         "`python -m roboloom.policy.remote <module:callable>`)"
                     ) from exc
@@ -266,6 +277,9 @@ class RemotePolicy:
             capabilities = self._call("capabilities")
         except RemotePolicyError:
             capabilities = {}  # old servers have no lifecycle events
+        except BaseException:
+            self.close()  # the server answers one connection at a time
+            raise
         if capabilities.get("step_hooks"):
             self.close()
             raise ConfigError(
@@ -283,17 +297,34 @@ class RemotePolicy:
         with self.lock:
             return self._call_unlocked(method, *arguments)
 
+    @contextmanager
+    def _socket(self) -> Iterator[Connection]:
+        """The connection. Any error of it, and only of it, means that it is lost."""
+        if self.lost:
+            raise ConnectionError(self.lost)
+        try:
+            yield self.connection
+        except (EOFError, OSError) as exc:
+            self.lost = f"policy server {self.address}: the connection is lost"
+            self.close()
+            raise ConnectionError(self.lost) from exc
+
     def _call_unlocked(self, method: str, *arguments: object) -> Any:
         self.calls += 1
-        self.connection.send_bytes(encode([self.calls, method, *arguments]))
+        message = encode([self.calls, method, *arguments])
+        with self._socket() as connection:
+            connection.send_bytes(message)
         deadline = time.monotonic() + self.timeout_s
         while True:
-            if not self.connection.poll(max(0.0, deadline - time.monotonic())):
+            with self._socket() as connection:
+                answered = connection.poll(max(0.0, deadline - time.monotonic()))
+                data = connection.recv_bytes() if answered else b""
+            if not answered:  # slow, not lost
                 raise TimeoutError(
                     f"remote policy {self.address}: no answer to {method} within "
                     f"{self.timeout_s:g} s"
                 )
-            reply = decode(self.connection.recv_bytes())
+            reply = decode(data)
             if isinstance(reply[0], str):  # a server from before calls had numbers
                 status, *result = reply
                 break
@@ -339,6 +370,31 @@ class RemotePolicy:
     def close(self) -> None:
         """Close the connection to the server."""
         self.connection.close()
+
+    def check(self) -> bool:
+        """Whether the server is still connected, without calling it. A server whose
+        machine lost its power is noticed only by the next call. True, at once, while
+        another thread's call is under way."""
+        if not self.lost and self.lock.acquire(blocking=False):
+            try:
+                with self._socket() as connection:
+                    while connection.poll(0):
+                        connection.recv_bytes()  # the answer to a call that timed out
+            except ConnectionError:
+                pass
+            finally:
+                self.lock.release()
+        return not self.lost
+
+    def again(self) -> RemotePolicy:
+        """A new connection to the same address, tried once; `adopt` puts it to use."""
+        return RemotePolicy(self.address, self.authkey_env, self.timeout_s, 0.0)
+
+    def adopt(self, new: RemotePolicy) -> None:
+        """Go on with the connection of `new`, in place of the lost one."""
+        with self.lock:
+            self.connection, self.calls = new.connection, new.calls
+            self.can_describe, self.lost = new.can_describe, ""
 
 
 class RemoteEvents(Hook):
@@ -492,6 +548,14 @@ BUSY = (
     "the policy server is serving another policy node (one at a time); end that "
     "dataflow, or start a second server on another --address"
 )
+
+
+def unavailable(exc: BaseException) -> bool:
+    """Whether `exc`, of connecting to a server and asking it, only means that it cannot
+    answer now. Otherwise it has answered, and with something else than needed."""
+    return isinstance(exc, (NoServerError, OSError, EOFError, AuthenticationError)) or (
+        isinstance(exc, RemotePolicyError) and BUSY in str(exc)
+    )
 
 
 def _serve_client(policy: Policy | None, connection: Connection) -> None:

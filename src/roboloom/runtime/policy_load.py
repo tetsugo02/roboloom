@@ -69,8 +69,8 @@ def load_warning(
                 "again"
             )
         return (
-            "with backend: server the policy server loads the policy: end this run and "
-            "start the server with the other policy"
+            "with backend: server the policy server loads the policy: restart the server "
+            "with the other policy, and this run connects to it again"
         )
     for node in ("recorder", name):
         status = latest.get(node)

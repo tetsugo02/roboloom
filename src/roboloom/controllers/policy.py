@@ -137,6 +137,8 @@ if TYPE_CHECKING:
     from ..core.source import Recordable
     from ..inputs.base import InputDevice
     from ..policy import Policy, PolicySpec
+    from ..policy.remote import RemotePolicy
+    from .policy_link import Relink
 
 
 class _Inference:
@@ -386,6 +388,9 @@ class PolicyController(Controller):
         self.load_report: dict[str, object] = {}  # how the last `begin_load` went
         # the provenance of the policy that ran the episode not yet saved or discarded
         self.episode_policy: dict[str, object] = {}
+        self.relink: Relink | None = None  # while the policy server is gone
+        # the description of the policy of a server that came back, until the next start
+        self.reconnected: object = None
         self.infer_ms: deque[float] = deque(maxlen=20)
         self.last_ns = 0
         self.control = ""  # who commands the followers: "", "policy" or "teleop"
@@ -977,6 +982,8 @@ class PolicyController(Controller):
             raise RuntimeError("factory is empty; expected <module:callable>")
         elif kwargs is None:
             kwargs = {}
+        self._check_other_server(factory, kwargs)
+        self._stop_relink()  # one connection at a time; the new policy may need it
         self.loading = Load(ident, partial(self._build, factory, kwargs))
         self.load_report = {"id": ident, "state": "loading", "error": ""}
         self.state, self.error = "loading", ""
@@ -1015,6 +1022,94 @@ class PolicyController(Controller):
     def _check_not_loading(self) -> None:
         if self.loading is not None:
             raise RuntimeError("a policy is being loaded; wait until it is ready")
+
+    def poll_link(self) -> bool:
+        """Watch the connection to a policy server while no episode runs, and use the one
+        a thread has made again (`Relink`); True when either happened now. The controller,
+        its hooks and their statistics stay: the last episode may not be saved yet. A
+        policy this node loaded itself has no connection."""
+        policy = self._remote()
+        if (
+            policy is None
+            or self.running
+            or self.loading is not None
+            or self.state == "failed"  # the episode is not ended yet
+        ):
+            return False
+        if self.relink is None:
+            if policy.check():
+                return False
+            from .policy_link import Relink
+
+            self.reconnected = None
+            self.relink = Relink(policy, partial(self._ask_again, policy))
+            return True
+        if not self.relink.done.is_set():
+            return False
+        description = self.relink.finish()
+        self.relink = None
+        self.provenance = {
+            key: self.provenance[key]
+            for key in ("backend", "server")
+            if key in self.provenance
+        } | description
+        self.reconnected = description.get("describe", {})
+        if not self.episode_policy and self._names_server(policy, self.error):
+            self.error = ""  # a refused start; a failed episode keeps its reason
+        return True
+
+    def _remote(self) -> RemotePolicy | None:
+        from ..policy.remote import RemotePolicy
+
+        return self.policy if isinstance(self.policy, RemotePolicy) else None
+
+    def _check_other_server(self, factory: str | None, kwargs: dict | None) -> None:
+        """Refuse to load from the server this run is connected to: it serves one
+        connection, and the present one stays open until the new policy is built."""
+        from ..policy.remote import ADDRESS
+
+        remote = self._remote()
+        kwargs = self.cfg.get("kwargs") if kwargs is None else kwargs
+        if (
+            remote is not None
+            and not remote.lost
+            and (factory or self.cfg.get("factory")) == "roboloom.policy.remote:connect"
+            and (kwargs or {}).get("address", ADDRESS) == remote.address
+        ):
+            raise RuntimeError(
+                "the policy server loads the policy: restart it with the other policy, "
+                "and this run connects to it again"
+            )
+
+    @staticmethod
+    def _names_server(policy: RemotePolicy, error: str) -> bool:
+        return f"policy server {policy.address}" in error
+
+    def _stop_relink(self) -> None:
+        relink, self.relink, self.reconnected = self.relink, None, None
+        if relink is not None:
+            relink.end()
+
+    def _ask_again(self, known: RemotePolicy, new: RemotePolicy) -> dict[str, object]:
+        """Bind the policy of a server that is back, in the order of the first load, and
+        describe it; refused when it needs what this run was not started with."""
+        needs = self._needs_of(new)
+        pairs = {
+            "observation_history": (self.history, needs.history),
+            "hold": (list(self.hold), list(needs.hold)),
+            "action_horizon": (self.horizon, needs.horizon),
+            "timing": (self.timing, needs.timing),
+            "hook events": (list(known.events), list(new.events)),
+        }
+        changed = [
+            f"{key} {before} before, {now} now"
+            for key, (before, now) in pairs.items()
+            if before != now
+        ]
+        if changed:
+            raise ConfigError("; ".join(changed))
+        new.bind(self.spec())
+        return new.describe_metadata()
 
     def _needs_of(self, policy: Policy) -> Needs:
         """What the model needs, stated by the policy itself (`options()`), else the
@@ -1158,6 +1253,9 @@ class PolicyController(Controller):
             raise RuntimeError("policy not loaded")
         if self.running:
             raise RuntimeError("an episode is already running")
+        remote = self._remote()
+        if remote is not None and not remote.check():
+            raise RuntimeError(self.relink.report[1] if self.relink else remote.lost)
         self.episode_id, self.ended = episode_id, None
         self.popped = self.hook_steps = 0
         self.stale_drops = 0
@@ -1173,6 +1271,9 @@ class PolicyController(Controller):
         self.task, self.episode_index, self.running = task, episode_index, True
         self._clear()
         self.stale, self.error, self.load_report = False, "", {}
+        if self.reconnected is not None:
+            self.reconnected = None
+            self.infer_ms.clear()  # the times of the policy served before
         self.last_ns = 0
         self.state, self.control = "running", "policy"
         self.episode_policy = dict(self.provenance)
@@ -1249,6 +1350,7 @@ class PolicyController(Controller):
     def shutdown(self) -> None:
         """End a running episode, drain events (60 s cap), then close hooks."""
         self.stop("shutdown")
+        self._stop_relink()
         self.hooks.close()
         load, self.loading = self.loading, None
         if load is not None:
@@ -1631,6 +1733,14 @@ class PolicyController(Controller):
                     out["syncing"] = syncing
                 if pickup:
                     out["pickup"] = pickup
-        if self.error:
-            out["error"] = self.error
+        # an episode not saved yet is recorded with this status: it had the old server
+        if self.reconnected is not None and not self.episode_policy:
+            out["reconnected"] = self.reconnected
+        error, remote = self.error, self._remote()
+        if self.relink is not None and remote is not None and self.state != "failed":
+            out["state"], lost = self.relink.report
+            own = error and not self._names_server(remote, error)
+            error = f"{lost}; before that: {error}" if own else lost
+        if error:
+            out["error"] = error
         return out

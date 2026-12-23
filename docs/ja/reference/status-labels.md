@@ -34,6 +34,7 @@
 | [traceback を含む node ごとの log file と，controller の状態の `hook_error`・`log`](../policy/custom.md#output) | <span class="status status--mock">Mock only</span> |
 | [方策に渡す観測の時刻（`timing`）](../policy/custom.md#timing) | <span class="status status--mock">Mock only</span> |
 | [episode の外での別の方策の読み込み（`load_policy`）](../policy/run.md#load-policy) | <span class="status status--mock">Mock only</span> |
+| [起動し直した方策 server への再接続](../policy/remote.md#restart) | <span class="status status--mock">Mock only</span> |
 | [評価datasetの方策とcheckpointのmetadata](../policy/run.md#policy-metadata) | <span class="status status--mock">Mock only</span> |
 | [同期推論後の観測の鮮度と，chunkの途中破棄の表示](configuration/policy.md#inference) | <span class="status status--mock">Mock only</span> |
 | RealSense | <span class="status status--verified">Hardware-verified</span> |

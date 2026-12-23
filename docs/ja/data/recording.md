@@ -153,7 +153,7 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `saved` | 保存した時刻 |
 | `task`，`frames` | task と行数 |
 | `metrics` | recorderの指標（欠損率，有効な行動の割合，制御周期の分布） |
-| `controllers` | `save` を指示したときの各controllerの状態．方策では `infer_ms`・`infer_max_ms`（推論時間），`dropped`（非同期の推論で遅れて捨てた手数），`error`，`hook_errors` と `hook_error`（hook），`log`（error の後，その node の log file）など |
+| `controllers` | `save` を指示したときの各controllerの状態．方策では `infer_ms`・`infer_max_ms`（推論時間），`dropped`（非同期の推論で遅れて捨てた手数），`error`（そのとき [方策server](../policy/remote.md#restart) が切れていた場合も入る），`hook_errors` と `hook_error`（hook），`log`（error の後，その node の log file）など |
 | `controllers.<controller>.policy` | 読み込んだ方策のfactory，kwargs，fileのmetadata，または方策serverの接続設定．任意の `describe` の結果か `describe_error` も入る．[記録される方策のmetadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`，`note` | 評価の成否（`success`・`failure`．付けなければ `null`）とメモ |
 

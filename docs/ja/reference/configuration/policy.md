@@ -20,7 +20,12 @@
 | `server.address` | text | `127.0.0.1:18765` | — | server の host:port |
 | `server.authkey_env` | text | `ROBOLOOM_POLICY_AUTHKEY` | — | Shared secret の環境変数名 |
 | `server.timeout_s` | number | `30` | s | call の timeout |
-| `server.connect_timeout_s` | number | `30` | s | 接続を待つ時間 |
+| `server.connect_timeout_s` | number | `30` | s | 起動時に接続を待つ時間 |
+
+| 方策のstatus | 意味 |
+| --- | --- |
+| `state: disconnected` | serverとの接続が切れた．nodeはepisodeの外でつなぎ直し，その間は `start` を断る．`error` にaddressが入る．[serverの起動し直し](../../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
+| `reconnected` | つなぎ直したあと，次の `start` まで．serverの方策の `describe()` の結果．<span class="status status--mock">Mock only</span> |
 
 ## Observation and action { #observation-and-action }
 

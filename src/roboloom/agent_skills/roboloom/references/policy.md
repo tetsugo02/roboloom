@@ -102,6 +102,12 @@ command_deadline_ms: 300
   ...`; needs only numpy + roboloom without extras). `--policy`/`--policy-kwargs` are
   refused with `backend: server`. The older `factory: roboloom.policy.remote:connect`
   with `kwargs: {address: ...}` still works.
+  To correct the policy or serve another checkpoint during a run, restart only the server
+  (Mock only): between episodes the controller shows `disconnected`, connects again by
+  itself and turns `ready` with the new `describe()` in its status (`reconnected`). A
+  policy with other `options()` or hook events, or one whose `bind` raises, turns it
+  `failed` until the server is restarted with one that fits. A server that ends during an
+  episode fails that episode. `start` is refused while the server is gone.
   Both sides need the same `ROBOLOOM_POLICY_AUTHKEY`. `bind`/`reset`/`infer`/`options` are
   forwarded; policy errors show on the controller line. Not encrypted: loopback or a
   trusted network only.
@@ -248,7 +254,7 @@ kwargs.checkpoint=/abs/b.ckpt`, or the same words in the operator screen's comma
 `factory=<module:callable>` starts from empty kwargs; no words reload the same policy. The
 new policy is built and checked beside the old one (both in memory); a failure keeps the old
 one and raises `SessionError`. Refused during an episode, before save/discard, while
-teleoperating and with `backend: server`. `observe`, `rate_hz`, `hooks:` and the dataset stay
+teleoperating and with `backend: server` (restart the server instead). `observe`, `rate_hz`, `hooks:` and the dataset stay
 as launched, and edited Python code needs a new launch. Each episode's record names the
 policy that ran it. An optional `close()` of the policy is called when it is replaced.
 

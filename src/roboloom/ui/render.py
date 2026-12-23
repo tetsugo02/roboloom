@@ -7,6 +7,7 @@ publishing fields, and gets a tailored row by registering one function.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Iterable
 from functools import partial
@@ -180,6 +181,9 @@ POSE_STATES = {
 }
 
 
+MAX_SERVED = 200  # characters of what a policy server's policy says about itself
+
+
 @register("controller")
 def controller(f: dict) -> tuple[str, Text]:
     state = str(f.get("state", ""))
@@ -212,6 +216,8 @@ def controller(f: dict) -> tuple[str, Text]:
             detail.append(
                 f"  (IK error {f['position_error_mm']} mm, {f['rotation_error_deg']} deg)"
             )
+    elif state == "disconnected":  # said below, also beside a teleop pickup
+        detail = Text()
     else:
         detail = Text(
             key_values(
@@ -229,9 +235,12 @@ def controller(f: dict) -> tuple[str, Text]:
                     "hook_error",
                     "log",
                     "policy_load",
+                    "reconnected",
                 ),
             )
         )
+    if state == "disconnected":  # from the policy server
+        detail = joined([detail, Text(str(f.get("error")), style=WATCH)])
     if slow := f.get("slow_inference"):
         detail = joined([detail, Text(f"slow inference: {slow}", style=WATCH)])
     if drops := f.get("stale_drops"):
@@ -246,6 +255,12 @@ def controller(f: dict) -> tuple[str, Text]:
     if load.get("state") == "refused":  # until the next start or load
         text = f"policy not loaded: {load.get('error')}"
         detail = joined([detail, Text(text, style=WATCH)])
+    if (served := f.get("reconnected")) is not None:  # until the next start
+        text = "policy server connected again"
+        if served:  # what its policy says about itself: is it the one wanted?
+            text += f": {json.dumps(served, ensure_ascii=False)}"
+            text = text if len(text) <= MAX_SERVED else text[: MAX_SERVED - 1] + "…"
+        detail = joined([detail, text])
     if log := f.get("log"):  # where the tracebacks are
         detail = joined([detail, f"log: {log}"])
     return state, detail

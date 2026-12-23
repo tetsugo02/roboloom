@@ -32,6 +32,17 @@ def creep(step: float = 5.0, horizon: int = 4, load_s: float = 0.0) -> Creep:
     return Creep(step, horizon)
 
 
+class Wide(Creep):
+    """Asks for more actions of a chunk than the YAML of the tests."""
+
+    def options(self) -> dict:
+        return {"action_horizon": 3}
+
+
+def wide(step: float = 5.0) -> Wide:
+    return Wide(step)
+
+
 def broken() -> object:
     return object()
 

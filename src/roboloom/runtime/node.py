@@ -195,6 +195,8 @@ def controller_warning(
         if state == "failed":  # e.g. the policy did not load: waiting does not help
             why = fields.get("error") or "see its log"
             return node_log.with_log(f"{name}: controller failed: {why}", fields)
+        if state == "disconnected":  # it connects again by itself
+            return f"{name}: {fields.get('error')}"
         if state == "follower_fault":
             if str(fields.get("stopped_by", "")).endswith(" silent"):
                 return f"{name}: no recent follower status; wait and retry {retry}"
@@ -1322,6 +1324,9 @@ def _policy(node, controller: PolicyController):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+        # after the commands: an episode ended just now is not reported `ready` first
+        if controller.poll_link():
+            status.last_ns = None
         now = time.monotonic_ns()
         if status.due(now):
             fields = controller.status()

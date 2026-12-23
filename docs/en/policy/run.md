@@ -70,7 +70,7 @@ for checkpoint in checkpoints:  # absolute paths
 | --- | --- |
 | During an episode, or while it is neither saved nor discarded | Save or discard it first |
 | While teleoperating | `stop_teleop` first |
-| With `backend: server` | The [policy server](remote.md) loads the policy: start it with the other one and launch again |
+| With `backend: server` | The policy server loads the policy: [restart the server](remote.md#restart) with the other one |
 
 - `observe`, `rate_hz`, the `hooks:` with their `writes`, and the dataset stay as launched. The settings `options()` does not return are the YAML's again. A policy that needs other sensors or another rate needs a new launch.
 - Each episode's record has the policy that ran it (`controllers.<controller>.policy`). `sessions[].policy` in `meta/roboloom.json` has only what was given at launch.

@@ -56,6 +56,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | header と状態 banner | 3行で表示する．1行目は機体名と mode，赤い `[e] ESTOP` ボタン．2行目は状態と進捗で，`run` で記録中は経過時間・行数・保存済み episode 数・task を表示する．3行目は該当する場合の `Driver: POLICY` または `Driver: LEADER` badge，警告，node の状態を表示する．`start` の準備状態は Operations に表示する |
 | Status tab | node一覧と詳細．幅100文字以上では左右に並べ，それ未満ではDetailsで選択nodeの詳細を確認する |
 | `teleop_sync` の方策の行 | `teleop: syncing leader` は許容差を外れた同期対象の関節の差を符号付きで表示する．`hold N s` は残りの保持時間（`sync_hold_s`）を示す．pickup 前に同期が timeout すると `teleop sync timed out` を表示する．[leader の同期](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
+| `backend: server` の方策の行 | server がいない間は `disconnected` と server の address を表示する．つなぎ直したあとは，次の `start` まで `policy server connected again: <describe()>` を表示する．[server の起動し直し](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
 | `teleop_sync` の leader の行 | 該当する場合，home 状態に `holding` または `releasing` が出る．`sync rejected` は要求を拒否した理由を表示する．`trigger_rest` は上書き中の rest を leader の関節ごとに表示する．<span class="status status--mock">Mock only</span> |
 | recorderの行 | recorderの状態を表示し，保存待ちがあれば保存中の1件を含めて `saving N queued` を表示する．Detailsには `pending_saves` と `max_pending_saves` が出る．[background保存](../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> |
 | Details tab | 選択nodeの状態，項目，単位，更新からの時間．node選択は表示だけを変更し，操作はdataflow全体を対象にする |

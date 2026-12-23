@@ -40,7 +40,7 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 | `authkey_env` | 秘密の文字列を読む環境変数（既定 `ROBOLOOM_POLICY_AUTHKEY`）．roboloomを動かす環境にも同じ値が要る |
 
 - `factory` のmoduleと `kwargs` の相対pathは，serverを起動したdirectoryと環境で解決します．
-- `backend: server` では `roboloom infer --policy`・`--policy-kwargs` と [`load_policy`](run.md#load-policy) は使えません（方策を読み込むのはserverです）．
+- `backend: server` では `roboloom infer --policy`・`--policy-kwargs` と [`load_policy`](run.md#load-policy) は使えません（方策を読み込むのはserverです）．別の方策を動かすには，その方策で [serverを起動し直します](#restart)．
 - `factory: roboloom.policy.remote:connect` と `kwargs: {address: ...}` を直接書く以前の形も動きます．
 
 ## How the server behaves { #behavior }
@@ -52,6 +52,25 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 - 共有する秘密の文字列で両側を認証します．通信は暗号化しません．addressはloopbackか，信頼できるnetworkにしてください．messageはJSONのheaderと配列の生のbyte列です（pickleは使いません）．
 - [`observation["timing"]`](custom.md#timing) は，serverの方策にも同じ形で渡ります．時刻はrobotを動かしている計算機のものです．serverの時計とは比べないでください．
 - network越しでは，`infer` のたびに観測を送ります（480×640の画像1枚で約0.9 MB，`observation_history` の枚数分）．
+
+## Restarting the server during a run { #restart }
+
+<span class="status status--mock">Mock only</span>
+
+方策のcodeを直すときや，別のcheckpointに替えるときは，serverだけを起動し直します．動いているdataflowは，そのserverへつなぎ直します．
+
+| serverが終わったとき | dataflowの動き |
+| --- | --- |
+| episodeとepisodeの間 | controllerはすぐに `disconnected` になり，行にaddressが出る．`start` は断る．`teleop`，`home`，`save`，`discard` は使える |
+| episodeの途中 | `infer` が例外を出したときと同じく，そのepisodeは失敗する．つなぎ直すのは，`stop` か `discard` でepisodeを終えてから |
+
+1. 前と同じようにserverを起動します．方策nodeは，約1秒ごとに接続を試します．
+2. nodeは `options()` を聞き，`bind` を呼び直します．controllerは `ready` になり，行には次の `start` まで方策の `describe()` の結果が出ます．そこで目当ての方策か確かめてください．設定が同じなら，重みが違う方策も受け入れます．
+3. 方策がこの起動に合わなければ，controllerは `failed` になり，理由を出します．設定が変わったときは，前と今の値も出します．`observation_history`，`hold`，`action_horizon`，`timing`，hookのeventのどれかが違うときと，`bind` が例外を出したときです．合う方策でserverを起動し直すか，dataflowを起動し直してください．
+
+- 方策node側のhook（`hooks:`）はそのまま残ります．方策自身のhookはserverにあるので，serverと一緒に始めからになります．
+- `infer --plain` は，episodeの前に最長60秒serverを待ちます．episodeが失敗すると終わります．
+- 計算機の電源やnetworkが落ちても，接続は切れたことになりません．気づくのは次の呼び出しで，`timeout_s` を過ぎたときです（`TimeoutError`）．計算機が戻ったあと，つなぎ直す前に `start` がもう1回失敗することがあります．networkが落ちたあとは，serverが古い接続を別の方策nodeとみなすことがあります．そのときはserverを起動し直してください．
 
 ## Hook capabilities { #hooks }
 
