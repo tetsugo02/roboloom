@@ -31,6 +31,24 @@ def load(checkpoint: str) -> MyPolicy:
     return MyPolicy(checkpoint)
 ```
 
+`factory` か `--policy` に `my_policy:load` と書きます．moduleは次の順に探します．
+
+| 場所 | 見つかるか |
+| --- | --- |
+| install済みのpackage，`PYTHONPATH` に書いたdirectory | 見つかる．robotのdirectoryに同じ名前のfileがあっても，こちらを使う |
+| robotのdirectory `.roboloom/<robot>/` | 見つかる（例：`.roboloom/<robot>/my_policy.py`） |
+| projectの直下，`src/`，`my_pkg/`，commandを実行したdirectory | 見つからない |
+
+moduleが見つからないときと，見つかったmoduleのimportが失敗したときは，errorが違います．hookのfactoryと `type: module:Class` も，探し方とerrorは同じです．
+
+| error | 意味 |
+| --- | --- |
+| `No module named 'my_policy'. Searched: ...` | 指定したmoduleがない．探した場所と，fileを置く場所がerrorに出る |
+| `my_policy was found, but importing it failed: ...` | fileはある．その中でimportしているものがないか，importできない．最後にfileと行番号が出る．moduleを含むpackageの方が失敗したときは，packageの名前が出る |
+| `module 'my_policy' has no attribute 'load'` | moduleにその名前の関数がない |
+
+`SyntaxError` や `NameError` など，moduleのcodeが出したほかの例外は，その文がそのまま出ます．
+
 - **観測**：keyは記録したdatasetの特徴量と同じです（`observation.state`，`observation.images.<名前>`，`observation.<入力の名前>` など）．値はnumpyで，画像は `[h, w, 3]` のuint8（RGB）です．`task` も渡されます．特徴量の一覧は [datasetの特徴量](../reference/dataset-features.md#observation) にあります．
 - **出力**：関節の目標値を，記録した `action` と同じ並び（followerを設定の順につないだもの）と単位で返します．1手 `[n]` か，まとめた行動 `[H, n]` です．
 - robotごとの観測の名前と大きさ，行動の並び・要素数・単位は，各robotのページにあります（[Rakuda2](../robots/rakuda2/index.md)，開発中の [PiPER](../robots/piper/index.md)）．

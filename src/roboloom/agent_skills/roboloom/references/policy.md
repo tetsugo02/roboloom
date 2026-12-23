@@ -24,7 +24,8 @@ command_deadline_ms: 300
 
 - The `factory` module is looked up in installed packages first, then in
   `.roboloom/<robot>/` (so `.roboloom/rakuda2/my_policy.py` → `factory: my_policy:load`,
-  no `PYTHONPATH`). An installed module of the same name wins.
+  no `PYTHONPATH`). An installed module of the same name wins. The
+  project root, `src/` and the working directory are not searched.
 - In the Rakuda2 template the option `policy` removes the leader and joint controller,
   adds `controllers.policy`, makes DIGIT optional, conflicts with `gravity`, and records to
   `-eval`. `roboloom infer` enables it; `--policy` / `--policy-kwargs` override the YAML.

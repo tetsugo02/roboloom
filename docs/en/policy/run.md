@@ -18,7 +18,7 @@ max_speed: {left: 1.0, right: 1.0, left_gripper: 3.0, right_gripper: 3.0}  # per
 command_deadline_ms: 300
 ```
 
-- The `factory` module is looked up in the installed packages first, then in the robot's directory (`.roboloom/<robot>/`). A policy file kept next to the configuration is imported without `PYTHONPATH`; an installed module of the same name takes precedence.
+- The `factory` module is looked up in the installed packages first, then in the robot's directory (`.roboloom/<robot>/`). A policy file kept next to the configuration is imported without `PYTHONPATH`; an installed module of the same name takes precedence. The project's root and `src/` are not searched ([where a policy is found](custom.md#interface)).
 - The policy and its checkpoint, the options, the dataset, the task and the length go into an [experiment file](../reference/configuration/index.md#experiments) of the project (`configs/roboloom/<name>.yaml`). `roboloom infer --experiment <name>` is then all it takes, and `nodes/policy.yaml` stays as it is.
 - `roboloom infer` turns on the option named `policy`. `--policy` and `--policy-kwargs` replace the policy without editing the YAML.
 - The template's default policy `roboloom.policy:hold` keeps the arms in place. Use it to check the inference path on hardware for the first time.

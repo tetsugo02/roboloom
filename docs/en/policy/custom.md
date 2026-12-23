@@ -31,6 +31,24 @@ def load(checkpoint: str) -> MyPolicy:
     return MyPolicy(checkpoint)
 ```
 
+Name it `my_policy:load` in `factory` or `--policy`. The module is looked up in this order:
+
+| Place | Found |
+| --- | --- |
+| An installed package, or a directory on `PYTHONPATH` | Yes. It wins over a file of the same name in the robot's directory |
+| The robot's directory `.roboloom/<robot>/` | Yes, e.g. `.roboloom/<robot>/my_policy.py` |
+| The project's root, `src/`, `my_pkg/` and the directory the command ran in | No |
+
+A module that is not found and one that fails to import give different errors. Hook factories and `type: module:Class` use the same lookup and errors.
+
+| Error | Meaning |
+| --- | --- |
+| `No module named 'my_policy'. Searched: ...` | The module itself is not there. The error lists the places searched and where to put the file |
+| `my_policy was found, but importing it failed: ...` | The file is there; something it imports is missing or cannot be imported. The error ends with the file and line. If the package around the module is what fails, the error names the package |
+| `module 'my_policy' has no attribute 'load'` | The module has no such function |
+
+Any other exception of the module's own code, such as a `SyntaxError` or `NameError`, shows with its own text.
+
 - **Observation**: the keys are the recorded dataset's features (`observation.state`, `observation.images.<name>`, `observation.<input name>` and so on). The values are numpy arrays; images are uint8 `[h, w, 3]` (RGB). `task` is passed too. The features are listed in [Dataset features](../reference/dataset-features.md#observation).
 - **Output**: joint targets in the order and units of the recorded `action` (the followers joined in configuration order). One step `[n]` or a chunk `[H, n]`.
 - Each robot's observation names and sizes, and the action's order, size and units, are on its page ([Rakuda2](../robots/rakuda2/index.md), [PiPER](../robots/piper/index.md) in development).

@@ -18,7 +18,7 @@ max_speed: {left: 1.0, right: 1.0, left_gripper: 3.0, right_gripper: 3.0}  # fol
 command_deadline_ms: 300
 ```
 
-- `factory` のmoduleは，install済みのpackageを先に探し，見つからなければrobotのdirectory（`.roboloom/<robot>/`）を探します．設定の隣に置いた方策のfileは，`PYTHONPATH` なしで読み込めます．同じ名前のmoduleがinstall済みなら，そちらが使われます．
+- `factory` のmoduleは，install済みのpackageを先に探し，見つからなければrobotのdirectory（`.roboloom/<robot>/`）を探します．設定の隣に置いた方策のfileは，`PYTHONPATH` なしで読み込めます．同じ名前のmoduleがinstall済みなら，そちらが使われます．projectの直下と `src/` は探しません（[方策を置ける場所](custom.md#interface)）．
 - 方策とcheckpoint，有効にするoption，保存先，task，長さは，projectの [実験file](../reference/configuration/index.md#experiments)（`configs/roboloom/<名前>.yaml`）にまとめます．`roboloom infer --experiment <名前>` だけで走り，`nodes/policy.yaml` は書き換えません．
 - `roboloom infer` は，`policy` という名前のoptionを自動で有効にします．`--policy` と `--policy-kwargs` で，YAMLを書き換えずに方策を差し替えられます．
 - templateの既定の方策 `roboloom.policy:hold` は，腕をその場に留めます．実機で，推論の経路を初めて確かめるときに使います．

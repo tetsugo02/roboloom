@@ -107,7 +107,9 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `the viewer needs Rerun; install the viz extra:` | `viewer` option / `viewer:` enabled without the `viz` extra | `uv add 'roboloom[viz]'` (or disable the `viewer` option) |
 | `LeRobot policies need lerobot with torch` | `policy` extra missing | `uv add 'roboloom[policy]'` (+ `lerobot[diffusion]` etc. per policy type) |
 | `policy 'x': expected 'module:callable'` | Missing `:` | `my_lab.policies:load` |
-| `policy 'x': No module named ...` / `has no attribute` | Module not installed nor in `.roboloom/<robot>/` | Put the file there or install the package ([policy.md](policy.md)) |
+| `policy 'x': No module named ... Searched: ...` | The module itself is not installed, on `PYTHONPATH` or in `.roboloom/<robot>/`. The project root, `src/` and the working directory are not searched | Put the file where the error says or install the package ([policy.md](policy.md)). The same for a hook factory or `type: module:Class` |
+| `policy 'x': <module> was found, but importing it failed: ... (<file>:<line>)` | The module (or the package named instead) exists; something it imports is missing in this environment or cannot be imported. Other exceptions of its top-level code, e.g. a `SyntaxError`, show with their own text | Install the missing package (`uv add`) or fix that line; do not move the policy file |
+| `policy 'x': module ... has no attribute` | The function after `:` is not in the module; an installed module of the same name may have been found instead | Fix the name, or rename the file |
 | `must return an object with reset() and infer()` | Factory returns the wrong thing | Return a `roboloom.Policy` |
 | `does not fit this configuration:` | Checkpoint features vs. `observe:` | Add sources to `observe:` or map with `kwargs.rename` |
 | `has no` `` `type: policy` `` `controller` | `infer` without a policy option | Declare an option named `policy` |
