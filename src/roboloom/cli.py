@@ -24,12 +24,17 @@ from .config import (
     is_configuration,
     load_config,
     load_experiment,
+    read_config,
     resolve_config,
     select_options,
 )
 from .errors import Cancelled, ConfigError, RoboloomError
 from .recording.episodes import LABELS
-from .recording.video import check_video_encoding, video_codec_names
+from .recording.video import (
+    check_video_encoding,
+    normalize_video_codec,
+    video_codec_names,
+)
 from .runtime.flow import build_flow
 from .version import version
 
@@ -217,7 +222,7 @@ def main(argv: list[str] | None = None) -> None:
         metavar="NAME",
         help="an experiment: configs/roboloom/NAME.yaml of this project, or a file. "
         "It gives the robot, the options, what its nodes are given (the policy), "
-        "where the episodes go, and for record/infer the task, length, episodes and "
+        "where the episodes go, and for launch/record/infer the task, length, episodes and "
         "home (words given here win)",
     )
     devices.add_argument(
@@ -1024,18 +1029,99 @@ def _operate(args: argparse.Namespace) -> None:
             return
 
 
+def _experiment_options(
+    args: argparse.Namespace, path: Path, chosen: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The options the launcher opens an experiment with: `chosen`, or what `infer` would
+    choose when the file is one for `infer` that leaves out the policy, which `infer`
+    turns on by itself. It counts a policy's actions, or names nodes that only come with
+    the policy."""
+    run = _experiment(args)
+    if run is None or INFER_OPTION in chosen:
+        return chosen
+    try:
+        infer = argparse.Namespace(**{**vars(args), "command": "infer"})
+        with_policy = _selection(infer, path)
+    except ConfigError:  # not together with the options given: none is dropped
+        return chosen
+    if with_policy is None or INFER_OPTION not in with_policy:
+        return chosen  # not declared, or `--without policy`
+
+    def loads(selected: tuple[str, ...]) -> bool:
+        try:
+            read_config(path, selected, experiment=run)
+        except (ValueError, TypeError, OSError):
+            return False
+        return True
+
+    if run.steps is not None or (not loads(chosen) and loads(with_policy)):
+        return with_policy
+    return chosen
+
+
+def _launcher_plan(
+    args: argparse.Namespace,
+    path: Path,
+    given: tuple[str, ...] | None,
+    options: dict[str, Option],
+    last: LaunchPlan | None,
+) -> LaunchPlan:
+    """What the launcher opens with for `roboloom [launch]`: the last launch, with what
+    the command line and its experiment say laid over it. `given`: `_selection`."""
+    from .ui.launcher import LaunchPlan
+
+    run = _experiment(args)
+    plan = last or LaunchPlan(options=select_options(options))
+    changes: dict[str, Any] = {}
+    if given is not None or run is not None:
+        # the sensors chosen last time belong to the options of last time
+        changes.update(sensors=None, observe=None, policy_before_infer=None)
+        chosen = select_options(options) if given is None else given
+        changes["options"] = _experiment_options(args, path, chosen)
+    for key in ("sensors", "observe", "video_codec"):
+        if (value := getattr(args, key, None)) is not None:
+            changes[key] = value
+    if "video_codec" in changes:  # the launcher has no button for an alias
+        changes["video_codec"] = normalize_video_codec(changes["video_codec"])
+    if getattr(args, "mock", False):
+        changes["mock"] = True
+    home = getattr(args, "home", None) or (run.home if run is not None else None)
+    if home is not None:
+        changes["home"] = bool(home)
+        changes["home_pose"] = home if isinstance(home, str) else None
+    if run is not None:
+        for key in ("task", "episodes", "confirm"):
+            if (value := getattr(run, key)) is not None:
+                changes[key] = value
+        if run.seconds is not None or run.steps is not None:
+            changes.update(seconds=run.seconds or 0.0, steps=run.steps or 0)
+    if "options" in changes:
+        drives = INFER_OPTION in changes["options"]
+        if run is not None and (drives or run.steps is not None):
+            changes["mode"] = "infer"
+        elif run is not None and run.seconds is not None:
+            changes["mode"] = "record"
+        elif plan.mode == "infer" and INFER_OPTION in options and not drives:
+            changes["mode"] = "run"  # these options leave out the last launch's policy
+        if drives and changes.get("mode", plan.mode) == "infer":
+            changes["policy_before_infer"] = True  # given: stays on without `infer`
+    return replace(plan, **changes)
+
+
 def _operate_robot(
     args: argparse.Namespace, terminal: bool, *, back: bool
 ) -> str | None:
     """One robot: in a terminal the options screen comes first unless the options were
-    given (--with/--without); quitting the operator screen with "choose options again"
-    comes back to it. Returns BACK when the operator went back to the robot list."""
+    given to `run`, `record` or `infer` (--with/--without/--experiment); `launch` always
+    shows it, with what was given as its initial values. Quitting the operator screen
+    with "choose options again" comes back to it. Returns BACK when the operator went
+    back to the robot list."""
     from .ui.launcher import BACK, LaunchPlan, choose, load_last
 
     path = resolve_config(args.config)
     plain = getattr(args, "plain", False)
     given = _selection(args, path)
-    asked = bool(
+    asked = args.command != "launch" and bool(
         getattr(args, "with_", None)
         or getattr(args, "without", None)
         or getattr(args, "experiment", None)  # it says which options
@@ -1061,16 +1147,8 @@ def _operate_robot(
     if show:
         options = _declared(path)
         last = load_last(path, options)
-        if args.command == "launch" and last is not None:
-            plan = replace(
-                last,
-                mock=last.mock or mock,
-                video_codec=plan.video_codec or last.video_codec,
-                home=plan.home if plan.home_pose is not None else last.home,
-                home_pose=plan.home_pose
-                if plan.home_pose is not None
-                else last.home_pose,
-            )
+        if args.command == "launch":
+            plan = _launcher_plan(args, path, given, options, last)
         elif given is None:  # the options start as last time, else the defaults
             plan = replace(
                 plan,

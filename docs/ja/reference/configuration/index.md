@@ -230,7 +230,7 @@ options:
 
 ## 実験file { #experiments }
 
-`.roboloom/<robot>/` には実機と制御の設定（port，測定値，制限，姿勢）を置きます．実験ごとに変わるもの（方策とcheckpoint，有効にするoption，保存先，task，長さ）は，projectの `configs/roboloom/<名前>.yaml` に書きます．`roboloom infer --experiment <名前>` と `roboloom record --experiment <名前>` が，このfileのとおりに走ります．
+`.roboloom/<robot>/` には実機と制御の設定（port，測定値，制限，姿勢）を置きます．実験ごとに変わるもの（方策とcheckpoint，有効にするoption，保存先，task，長さ）は，projectの `configs/roboloom/<名前>.yaml` に書きます．`roboloom infer --experiment <名前>` と `roboloom record --experiment <名前>` が，このfileのとおりに走ります．`roboloom --experiment <名前>` は，その値を入れた[launcher](../cli.md#launch)を開きます．
 
 ```yaml
 # configs/roboloom/drawer.yaml

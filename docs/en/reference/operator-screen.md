@@ -8,7 +8,7 @@
 
 | Detail | Description |
 | --- | --- |
-| — | `roboloom` (or `roboloom launch`) opens it. Naming the robot, as in `roboloom rakuda2`, skips the robot list. In an interactive terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. |
+| — | `roboloom` (or `roboloom launch`) always opens it, with the options it is given as [initial values](cli.md#launch). Naming the robot, as in `roboloom rakuda2`, skips the robot list. In an interactive terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. |
 
 ### Screens { #launcher-screens }
 
@@ -22,7 +22,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | Ask to save or discard after every episode | For `record` and `infer`, enable per-episode save confirmation. The launcher remembers the choice <span class="status status--mock">Mock only</span> |
 | Options | The configuration's `options:` as cards with their `help` text (green when on, a yellow line and the reason when a conflict would turn one off). Ticking one also enables the options in its `requires` and unticks those in `conflicts`; unticking one also unticks the options that require it. The tooltip shows the reason for a conflict. Switching to `infer` enables the declared `policy` option. Switching back restores its selection from before `infer` <span class="status status--mock">Mock only</span> |
 | Devices | "mock devices (no hardware)" uses mock devices. "Video codec (storage: video)" chooses the video codec (`YAML / dataset`, `AV1`, `H.264`); `YAML / dataset` keeps the recorder YAML's choice (when appending, the saved videos' codec; H.264 when neither says; [Video codec](configuration/recorder.md#video-codec)) |
-| Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). With a policy controller or the `policy` option, the line `Policy drives the robot when an episode starts` also shows the factory or server address when known, including a `--policy` override. <span class="status status--mock">Mock only</span> Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
+| Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). With `--experiment`, also its name, and the dataset is the experiment's. A length in steps, from `infer --steps` or the experiment, is a line of its own; typing seconds replaces it <span class="status status--mock">Mock only</span>. With a policy controller or the `policy` option, the line `Policy drives the robot when an episode starts` also shows the factory or server address when known, including a `--policy` override. <span class="status status--mock">Mock only</span> Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
 | Sensors and policy observations | Separate checkboxes for the sensors to start and the policy's observations. The observation checkboxes follow the selected policy YAML when launch options change, including when switching to inference. Once observations are explicitly selected (including an empty selection), later mode or option changes preserve them ([sensor selection](cli.md#sensor-selection)) |
 | Detail | Description |
 | --- | --- |
@@ -45,7 +45,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | File | Contents |
 | --- | --- |
 | `.roboloom/logs/last_robot` | The robot chosen; where the list's cursor starts next time |
-| `.roboloom/<robot>/logs/last_launch.yaml` | The operation, options, devices, sensor and observation choices, and selected `home_pose`; the next initial values. Observations keep whether they use the YAML defaults or an explicit override |
+| `.roboloom/<robot>/logs/last_launch.yaml` | The operation, options, devices, sensor and observation choices, and selected `home_pose`; the next initial values. Observations keep whether they use the YAML defaults or an explicit override. Choices made with `--experiment` are not kept <span class="status status--mock">Mock only</span> |
 
 ## Layout { #layout }
 

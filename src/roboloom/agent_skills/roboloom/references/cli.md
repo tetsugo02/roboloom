@@ -20,7 +20,7 @@ Flags of commands that open devices:
 
 | Command | Purpose | Opens devices |
 | --- | --- | --- |
-| `roboloom [robot]` / `roboloom launch [robot]` | launcher: pick robot, operation, options, mock | on Launch |
+| `roboloom [robot]` / `roboloom launch [robot]` | launcher: pick robot, operation, options, mock. Always opens it: `--with`, `--without`, `--sensors`, `--observe`, `--video-codec`, `--mock` and `--experiment` (options, task, length, episodes, home, confirm) become its initial values (Mock only) | on Launch |
 | `roboloom init <robot> [--root DIR] [--template PKG_OR_DIR] [--update]` | create `.roboloom/<robot>/` from the template (shipped: `rakuda2`, `piper-pika`; `--template`: a package's `template/` or a directory); `--update` brings an existing project up to the installed template without overwriting edited or measured files | no |
 | `roboloom validate [robot]` | check configuration + dataflow and import (not call) the policy and hook factories; print options and dataset. Imports e.g. PyTorch: not while a real robot runs | no |
 | `roboloom setup [robot] [--step check,can,arms,senses,trackers,grippers,validate]` | identify which CAN adapter / serial port / tracker is which PiPER, Pika Gripper, Pika Sense (the person turns joint1, opens a Sense, moves a Sense, unplugs a gripper) and write them into the node files; interactive | reads |
@@ -70,8 +70,9 @@ uv run roboloom session start handover          # from another terminal
 ## Interactive vs. non-interactive
 
 - In a terminal, `run`/`record`/`infer` open the launcher first unless `--with`,
-  `--without`, `--experiment` or `--plain` is given. The last choice is kept in
-  `.roboloom/<robot>/logs/last_launch.yaml`.
+  `--without`, `--experiment` or `--plain` is given. `roboloom` and `roboloom launch`
+  open it whatever they are given. The last choice is kept in
+  `.roboloom/<robot>/logs/last_launch.yaml`, but not one made with `--experiment`.
 - Before a hardware launch from a terminal the CLI compares Dynamixel EEPROM with the
   chosen options and writes differences after confirmation (e.g. `gravity` changes the
   leader's Operating Mode).

@@ -16,7 +16,7 @@
 | `--without A,B` | 名前のリスト | — | 起動optionを無効にする（`default: true` のものも．これを必要とするoptionも無効になる） |
 | `--mock` | flag | 切 | 実機の代わりにmock deviceを使う |
 | `--video-codec CODEC` | `av1`，`libsvtav1`，`h264` | recorder の YAML | `storage: video` の画像の codec（省略時は recorder の YAML，追記では保存済みの動画の codec，どちらもなければ H.264．[Video codec](configuration/recorder.md#video-codec)） |
-| `--experiment NAME` | 名前かpath | — | 実験file（projectの `configs/roboloom/<NAME>.yaml` か，fileのpath）．robot，option，nodeへの上書き（方策など），保存先を与え，`record`・`infer` では task，長さ，回数，home，保存確認も与える．command lineに書いた値が優先（[実験file](configuration/index.md#experiments)） |
+| `--experiment NAME` | 名前かpath | — | 実験file（projectの `configs/roboloom/<NAME>.yaml` か，fileのpath）．robot，option，nodeへの上書き（方策など），保存先を与え，`launch`・`record`・`infer` では task，長さ，回数，home，保存確認も与える．command lineに書いた値が優先（[実験file](configuration/index.md#experiments)） |
 | `--sensors A,B` | 名前のリスト | 設定の既定 | 起動・記録するsensor（`""` で選択なし．[sensor選択](#sensor-selection)） |
 | `--observe A,B` | 名前のリスト | 方策の YAML の `observe` | 方策が観測するsensor（`""` で選択なし） |
 
@@ -24,7 +24,7 @@
 
 ## launcher { #launcher }
 
-端末で `roboloom`（または `roboloom launch`）を実行すると，まずrobotの一覧が開きます．`.roboloom/<robot>/config.yaml` を持つrobotを，dataset名と既定で有効なoptionつきで並べます．`run`・`record`・`infer` も，端末では `--with`・`--without`・`--experiment`・`--plain` のどれも指定しなければ先にlauncherを開き，commandの引数を初期値にします．画面とkeyは [操作画面のlauncher](operator-screen.md#launcher) を参照してください．
+端末で `roboloom`（または `roboloom launch`）を実行すると，まずrobotの一覧が開きます．`.roboloom/<robot>/config.yaml` を持つrobotを，dataset名と既定で有効なoptionつきで並べます．`run`・`record`・`infer` も，端末では `--with`・`--without`・`--experiment`・`--plain` のどれも指定しなければ先にlauncherを開き，commandの引数を初期値にします．`roboloom` と `roboloom launch` は，どのoptionを付けても必ずlauncherを開きます．付けたoptionは[初期値](#launch)になるだけです．画面とkeyは [操作画面のlauncher](operator-screen.md#launcher) を参照してください．
 
 端末から実機で起動する前に，CLIは各Dynamixel nodeのEEPROM（Operating Mode，Current Limit）を選んだoptionと比べます．違いがあれば差分を表示し，操作者の確認後に書き込みます（[`roboloom commission`](#commission) と同じ手順です）．たとえば `gravity` を有効・無効にするとleaderのOperating Modeが変わります．
 
@@ -114,8 +114,18 @@ roboloom launch [robot] [COMMON_OPTIONS]
 | `robot` | 機体名かpath | 唯一の機体 | 指定するとrobotの一覧を出さずに次の画面を開く |
 | 共通のoption | — | — | [共通のoption](#common-options)．launcherの初期値になる |
 
+launcherの初期値：<span class="status status--mock">模擬のみ</span>
+
+| 指定 | 初期値 |
+| --- | --- |
+| なし | 前回の起動で選んだ内容．なければ設定の既定 |
+| `--with`・`--without` | 設定の既定のoptionにこの変更を加えたもの．前回のoption・sensor・観測の選択は使わない．前回が `infer` で，このoptionに `policy` が入らないときは，操作を `run` にする |
+| `--experiment` | 実験fileのoption（決め方は上と同じ）と，fileに書かれた task・長さ・回数・home・保存確認．書かれていないものは前回のまま．操作は，optionで `policy` が有効になれば `infer`，ならずに `seconds` があれば `record`．`infer` は `policy` を自動で有効にするので，`infer` 用のfileは `policy` を省ける．`steps` があるか，`policy` を有効にしたときだけあるnodeを `nodes` に書いたfileでは，`--without policy` か `policy` と競合するoptionを付けない限り，`policy` を有効にして `infer` で開く．fileに robot があれば，robotの一覧を出さない．選んだ内容は次回の初期値に残さない |
+| `--sensors`・`--observe`・`--video-codec`・`--mock` | 上の内容に，この指定を重ねる |
+
 ```bash
 uv run roboloom                                   # launcher
+uv run roboloom --experiment drawer               # 実験fileの値を入れたlauncher
 ```
 
 ## roboloom init { #init }
