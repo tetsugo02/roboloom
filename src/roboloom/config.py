@@ -765,7 +765,7 @@ def read_config(
     if observe is not None:
         observed = list(observe)
         for controller in tree["controllers"].values():
-            if controller.get("type") == "policy" or "observe" in controller:
+            if observes_sources(controller):
                 controller["observe"] = observed
     for service in SERVICES:
         tree[service] = node(raw.pop(service, None), service)
@@ -793,6 +793,12 @@ def read_config(
             if tree[part] is not None:
                 tree[part] = _stand_in(tree[part], table)
     return tree
+
+
+def observes_sources(node: Mapping[str, Any]) -> bool:
+    """Whether a controller's YAML selects what it observes (`observe:`): the built-in
+    policy, or a class of your own (`type: module:Class`) that has the key."""
+    return node.get("type") == "policy" or "observe" in node
 
 
 PLACEHOLDER = "SET_"

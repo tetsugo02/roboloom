@@ -182,7 +182,9 @@ uv run lerobot-train \
 ## Hook changes (mock only)
 
 `action.filtered`: float32 [1], present only when a policy's YAML hooks list includes
-an entry with nonempty writes (factory or from: policy). Schema selection uses YAML
+an entry with nonempty writes (factory or from: policy); a subclass of the policy
+controller (`type: module:Class`) counts too, but datasets it recorded with v0.2.4 or
+older lack the column and cannot be appended to. Schema selection uses YAML
 alone; the recorder never imports the hook. All valid sent commands/followers in a row
 are ORed, even when the first command was unchanged. The flag reflects hook changes
 before interpolation/speed/safety limits; policy teleop carries it too. No writing

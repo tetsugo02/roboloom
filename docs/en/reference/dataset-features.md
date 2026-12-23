@@ -40,7 +40,7 @@
 | `action.valid` | float32 | (1,) | there are followers | 1 when every follower sent a command in the row |
 | `action.clamped` | float32 | (1,) | there are followers | 1 when a limit cut down any follower's command |
 | `action.intervention` | float32 | (1,) | the policy has `teleop:` (option `policy_teleop`) | 1 for teleop commands from pickup onward. The automatic [sync hold](../policy/intervention.md#teleop-sync) carries 0 <span class="status status--mock">Mock only</span> |
-| `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | a policy YAML `hooks:` entry has nonempty `writes` (factory or `from: policy`) | 1 if any valid command in any follower’s row interval was changed by a hook, before speed/safety limits; OR over all commands, including policy teleop. No column without writing claims |
+| `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | a `hooks:` entry in the YAML of a policy controller, or of a subclass of it (`type: module:Class`), has nonempty `writes` (factory or `from: policy`) | 1 if any valid command in any follower’s row interval was changed by a hook, before speed/safety limits; OR over all commands, including policy teleop. No column without writing claims. Datasets recorded with a subclass by v0.2.4 or older lack it, so record on into a new dataset |
 
 ## Metadata { #meta }
 

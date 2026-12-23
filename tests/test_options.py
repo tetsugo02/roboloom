@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from conftest import make_fake_session, mock_project, rakuda2_tree
+from conftest import dual_mock, make_fake_session, mock_project, rakuda2_tree
 from rich.console import Console
 from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
@@ -24,6 +24,8 @@ from roboloom.config import (
     parse_options,
     select_options,
 )
+from roboloom.controllers.joint import JointController
+from roboloom.controllers.policy import PolicyController
 from roboloom.errors import ConfigError
 from roboloom.ui.launcher import LauncherApp, LaunchPlan, load_last, save_last
 
@@ -472,6 +474,70 @@ async def test_launcher_loads_new_policy_observation_defaults(tmp_path, via):
         ).value = False
         await pilot.pause()
         assert "inactive sensors" in app._problem(app._read())
+
+
+class DerivedPolicy(PolicyController):
+    """A policy controller of the user's own (`type: module:Class`)."""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chosen_at_start", [False, True])
+async def test_launcher_preselects_what_a_derived_policy_observes(
+    tmp_path, chosen_at_start
+):
+    project = mock_project(tmp_path)
+    node = project / "nodes" / "policy.yaml"
+    text = node.read_text()
+    assert "type: policy\n" in text
+    node.write_text(
+        text.replace("type: policy\n", "type: test_options:DerivedPolicy\n")
+    )
+    path = project / "config.yaml"
+    app = LauncherApp(path, LaunchPlan(options=("policy",) if chosen_at_start else ()))
+    async with app.run_test(size=(100, 50)) as pilot:
+        camera = app.query_one(
+            f"#observe-{app.observation_names.index('camera')}", Checkbox
+        )
+        assert camera.value is chosen_at_start
+        if not chosen_at_start:
+            app.query_one("#opt-policy", Checkbox).value = True
+            await pilot.pause()
+        assert camera.value
+        plan = app._read()
+        assert plan.observe is None
+        cfg = load_config(path, options=plan.options, observe=plan.observe)
+        controller = cfg.controller_for("follower")
+        assert type(controller) is DerivedPolicy
+        assert controller.observes() == ["camera"]
+
+
+class Watching(JointController):
+    """A leader's controller that also reads what its YAML selects."""
+
+    def observes(self):
+        return list(self.cfg["observe"])
+
+    def observe(self, name, msg):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_launcher_preselects_what_every_controller_observes(tmp_path):
+    path = dual_mock(tmp_path)
+    for name, source in (("controller", "camera"), ("left_controller", "leader")):
+        node = path.parent / "nodes" / f"{name}.yaml"
+        settings = yaml.safe_load(node.read_text())
+        settings.update(type="test_options:Watching", observe=[source])
+        node.write_text(yaml.safe_dump(settings))
+    app = LauncherApp(path, LaunchPlan())
+    async with app.run_test(size=(100, 50)):
+        chosen = {
+            name
+            for index, name in enumerate(app.observation_names)
+            if app.query_one(f"#observe-{index}", Checkbox).value
+        }
+        assert chosen == {"camera", "leader"}
+        assert app._problem(app._read()) == ""
 
 
 @pytest.mark.asyncio

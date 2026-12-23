@@ -15,6 +15,7 @@ from test_policy_takeover import _project as _teleop_project
 from test_policy_takeover import _state as _teleop_state
 
 from roboloom.config import load_config
+from roboloom.controllers.policy import PolicyController
 from roboloom.errors import ConfigError
 from roboloom.hooks import Hook, Requirements
 from roboloom.hooks.config import parse_hooks
@@ -376,6 +377,23 @@ def test_records_filtered_is_yaml_only(tmp_path):
     assert features(cfg)[FILTERED] == {"dtype": "float32", "shape": (1,), "names": None}
     c.cfg["hooks"] = [{"from": "policy", "writes": [c.names[0]]}]
     assert records_filtered(cfg)
+
+
+class DerivedPolicy(PolicyController):
+    """A policy controller of the user's own (`type: module:Class`)."""
+
+
+@pytest.mark.parametrize("claim", [True, False])
+def test_a_derived_policy_records_filtered_like_the_built_in_one(tmp_path, claim):
+    entry: dict = {"factory": "nonexistent:do_not_import"}
+    if claim:
+        entry["writes"] = ["follower.torso_yaw"]
+    cfg, c = _controller(
+        tmp_path, type="test_policy_hooks:DerivedPolicy", hooks=[entry]
+    )
+    assert type(c) is DerivedPolicy
+    assert records_filtered(cfg) is claim
+    assert (FILTERED in features(cfg)) is claim
 
 
 @pytest.mark.e2e

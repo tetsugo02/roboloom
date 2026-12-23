@@ -44,6 +44,7 @@ from ..config import (
     dataset_suffix,
     declared_options,
     load_config,
+    observes_sources,
     option_changes,
     project_robots,
     read_config,
@@ -512,13 +513,13 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         try:
             tree = read_config(config, initial.options, experiment=self.experiment)
             sensor_defaults = list(tree["sensors"])
-            observation_defaults = next(
-                (
-                    c.get("observe", [])
+            observation_defaults = list(
+                dict.fromkeys(
+                    source
                     for c in tree["controllers"].values()
-                    if c.get("type") == "policy"
-                ),
-                [],
+                    if observes_sources(c)
+                    for source in c.get("observe", [])
+                )
             )
         except (ValueError, TypeError, OSError):
             sensor_defaults, observation_defaults = [], []
@@ -739,7 +740,7 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
             dict.fromkeys(
                 source
                 for controller in tree["controllers"].values()
-                if controller.get("type") == "policy"
+                if observes_sources(controller)
                 for source in controller.get("observe", [])
             )
         )

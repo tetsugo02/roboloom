@@ -17,7 +17,13 @@ from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
 
-from roboloom.config import RobotConfig, env_options, parse_config, read_config
+from roboloom.config import (
+    RobotConfig,
+    env_options,
+    observes_sources,
+    parse_config,
+    read_config,
+)
 from roboloom.control.homing import available_homes
 from roboloom.control.trace import FollowerTrace
 from roboloom.controllers.base import Controller, FollowerView
@@ -1722,7 +1728,7 @@ def config_from_env(path: str, env: Mapping[str, str]) -> RobotConfig:
     for controller, selected in json.loads(env.get("ROBOLOOM_OBSERVE", "{}")).items():
         node = tree["controllers"][controller]
         # only where the parent could have changed it: a controller that observes
-        if node.get("type") == "policy" or "observe" in node:
+        if observes_sources(node):
             node["observe"] = selected
     if "ROBOLOOM_VIDEO_CODEC" in env:  # the parent's choice, None included
         tree["recorder"]["video_codec"] = json.loads(env["ROBOLOOM_VIDEO_CODEC"])

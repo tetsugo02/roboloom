@@ -88,10 +88,10 @@ FILTERED = "action.filtered"  # 1 when a hook changed any command in the row
 
 
 def records_filtered(cfg: RobotConfig) -> bool:
-    """Decide from YAML alone, without importing a hook or policy factory."""
+    """Decide from YAML alone, without importing a hook or policy factory. Whichever
+    controller class takes hooks counts, a subclass of the policy's included."""
     return any(
-        c.cfg.get("type") == "policy"
-        and any(entry.get("writes") for entry in c.cfg.get("hooks", []))
+        c.accepts_hooks and any(entry.get("writes") for entry in c.cfg.get("hooks", []))
         for c in cfg.controllers.values()
     )
 
