@@ -65,7 +65,7 @@ Only the keys in this table are allowed at the top level; any other key is refus
 | --- | --- | --- | --- | --- |
 | `repo_id` | text | required | — | The dataset's `namespace/name`; the enabled options' `dataset` names are appended |
 | `output` | path | required | — | Where the dataset is saved; the options' `dataset` names are appended |
-| `dataset_fps` | number | required | Hz | Row rate of the dataset; at most each follower's `control_hz` |
+| `dataset_fps` | integer | required | Hz | Row rate of the dataset; at most each follower's `control_hz`. `15.0` is read as 15; a fraction such as `12.5` is refused at load |
 | `mode` | text | `hardware` | — | `hardware` or `mock`; the CLI's `--mock` and the Python API's `mock=` take precedence |
 | `trackers` | `{name: path}` | `{}` | — | Tracking systems ([Inputs](inputs.md#trackers)) |
 | `inputs` | `{name: path}` | `{}` | — | Input devices ([Inputs](inputs.md)) |

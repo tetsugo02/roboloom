@@ -65,7 +65,7 @@ node YAMLのpathと `output` は設定fileのdirectoryが基準です．option�
 | --- | --- | --- | --- | --- |
 | `repo_id` | 文字列 | 必須 | — | datasetの `namespace/name`．有効なoptionの `dataset` が末尾に付く |
 | `output` | path | 必須 | — | datasetの保存先．optionの `dataset` が末尾に付く |
-| `dataset_fps` | 数値 | 必須 | Hz | datasetの行の周期．各followerの `control_hz` 以下 |
+| `dataset_fps` | 整数 | 必須 | Hz | datasetの行の周期．各followerの `control_hz` 以下．`15.0` は15として読み，`12.5` のような端数は読み込み時に拒否する |
 | `mode` | 文字列 | `hardware` | — | `hardware` か `mock`．CLIの `--mock` とPython APIの `mock=` が優先する |
 | `trackers` | `{name: path}` | `{}` | — | 追跡system（[入力](inputs.md#trackers)） |
 | `inputs` | `{name: path}` | `{}` | — | 入力機器（[入力](inputs.md)） |

@@ -128,6 +128,8 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 同じdatasetに次のepisodeを追記できます．再開時はFPSとfeatureの互換性を検査します．記録するfeatureを変えるoptionには `dataset` を付け，datasetを分けます（[起動option](../reference/configuration/index.md#launch-options)）．
 
+以前の版が小数の `dataset_fps` から作ったdatasetは，`meta/info.json` に `"fps": 15.0` が残っていて，LeRobotが動画を保存できません．recorderはこのdatasetへの動画の追記を拒否し，直し方（`"fps": 15`）を示します．動画のないdatasetには，今までどおり追記できます．
+
 ## 保存したepisodeの扱い { #saved-episodes }
 
 - 保存が完了すると，そのepisodeのfileを閉じます．保存済みと報告されたepisodeは，そのあとprocessが強制終了されても読めます．

@@ -5,7 +5,7 @@
 ```yaml
 repo_id: local/rakuda2
 output: datasets/rakuda2        # relative to this file
-dataset_fps: 15
+dataset_fps: 15                 # a whole number; 12.5 is refused at load
 # mode: hardware                # default; `mode: mock` also valid; --mock / mock= win
 inputs:
   leader: nodes/leader.yaml

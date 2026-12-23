@@ -128,6 +128,8 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 You can append further episodes to the same dataset. On resume, FPS and feature compatibility are checked. Give an option that changes the recorded features a `dataset`, so it gets a dataset of its own ([Launch options](../reference/configuration/index.md#launch-options)).
 
+A dataset created by an earlier version from a decimal `dataset_fps` has `"fps": 15.0` in `meta/info.json`, and LeRobot cannot save its videos. The recorder refuses to append videos to it and shows the edit to make (`"fps": 15`). A dataset without videos is appended to as before.
+
 ## What happens to a saved episode { #saved-episodes }
 
 - A completed save closes the episode's files. Once reported as saved, the episode stays readable even if the process is killed afterwards.

@@ -44,6 +44,16 @@ def positive(value: object, name: str) -> float:
     return value
 
 
+def whole(value: object, name: str) -> int:
+    """A rate that LeRobot takes only as an int: `15.0` in YAML is 15, 12.5 is refused."""
+    number = positive(value, name)
+    if number != int(number):
+        raise ValueError(
+            f"{name}: expected a whole number of frames per second, not {value}"
+        )
+    return int(number)
+
+
 def identity(value: object, name: str) -> str:
     if not isinstance(value, str) or not value or value.startswith("SET_"):
         raise ValueError(f"{name}: explicit device identity required")

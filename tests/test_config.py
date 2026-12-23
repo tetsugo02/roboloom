@@ -1,9 +1,10 @@
 from copy import deepcopy
 
 import pytest
-from conftest import TEMPLATE, rakuda2_tree
+from conftest import TEMPLATE, mock_project, rakuda2_tree
 
-from roboloom.config import parse_config, read_config
+from roboloom.config import load_config, parse_config, read_config
+from roboloom.errors import ConfigError
 from roboloom.recording import features
 from roboloom.runtime.flow import build_flow
 
@@ -28,6 +29,26 @@ def test_validate_rejects_duplicate_devices_and_bad_mapping():
         next(x for x in flow["nodes"] if x["id"] == "follower")["restart_policy"]
         == "never"
     )
+
+
+def test_dataset_fps_is_a_whole_number(tmp_path):
+    """LeRobot writes videos at a whole rate only: 15.0 is 15, 12.5 is refused at load."""
+    path = mock_project(tmp_path) / "config.yaml"
+    text = path.read_text()
+
+    def load(value: str):
+        path.write_text(text.replace("dataset_fps: 15", f"dataset_fps: {value}"))
+        return load_config(path).dataset_fps
+
+    assert load("15.0") == 15 and type(load("15.0")) is int
+    assert type(load("15")) is int
+    with pytest.raises(
+        ConfigError, match="dataset_fps: expected a whole number.*, not 12.5"
+    ):
+        load("12.5")
+    for value in ("true", "0", "-15", ".nan", ".inf", "'15'", "null"):
+        with pytest.raises(ConfigError, match="dataset_fps: expected positive"):
+            load(value)
 
 
 def test_unknown_types_and_dangling_references_fail_before_opening_devices():

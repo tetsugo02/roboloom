@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ..core.checks import whole
 from ..core.protocol import Envelope
 from ..errors import ConfigError
 from . import episodes, journal, manifest, spool
@@ -50,7 +51,7 @@ from .schema import (
     records_filtered,
     records_intervention,
 )
-from .video import normalize_video_codec, video_encoder
+from .video import normalize_video_codec, video_encoder, video_keys
 
 if TYPE_CHECKING:
     from ..config import RobotConfig
@@ -148,6 +149,7 @@ class EpisodeRecorder:
         ).LeRobotDataset
 
         cfg = self.cfg
+        fps = whole(cfg.dataset_fps, "dataset_fps")  # a cfg built without parse_config
         root = Path(cfg.output).resolve()
         expected = features(cfg)
         new = not (root / "meta" / "info.json").exists()
@@ -167,7 +169,7 @@ class EpisodeRecorder:
                         old, value = list(old), list(value)
                     if old != value:
                         differences.append(f"{name}.{key}: {old!r} -> {value!r}")
-            for key, value in (("fps", cfg.dataset_fps), ("robot_type", cfg.robot)):
+            for key, value in (("fps", fps), ("robot_type", cfg.robot)):
                 if info.get(key) != value:
                     differences.append(f"{key}: {info.get(key)!r} -> {value!r}")
             signature = self._audio_signature()
@@ -182,6 +184,13 @@ class EpisodeRecorder:
                     + "\n".join(differences)
                     + "\nSet another repo_id and output; existing data was not changed."
                 )
+            if isinstance(info["fps"], float) and video_keys(cfg):
+                # equal to `fps` above, but no video can be written at a float rate
+                raise ValueError(
+                    f"the dataset's fps is written as a decimal, and its videos cannot "
+                    f'be saved: change "fps": {info["fps"]} to "fps": {fps} in '
+                    f"{root / 'meta' / 'info.json'}, then record again"
+                )
             # a save an earlier process did not finish, and frames it left staged
             self.recovered = journal.recover(root) or self.recovered
             journal.clean(root)
@@ -194,7 +203,7 @@ class EpisodeRecorder:
         else:
             self.dataset = LeRobotDataset.create(
                 repo_id=cfg.repo_id,
-                fps=cfg.dataset_fps,
+                fps=fps,
                 features=expected,
                 root=root,
                 robot_type=cfg.robot,
