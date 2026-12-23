@@ -89,6 +89,99 @@ followerは `type: rakuda2_follower`，操作入力（`leader` の役割）はRa
 - 画像featureが変わるため，`digit` の有無でdatasetが分かれます．RealSenseだけの既存datasetへDIGITのepisodeは追記しません．
 - `viewer` は記録するfeatureもdataset名も変えず，どのoptionとも併用できます．利用には `viz` extraが必要です（[Live viewer（viewer）](../../reference/configuration/viewer.md)）．
 
+## 関節の一部だけを使う <span class="status status--mock">模擬のみ</span> { #joint-subset }
+
+既定では，followerもleaderも，いつも17関節をすべて使います．datasetの形を変えずに片腕だけを動かすなら，`type: parts` のcontrollerで足ります（[parts](../../reference/configuration/controllers.md#parts)）．`action` と `observation.state` は17要素のままで，動かさない関節はその場に保たれます．関節を制御とdatasetから外すには，使う関節の名前を `joints` に書きます．
+
+このとき，followerには `unused` も必要です．使わない関節をどうするかを書きます．腕に力が入ったままか，ぶら下がるかを決めるkeyなので，既定値はありません．
+
+| `unused` | 起動時 | 動作中 | `release` |
+| --- | --- | --- | --- |
+| `hold` | 使わない関節の測った位置を目標にしてから，17関節すべてにtorqueを入れる．目標を受け付けないmotorがあれば起動を拒否する | 使わない関節の目標は変えない．`home` でも動かない．17個のmotorのどれかにhardware errorか過熱があれば `FAULT` にする（`health`） | **17関節すべて** のtorqueが切れる．**両腕を支える** |
+| `torque_off` | 使わない関節のどれかにtorqueが入っていれば起動を拒否する | 使わない関節には何も書かない．腕は先に下ろしておく．胴体は回り，頭は下がりうる | 使う関節のtorqueが切れる |
+
+templateのfileを基にしたfollowerのfileを書き，起動optionで選びます．記録するfeatureが変わるので，optionには専用の `dataset` が必要です．下の `limits` と `max_current_mA` はtemplateの値です．**自分の `nodes/follower.yaml` の値を写してください**．
+
+```yaml
+# nodes/follower_right.yaml: the right arm and its gripper
+extends: follower.yaml
+without: [limits]
+joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw, r_arm_grip]
+unused: hold
+motor_ids: [1, 3, 5, 7, 9, 11, 31]
+health:
+  max_current_mA: [3500, 3500, 2000, 2000, 2000, 2000, 400]
+limits:
+- {name: r_arm_sh_pitch1, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_sh_roll, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_sh_pitch2, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_el_yaw, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_wr_roll, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_wr_yaw, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_grip, min: 0, max: 2600, max_speed: 3072, max_jump: 300}
+```
+
+```yaml
+# config.yaml
+options:
+  right_arm:
+    help: only the right arm; the other joints are held
+    conflicts: [bilateral, pika]
+    set:
+      followers.follower: nodes/follower_right.yaml
+    dataset: right-arm
+  right_leader:
+    help: with right_arm, a leader of the right arm only
+    requires: [right_arm]
+    conflicts: [gravity, policy]
+    set:
+      inputs.leader: nodes/leader_right.yaml
+    dataset: right-leader
+```
+
+- `action`，`observation.state`，`observation.effort` は，使う関節の分だけの要素になります．方策の `infer` が返す1手も同じです（この例では `[7]`，まとめた行動なら `[H, 7]`）．
+- `motor_ids`，`limits`，`health.max_current_mA`，`control` には，使う関節の分だけをrobotの並びの順に書きます．`registers` は17個のmotorすべてが対象です．起動のたびに全部のEEPROMを照合し，`roboloom commission` も全部を扱います．
+- roboloomが自分からtorqueを切ることはありません．そのため，`hold` で終えたsessionの後は，`unused: torque_off` の起動を拒否します．腕を支えて，17関節の構成で一度起動して `release` するか，motorの電源を切ってください．
+- `unused: hold` で保持する関節の電流は検査しません．`max_current_mA` にその関節の値がないためです．
+- `unused: hold` では，起動のたびに測った位置を目標にします．荷重のかかる関節は目標より少し下がった位置で測られるので，起動を重ねると少しずつ下がることがあります．
+- 使わない関節の角度はdatasetに入りません．胴体と頭はcameraの視野を決めます．sessionの前に毎回同じ姿勢にするか，`joints` に残してください．
+- `control` は `unused: hold` と併用できません．
+- `torque: false` ではどの関節にもtorqueを入れません．`unused: hold` と書いても保持しません．
+- `parts` のcontrollerが動かせるのは，関節がすべて使われている部分だけです．
+
+controllerのfileは，17関節の構成と共通です．`home.pose` の姿勢がfollowerの使う関節と違うときと，`couplings` が外した関節を使うときは，読み込みを拒否します．一部の関節だけを使うときの値は，[実験file](../../reference/configuration/index.md#experiments) に書いてください．
+
+```yaml
+# configs/roboloom/right_arm.yaml
+robot: rakuda2
+options: [right_arm]
+nodes:
+  controllers.controller:
+    couplings: []
+    home: null
+```
+
+保存した姿勢は，保存したときの関節だけを持ちます．`roboloom capture-pose right_ready --experiment right_arm` で別の名前の姿勢を保存し，`home: null` を `home: {pose: ../poses/follower/right_ready.yaml}` に書き換えます．`home` のほかのkeyは，controllerのfileの値のままです．`home` は，外した関節を動かしません．方策では，`controllers.controller` の代わりに `controllers.policy` に書きます（`couplings` は書きません）．
+
+17関節のleaderでも，このfollowerを動かせます．`observation.leader` は17要素のままです．leaderにも `joints` を書くと，その関節だけを記録します．leaderに `unused` はありません．使わない関節には，起動時にtorqueが入っていてはならず，leaderがそれを保持することもありません．
+
+```yaml
+# nodes/leader_right.yaml
+extends: leader.yaml
+without: [control]
+joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw, r_arm_grip]
+motor_ids: [1, 3, 5, 7, 9, 11, 31]
+control:
+- group: right_arm
+  law: free
+  joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw]
+- group: trigger
+  law: spring
+  joints: [r_arm_grip]
+  rest: 2500
+  goal_current_mA: 30
+```
+
 ## bilateral（実機未検証）
 
 option `bilateral` は，followerが受けた外力をleaderへ返す組み合わせです．実機では確かめていません．模擬の試験だけを通しています．

@@ -82,7 +82,7 @@ outdated, run `uv run roboloom skills install --force`.
 | --- | --- | --- |
 | Rakuda2 follower + Rakuda-mini leader (`joint` controller), gravity-compensated leader | Hardware-verified | [robots/rakuda2.md](references/robots/rakuda2.md) |
 | RealSense RGB (`realsense_rgb`), DIGIT (`digit`) | Hardware-verified | [sensors.md](references/sensors.md) |
-| Leader joint locking (`law: position`), `couplings`, `home` moves | Mock only | [robots/rakuda2.md](references/robots/rakuda2.md) |
+| Leader joint locking (`law: position`), `couplings`, `home` moves, using only some joints (`joints`, `unused`) | Mock only | [robots/rakuda2.md](references/robots/rakuda2.md) |
 | Own policies (`type: policy`): inference and intervention (`policy`, `policy_teleop`) on Rakuda2 | Hardware-verified | [policy.md](references/policy.md) |
 | Hold selected follower joints during policy teleoperation (`teleop_hold`) | Mock only | [policy.md](references/policy.md) |
 | Sync an actuated leader before policy takeover (`teleop_sync`) | Mock only | [policy.md](references/policy.md#leader-sync) |

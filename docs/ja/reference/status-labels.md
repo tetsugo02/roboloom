@@ -22,6 +22,7 @@
 | [`pickup_blend_s`](configuration/controllers.md#joint) | <span class="status status--mock">Mock only</span> |
 | [`teleop_sync`](../policy/intervention.md#teleop-sync) | <span class="status status--mock">Mock only</span> |
 | Rakuda2 の teleop 収集 | <span class="status status--verified">Hardware-verified</span> |
+| [Rakuda2の関節の一部だけを使う構成](../robots/rakuda2/index.md#joint-subset)（`joints`，`unused`） | <span class="status status--mock">Mock only</span> |
 | 重力補償 | <span class="status status--verified">Hardware-verified</span> |
 | DIGIT を含む収集 | <span class="status status--verified">Hardware-verified</span> |
 | [DIGIT の継ぎ目のある frame への対策](../sensors/digit.md#row-seam)（`seam_check`，`recover_after`，`warmup_frames`） | <span class="status status--mock">Mock only</span> |

@@ -18,6 +18,7 @@ Rakuda2のleader arm（Rakuda-mini）です．関節名と単位（`dynamixel_co
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `port` | 文字列 | 必須 | — | U2D2のport（`/dev/serial/by-id/...`） |
+| `joints` | 関節名のリスト | 17関節すべて | — | 使う関節．robotの並びの順に書く（[関節の一部だけを使う](../../robots/rakuda2/index.md#joint-subset)）．`motor_ids` と `control` はこの関節の分だけになる．ほかの関節にtorqueが入っていれば起動を拒否する．leaderがほかの関節を保持することはない <span class="status status--mock">模擬のみ</span> |
 | `motor_ids` | 整数のリスト | 必須 | — | 関節の順のmotor ID．[Rakuda2 follower](followers.md#rakuda2-follower) と同じ決まった並び |
 | `registers` | mapping | 必須 | — | 起動時に照合するEEPROMの値．項目は [Rakuda2 follower](followers.md#rakuda2-follower) と同じ |
 | `control` | リスト | — | — | 関節groupごとの制御則（[control](control.md)）．書かなければ読むだけ |

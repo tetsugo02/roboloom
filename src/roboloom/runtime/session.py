@@ -660,9 +660,15 @@ class Session:
         devices = {**self._actuated_traits(), **self.torqued}
         if not devices:
             return "nothing has torque"
-        return precautions(devices) or (
+        note = precautions(devices) or (
             f"{', '.join(devices)} neither falls nor lets go without torque"
         )
+        for name in self.torqued:  # joints outside the configuration, held stiff
+            if held := self.cfg.followers[name].held_joints:
+                note += (
+                    f"; {name} also lets go of the joints it holds: {', '.join(held)}"
+                )
+        return note
 
     def close(self, timeout: float = 15.0, *, release: bool | None = None) -> None:
         """Discard unfinished recording, drain accepted saves, then close the dataflow.

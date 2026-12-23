@@ -93,7 +93,7 @@ couplings:
 
 With a `type: parts` controller, a follower with many joints, such as Rakuda2 (17 joints on one bus), can be driven by several inputs, each with its own joints: a hand-held device per arm, or a leader for one arm only. The follower still gets one command from one controller, so its safety checks, the recorded `action` and the dataset do not change. This has been checked with mock devices only.
 
-A follower names its parts ([the follower's `parts`](followers.md#parts)).
+A follower names its parts ([the follower's `parts`](followers.md#parts)). To leave joints out of the dataset too, use the follower's `joints` ([Rakuda2](../../robots/rakuda2/index.md#joint-subset)).
 
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |

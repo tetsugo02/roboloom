@@ -36,14 +36,16 @@
 
 ## rakuda2_follower { #rakuda2-follower }
 
-Rakuda2の17関節（1本のDynamixel bus）です．単位は `dynamixel_count`，力の量は `currents_mA`（mA）です．部分は `body`（胴体と頭），`right_arm`，`right_gripper`，`left_arm`，`left_gripper` です．
+Rakuda2の17関節（1本のDynamixel bus）です．単位は `dynamixel_count`，力の量は `currents_mA`（mA）です．部分は `body`（胴体と頭），`right_arm`，`right_gripper`，`left_arm`，`left_gripper` です．`joints` があるときは，関節がすべて使われている部分だけです．
 
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `port` | 文字列 | 必須 | — | U2D2のport（`/dev/serial/by-id/...`） |
-| `motor_ids` | 整数のリスト | 必須 | — | 関節の順のmotor ID．決まった並び `[27, 28, 29, 1, 3, 5, 7, 9, 11, 31, 2, 4, 6, 8, 10, 12, 30]` と一致すること |
+| `joints` | 関節名のリスト | 17関節すべて | — | 使う関節．robotの並びの順に書く（[関節の一部だけを使う](../../robots/rakuda2/index.md#joint-subset)）．`motor_ids`，`limits`，`health.max_current_mA`，`control` はこの関節の分だけになる．`registers` は17個のmotorすべてが対象のまま <span class="status status--mock">模擬のみ</span> |
+| `unused` | `hold` か `torque_off` | `joints` が関節を外すとき必須．それ以外では拒否 | — | 使わない関節をどうするか．`hold`：torqueを入れ，起動時の位置に保つ．`torque_off`：torqueが先に切れていること．入っていれば起動を拒否し，何も書かない <span class="status status--mock">模擬のみ</span> |
+| `motor_ids` | 整数のリスト | 必須 | — | 関節の順のmotor ID．決まった並び `[27, 28, 29, 1, 3, 5, 7, 9, 11, 31, 2, 4, 6, 8, 10, 12, 30]` と一致すること．`joints` があれば，その関節のIDをこの順に書く |
 | `registers` | mapping | 必須 | — | 起動時に照合するEEPROMの値（下の表）．値が違うと起動しない |
-| `control` | リスト | — | — | 関節groupごとの制御則（[control](control.md)）．書かなければ位置の目標だけを送る |
+| `control` | リスト | — | — | 関節groupごとの制御則（[control](control.md)）．書かなければ位置の目標だけを送る．`unused: hold` とは併用できない |
 | `bus_watchdog_ms` | 整数か `null` | — | ms | DynamixelのBus Watchdog．電流制御の制御則には実機で必須 |
 | `kinematics` | mapping | `{}` | — | `right_arm`，`left_arm` から関節の対応表（`roboloom calibrate-joints` の出力）へ．姿勢を指令するcontroller（`pose_ik`）が使う |
 

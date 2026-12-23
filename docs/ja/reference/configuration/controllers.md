@@ -93,7 +93,7 @@ couplings:
 
 `type: parts` のcontrollerを使うと，Rakuda2（1本のbusに17関節）のように関節の多いfollowerを，複数の入力で，それぞれ別の関節について動かせます．腕ごとに手持ちのdeviceを使う，片腕だけleaderで動かす，といった構成です．followerが受け取る指令は，今までどおり1つのcontrollerからの1本です．安全の検査，記録する `action`，datasetは変わりません．確かめたのは模擬のdeviceだけです．
 
-followerは自分の部分に名前を付けます（[followerの `parts`](followers.md#parts)）．
+followerは自分の部分に名前を付けます（[followerの `parts`](followers.md#parts)）．関節をdatasetからも外すには，followerの `joints` を使います（[Rakuda2](../../robots/rakuda2/index.md#joint-subset)）．
 
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |

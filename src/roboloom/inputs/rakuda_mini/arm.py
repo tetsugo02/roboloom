@@ -17,6 +17,7 @@ from ...robots.rakuda2.spec import (
     expected_registers,
     mock_modes,
     open_rakuda_bus,
+    used_joints,
 )
 from ..base import JointInput
 
@@ -25,6 +26,7 @@ class RakudaMini(JointInput):
     keys = (
         "type",
         "poll_hz",
+        "joints",
         "control",
         "bus_watchdog_ms",
         "port",
@@ -37,13 +39,16 @@ class RakudaMini(JointInput):
     mock_motion: MockMotion | None = None  # of the mock bus only; None: it stays still
 
     def __init__(self, name: str, cfg: dict):
-        super().__init__(name, cfg, JOINTS, UNIT)
+        super().__init__(name, cfg, used_joints(cfg, name), UNIT)
         check_motor_ids(cfg, name)
         expected_registers(cfg, name)
         self.port = identity(cfg.get("port"), f"{name}.port")
         if cfg.get("mock_motion") is not None:
             self.mock_motion = parse_mock_motion(
-                cfg["mock_motion"], JOINTS, f"{name}.mock_motion", self._held_joints()
+                cfg["mock_motion"],
+                self.joint_names,
+                f"{name}.mock_motion",
+                self._held_joints(),
             )
 
     def _held_joints(self) -> set[str]:
@@ -60,7 +65,8 @@ class RakudaMini(JointInput):
     def expected_eeprom(
         self,
     ) -> tuple[list[str], list[int], dict[str, dict[str, float]]]:
-        """Joints, motor IDs and the EEPROM values `roboloom commission` writes."""
+        """Joints, motor IDs and the EEPROM values `roboloom commission` writes: of all 17
+        motors, since the start checks those of unused joints too."""
         return list(JOINTS), list(MOTOR_IDS), expected_registers(self.cfg, self.name)
 
     def current_limits_mA(self) -> dict[str, float]:
@@ -72,5 +78,7 @@ class RakudaMini(JointInput):
     def open_bus(self, mock: bool) -> JointBus:
         if mock and self.mock_motion is not None:  # never on hardware
             modes = mock_modes(self.cfg, self.name)
-            return MockBus(dimension=len(JOINTS), modes=modes, motion=self.mock_motion)
+            return MockBus(
+                dimension=len(self.joint_names), modes=modes, motion=self.mock_motion
+            )
         return open_rakuda_bus(self.port, mock, RAKUDA_MINI_MODELS, self.cfg, self.name)

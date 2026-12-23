@@ -127,6 +127,9 @@ class Follower:
     # Named groups of joints several controllers can drive separately (`type: parts`),
     # e.g. the arms of a two-armed robot on one bus; the YAML's `parts:` adds more.
     PARTS: ClassVar[dict[str, tuple[str, ...]]] = {}
+    # Joints the robot has that this configuration does not use but keeps stiff: `release`
+    # lets go of them too, so the operator is told (`Session.release_note`).
+    held_joints: tuple[str, ...] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -180,13 +183,17 @@ class Follower:
     def device_ids(self) -> tuple[str, ...]:
         return ()
 
+    def model_parts(self) -> dict[str, tuple[str, ...]]:
+        """The model's own parts with this configuration (`PARTS`)."""
+        return dict(self.PARTS)
+
     def parts(self) -> dict[str, tuple[str, ...]]:
         """Part name -> its joints: the model's `PARTS` and the YAML's `parts:`
         ({name: [joints]}). A follower without parts is driven as a whole only."""
         extra = self.cfg.get("parts") or {}
         if not isinstance(extra, dict):
             raise TypeError(f"{self.name}.parts: a mapping of part name to joints")
-        out = dict(self.PARTS)
+        out = self.model_parts()
         for part, joints in extra.items():
             out[str(part)] = names(joints, f"{self.name}.parts.{part}")
         for part, joints in out.items():
