@@ -417,6 +417,7 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
     #recording { height: auto; }
     .field-label { margin-top: 1; color: $text-muted; }
     #task { width: 1fr; }
+    #task-hint { color: $warning; }
     #numbers { height: auto; }
     #numbers > Vertical { width: 1fr; height: auto; }
     #numbers > Vertical:first-of-type { margin-right: 2; }
@@ -551,6 +552,9 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
                     yield Label("Task (stored with every frame)", classes="field-label")
                     yield Input(
                         self.plan.task, placeholder="e.g. pick up the cup", id="task"
+                    )
+                    yield Static(
+                        "without a task the episodes are not saved", id="task-hint"
                     )
                     with Horizontal(id="numbers"):
                         with Vertical():
@@ -767,6 +771,9 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
                 why.display = bool(reason)
             plan = self._read()
             self.query_one("#recording").display = plan.mode in ("record", "infer")
+            self.query_one("#task-hint").display = (
+                plan.mode == "infer" and not plan.task.strip()
+            )
             self._sync_home(plan)
             self.query_one("#confirm").display = plan.mode in ("record", "infer")
             self.query_one("#summary", Static).update(self._summary(plan))

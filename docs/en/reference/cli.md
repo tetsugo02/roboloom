@@ -234,7 +234,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--home [NAME]` | flag or pose name | off | Move to the policy's default poses or the named pose before every episode ([policy home](../policy/run.md#home)). On a TTY the first move uses the same confirmation as [`record --home`](#record) <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | the YAML's `factory` | The callable returning the policy |
 | `--policy-kwargs JSON` | JSON object | the YAML's `kwargs` | Replaces the factory arguments. Use `{}` to pass no arguments. <span class="status status--mock">Mock only</span> |
-| `--task TEXT` | str | — | Task given to the policy; with it, runs are saved |
+| `--task TEXT` | str | — | Task given to the policy; with it, runs are saved. Without it the run starts with `episodes are not saved: give --task (or task: in the experiment) to keep them` <span class="status status--mock">Mock only</span> |
 | `--confirm` | flag | off | Same prompt as [`record --confirm`](#record). Requires a task from `--task` or the experiment file. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen. The launch line shows the factory or server address and any overridden kwargs. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |

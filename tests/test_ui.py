@@ -1,13 +1,14 @@
 import json
 import sys
 import time
+from argparse import Namespace
 from unittest.mock import Mock, call
 
 import pytest
 from conftest import make_fake_session, mock_project
 from rich.console import Console
 
-from roboloom.cli import _plain_loop, main
+from roboloom.cli import _plain_loop, _start, main
 from roboloom.config import load_config
 from roboloom.controllers.joint import JointController
 from roboloom.core.protocol import Envelope, Publisher
@@ -16,8 +17,9 @@ from roboloom.runtime.node import COMMANDS
 from roboloom.runtime.session import EpisodeResult, Session, SessionError
 from roboloom.ui import record as record_ui
 from roboloom.ui.client import SessionClient
+from roboloom.ui.launcher import LaunchPlan
 from roboloom.ui.live import LineEditor
-from roboloom.ui.models import NodeSnapshot
+from roboloom.ui.models import NOT_SAVED, NodeSnapshot
 from roboloom.ui.presenters import present
 from roboloom.ui.record import record
 from roboloom.ui.render import RENDERERS, describe_report, render
@@ -223,6 +225,29 @@ def test_plain_infer_reports_steps_of_the_current_episode(
     assert any(line.startswith("episode 1/1  step 0/3") for line in lines)
     assert any(line.startswith("episode 1/1  step 2/3") for line in lines)
     assert "ended by time at 2/3 steps" in lines
+
+
+@pytest.mark.parametrize("task", ["", " ", "pick"])
+def test_plain_infer_without_a_task_says_that_nothing_is_saved(
+    tmp_path, monkeypatch, capsys, task
+):
+    session = make_fake_session(tmp_path, close=Mock())
+    monkeypatch.setattr(Session, "launch", Mock(return_value=session))
+    monkeypatch.setattr(session, "wait_ready", Mock())
+    run = Mock(side_effect=lambda name, *_, **__: EpisodeResult(name, False, 2))
+    monkeypatch.setattr(session, "record", run)
+    plan = LaunchPlan(mode="infer", task=task, seconds=1, episodes=2)
+    _start(Namespace(), session.cfg, plan, live=False, reselect=False)
+
+    out = capsys.readouterr().out
+    named = task.strip() or "inference"
+    assert run.call_count == 2 and run.call_args.args[0] == named
+    if task.strip():
+        assert NOT_SAVED not in out
+    else:
+        assert out.count(NOT_SAVED) == 1
+        assert out.index(NOT_SAVED) < out.index("episode 1/2: recording")
+        assert "give --task" in NOT_SAVED
 
 
 def text_of(renderable) -> str:

@@ -25,7 +25,14 @@ from roboloom.recording.episodes import check_label
 from roboloom.runtime.session import EpisodeResult, Session, SessionError
 from roboloom.ui.backend import RecordingPlan, SessionBackend
 from roboloom.ui.client import SessionClient
-from roboloom.ui.models import Closed, HomeOption, LogEvent, Notice, Snapshot
+from roboloom.ui.models import (
+    NOT_SAVED,
+    Closed,
+    HomeOption,
+    LogEvent,
+    Notice,
+    Snapshot,
+)
 from roboloom.ui.record import record
 from roboloom.ui.tuning_backend import TuningBackend
 
@@ -792,6 +799,29 @@ def test_timed_recording_progress_and_policy_save_choice(tmp_path, save: bool):
             )
         )
         assert session.started == ["task"] * 3
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("recording", "saves"),
+    [
+        (None, True),
+        (RecordingPlan("task", 0.01), True),
+        (RecordingPlan("inference", 0.01, save=False), False),
+    ],
+)
+def test_a_run_that_saves_nothing_says_so_from_the_start(tmp_path, recording, saves):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, mode="infer", recording=recording)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        warnings = [n for n in notices.items if n == LogEvent(NOT_SAVED, "warn")]
+        assert len(warnings) == (0 if saves else 1)
+        shown = [n.saves for n in notices.items if isinstance(n, Snapshot)]
+        assert set(shown) == {saves}  # from the first snapshot, before the launch
     finally:
         backend.shutdown()
 

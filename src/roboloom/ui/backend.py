@@ -32,6 +32,7 @@ from ..runtime.session import (
 )
 from .home import home_details
 from .models import (
+    NOT_SAVED,
     Capabilities,
     Closed,
     LogEvent,
@@ -81,6 +82,7 @@ class SessionBackend:
         """`reselect`: the quit dialog also offers to close and choose the launch options
         again (the run then ends with the outcome "reselect")."""
         self.launch, self.mode, self.recording = launch, mode, recording
+        self._saves = recording is None or recording.save
         self.reselect = reselect
         self._reselected = False
         self.session: Session | None = None
@@ -121,6 +123,8 @@ class SessionBackend:
             raise RuntimeError("backend already started")
         self._publish = publish
         publish(self._snapshot())
+        if not self._saves:
+            self._log(NOT_SAVED, "warn")
         emergency = threading.Thread(target=self._emergency_loop, name="operator-estop")
         worker = threading.Thread(target=self._work, name="operator-session")
         self._threads = [worker, emergency]
@@ -147,6 +151,7 @@ class SessionBackend:
                         Operation("quit", "Quit", confirmation="quit"),
                     ),
                     state="launching",
+                    saves=self._saves,
                 )
             status = session.status()
             failed = session.failed_nodes()
@@ -404,6 +409,7 @@ class SessionBackend:
                 home_moves=home_moves,
                 quality=self._quality,
                 home_prompt=self._home_prompt if not self._busy else None,
+                saves=self._saves,
             )
 
     @staticmethod

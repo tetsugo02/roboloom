@@ -30,6 +30,7 @@ from ..runtime.session import (
 )
 from .home import home_details
 from .live import KeyReader
+from .models import NOT_SAVED
 from .render import command_line
 
 KEYS = ("Enter: start", "h: home", "q: discard and quit", "e: emergency stop")
@@ -62,10 +63,15 @@ def record(
     steps: int | None = None,
     *,
     confirm: bool = False,
+    saves: bool = True,
 ) -> list[EpisodeResult]:
     """Run `episodes` episodes of `seconds`; `keep`, `home` and `steps` as in
-    `Session.record`. In plain mode, `confirm` asks before each save."""
-    if session.screen is None or not sys.stdin.isatty():
+    `Session.record`. In plain mode, `confirm` asks before each save. `saves=False`
+    says at the start that the episodes are not saved; `keep` is what discards them."""
+    plain = session.screen is None or not sys.stdin.isatty()
+    if not saves:
+        print(NOT_SAVED, flush=True) if plain else session.note(NOT_SAVED, "warn")
+    if plain:
         return _plain(session, task, seconds, episodes, keep, home, steps, confirm)
     if confirm:
         raise ValueError("confirm is unavailable on the Session key screen")

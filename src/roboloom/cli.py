@@ -1029,6 +1029,9 @@ def _start(
         from .runtime.session import steps_timeout
 
         plan = replace(plan, seconds=steps_timeout(cfg, steps))
+    # a task names an `infer` run and keeps it; without one nothing is saved
+    saves = plan.mode != "infer" or bool(plan.task.strip())
+    task = plan.task if saves else "inference"
     if live:
         from .ui.app import run_backend
         from .ui.backend import RecordingPlan, SessionBackend
@@ -1036,10 +1039,10 @@ def _start(
         recording = None
         if plan.mode in ("record", "infer"):
             recording = RecordingPlan(
-                plan.task or "inference",
+                task,
                 plan.seconds,
                 plan.episodes,
-                save=plan.mode == "record" or bool(plan.task),
+                save=saves,
                 home=home,
                 steps=steps,
                 confirm=plan.confirm,
@@ -1103,16 +1106,16 @@ def _start(
                     else ""
                 )
                 print(f"policy: {target}{arguments}", flush=True)
-            # a task names the run and keeps it; without one nothing is saved
             record(
                 session,
-                plan.task or "inference",
+                task,
                 plan.seconds,
                 plan.episodes,
-                keep=lambda _: bool(plan.task),
+                keep=lambda _: saves,
                 home=home,
                 steps=steps,
                 confirm=plan.confirm,
+                saves=saves,
             )
         else:
             _plain_loop(session)

@@ -88,6 +88,7 @@ for checkpoint in checkpoints:  # absolute paths
 - Set `rate_hz` to the `dataset_fps` of the dataset the policy was trained on. Raising `rate_hz` to command faster would use up the actions faster than in training.
 - By default no command is sent during `infer` (synchronous; see [Asynchronous inference](async.md#asynchronous-inference)). When inference takes longer than `command_deadline_ms`, the followers go to HOLD and wait. The controller's row on the screen shows the inference time (`infer_ms`, `infer_max_ms`).
 - Between two actions, interpolated targets are sent ([Action interpolation](async.md#interpolation)).
+- `roboloom infer` saves its episodes only with `--task` (or `task:` in the experiment). Without one, the run says so when it starts, the operator screen's state banner shows `NOT SAVED`, and the launcher shows a note under the empty task. <span class="status status--mock">Mock only</span>
 - With `--steps N --episodes M`, each episode counts its own policy actions from zero. If the time limit arrives first, progress reports the number reached in that episode. <span class="status status--mock">Mock only</span>
 - If the policy ends the episode on its own (for example, a follower stops reporting), the run discards it and shows the reason. The policy can start again in a new episode. A [teleop intervention](intervention.md#teleop) keeps the episode running and the step count advances again after handback. <span class="status status--mock">Mock only</span>
 

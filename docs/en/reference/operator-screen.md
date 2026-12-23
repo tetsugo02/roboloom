@@ -17,7 +17,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | Screen or field | Contents |
 | --- | --- |
 | Robot list | On the left the robots under `.roboloom/` with a `config.yaml` (with their dataset name and default options), on the right the highlighted robot's configuration (file, dataset name, and each option with its help, `requires`, conflicts, dataset name, and whether it is on by default). The cursor starts on the last robot |
-| Operation | Choose `run`, `record`, or `infer`. For `record` and `infer`, enter task, seconds, and episodes |
+| Operation | Choose `run`, `record`, or `infer`. For `record` and `infer`, enter task, seconds, and episodes. With `infer` and no task, a line under the field says that the episodes are not saved <span class="status status--mock">Mock only</span> |
 | Home controls | Check `Move home before every episode` and select a pose or keep the default. These controls appear for `record` and `infer` when the selected configuration has `home:` |
 | Ask to save or discard after every episode | For `record` and `infer`, enable per-episode save confirmation. The launcher remembers the choice <span class="status status--mock">Mock only</span> |
 | Options | The configuration's `options:` as cards with their `help` text (green when on, a yellow line and the reason when a conflict would turn one off). Ticking one also enables the options in its `requires` and unticks those in `conflicts`; unticking one also unticks the options that require it. The tooltip shows the reason for a conflict. Switching to `infer` enables the declared `policy` option. Switching back restores its selection from before `infer` <span class="status status--mock">Mock only</span> |
@@ -53,7 +53,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 
 | Area | Contents |
 | --- | --- |
-| Header and status banner | Three lines. The first shows robot and mode beside the red `[e] ESTOP` button. The second shows state and progress. During recording in `run`, it shows elapsed time, rows, saved episodes, and task. The third shows the `Driver: POLICY` or `Driver: LEADER` badge when applicable, warnings, and node indicators. `start` readiness appears in Operations |
+| Header and status banner | Three lines. The first shows robot and mode beside the red `[e] ESTOP` button. The second shows state and progress. During recording in `run`, it shows elapsed time, rows, saved episodes, and task. `NOT SAVED` marks an `infer` run without a task. The third shows the `Driver: POLICY` or `Driver: LEADER` badge when applicable, warnings, and node indicators. `start` readiness appears in Operations |
 | Status tab | The node list and details, side by side at widths of 100 columns or more; below that, use Details to inspect the selected node |
 | Policy row with `teleop_sync` | `teleop: syncing leader` shows signed distances for synced joints outside tolerance. `hold N s` counts down the remaining hold (`sync_hold_s`). `teleop sync timed out` appears if sync times out before pickup. [Leader sync](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
 | Policy row with `backend: server` | `disconnected` with the server's address while the server is gone. After the node has connected again, `policy server connected again: <describe()>` until the next `start`. [Restarting the server](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |

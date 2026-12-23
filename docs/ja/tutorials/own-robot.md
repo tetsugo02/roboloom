@@ -60,7 +60,7 @@ uv run roboloom infer lab_arm --mock --seconds 5 --plain --task hold
 uv run roboloom check-dataset lab_arm --mock
 ```
 
-- 1行目は保存しません（`discarded 'inference'`）．2行目は `--task` があるので保存します．
+- 1行目は保存しません．はじめに `episodes are not saved: ...`，終わりに `discarded 'inference'` と表示します．2行目は `--task` があるので保存します．
 - `check-dataset` で `episodes: 1` と `problems: none` を確かめます．
 
 ## 4. 実機につなぐ

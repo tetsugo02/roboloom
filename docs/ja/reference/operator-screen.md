@@ -17,7 +17,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 画面・欄 | 内容 |
 | --- | --- |
 | robotの一覧 | 左に `.roboloom/` の下で `config.yaml` を持つrobot（dataset名と既定で有効なoptionつき），右に選択中のrobotの設定（file，dataset名，各optionの説明・`requires`・競合・dataset名，既定で有効か）．前回のrobotにcursorがある |
-| Operation | `run`・`record`・`infer` から選ぶ．`record` と `infer` では task・seconds・episodes を入力する |
+| Operation | `run`・`record`・`infer` から選ぶ．`record` と `infer` では task・seconds・episodes を入力する．`infer` で task が空のときは，episode を保存しないことを入力欄の下に表示する <span class="status status--mock">模擬のみ</span> |
 | Home controls | `Move home before every episode` にチェックを入れ，姿勢を選ぶか既定の姿勢を使う．選択した設定に `home:` がある場合に `record` と `infer` で表示する |
 | Ask to save or discard after every episode | `record` と `infer` で，episodeごとの保存確認を有効にする．選択はlauncherに記憶される <span class="status status--mock">模擬のみ</span> |
 | Options | 設定の `options:` を `help` の説明付きのカードで並べる（有効は緑，競合で外れるものは黄の線と理由）．チェックを入れると `requires` のoptionも有効になり，`conflicts` のoptionは外れる．外すと，それを必要とするoptionも外れる．競合の理由はtooltipに出る．`infer` に切り替えると，定義済みの `policy` option が有効になる．別の操作へ切り替えると，`infer` を選ぶ前の状態に戻る <span class="status status--mock">Mock only</span> |
@@ -53,7 +53,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 
 | 領域 | 内容 |
 | --- | --- |
-| header と状態 banner | 3行で表示する．1行目は機体名と mode，赤い `[e] ESTOP` ボタン．2行目は状態と進捗で，`run` で記録中は経過時間・行数・保存済み episode 数・task を表示する．3行目は該当する場合の `Driver: POLICY` または `Driver: LEADER` badge，警告，node の状態を表示する．`start` の準備状態は Operations に表示する |
+| header と状態 banner | 3行で表示する．1行目は機体名と mode，赤い `[e] ESTOP` ボタン．2行目は状態と進捗で，`run` で記録中は経過時間・行数・保存済み episode 数・task を表示する．task のない `infer` には `NOT SAVED` が付く．3行目は該当する場合の `Driver: POLICY` または `Driver: LEADER` badge，警告，node の状態を表示する．`start` の準備状態は Operations に表示する |
 | Status tab | node一覧と詳細．幅100文字以上では左右に並べ，それ未満ではDetailsで選択nodeの詳細を確認する |
 | `teleop_sync` の方策の行 | `teleop: syncing leader` は許容差を外れた同期対象の関節の差を符号付きで表示する．`hold N s` は残りの保持時間（`sync_hold_s`）を示す．pickup 前に同期が timeout すると `teleop sync timed out` を表示する．[leader の同期](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
 | `backend: server` の方策の行 | server がいない間は `disconnected` と server の address を表示する．つなぎ直したあとは，次の `start` まで `policy server connected again: <describe()>` を表示する．[server の起動し直し](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |

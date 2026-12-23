@@ -88,6 +88,7 @@ for checkpoint in checkpoints:  # absolute paths
 - `rate_hz` は，学習に使ったdatasetの `dataset_fps` に合わせます．指令を速くするために `rate_hz` を上げると，行動の列を学習時より速く使い切ってしまいます．
 - 既定では，`infer` の間は指令を送りません（同期．[非同期の推論](async.md#asynchronous-inference)を参照）．推論が `command_deadline_ms` より長くかかると，followerはHOLDに入り，止まって待ちます．画面のcontrollerの行に，推論の時間（`infer_ms`，`infer_max_ms`）が出ます．
 - 1手ごとの間は補間した目標を送ります（[行動の補間](async.md#interpolation)）．
+- `roboloom infer` がepisodeを保存するのは，`--task`（または実験fileの `task:`）があるときだけです．ないときは，起動時にそのことを表示し，操作画面の状態bannerに `NOT SAVED`，launcherの空のtask欄の下に注意が出ます．<span class="status status--mock">模擬のみ</span>
 - `--steps N --episodes M` では，episodeごとに方策の手数をゼロから数えます．先に制限時間に達すると，そのepisodeで実行した手数を表示します．<span class="status status--mock">Mock only</span>
 - followerの状態報告が途切れるなどして方策が途中でepisodeを終了した場合，そのepisodeを破棄し，理由を表示します．方策は次のepisodeで再開できます．[teleopの介入](intervention.md#teleop) 中もepisodeは続き，方策に戻すと手数の計上を再開します．<span class="status status--mock">Mock only</span>
 
