@@ -37,6 +37,31 @@ print(cfg.options, cfg.repo_id)  # ('digit', 'gravity') local/rakuda2-digit
 
 `load_config(..., video_codec="av1")` と `Session.launch(..., video_codec="av1")` で，`storage: video` の画像を AV1 で記録します（`"h264"` は H.264，`None` は recorder の YAML の指定．どちらもなければ H.264）．構成済みの `RobotConfig` を渡すときは `load_config` で選びます．既存のdatasetと codec が違うときの扱いは [Video codec](../configuration/recorder.md#video-codec) を参照してください．
 
+### 値を変える { #changing-a-value }
+
+値は，読み込むときに渡します．読み込み済みの `RobotConfig` は書き換えません（`dataclasses.replace` で写したものも同じです）．nodeは別のprocessでfileを読み直すので，objectに書いた値は失われます．`Session.launch(cfg)` は，変わった項目（`output`，`controllers.controller.max_speed`）と正しい渡し方を示して `ConfigError` にします．
+
+```python
+cfg = load_config(
+    "rakuda2",
+    mock=True,
+    experiment={
+        "dataset": {"root": "data/trial", "repo_id": "local/trial"},
+        "nodes": {"controllers.controller": {"max_speed": 500}},
+    },
+)
+```
+
+| 変えるもの | 渡し方 |
+| --- | --- |
+| 保存先（`output`，`repo_id`） | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| nodeの設定（followerを除く） | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| option，模擬か実機か，sensor，観測，video codec | `options`，`mock`，`sensors`，`observe`，`video_codec` |
+| `dataset_fps`，recorder・viewer・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
+
+- `load_config` は，`experiment` のmappingを `Session.launch` と同じく[実験file](../configuration/index.md#experiments)として検査します．未知のkeyは拒否し，相対pathの `dataset.root` はcommandを実行したdirectoryから見ます．mappingの `robot` と `options` は使わないので，最初の引数と `options=` で渡します．
+- 比べるのは，`RobotConfig` のfield，各nodeのYAML，組み込みのnode classの属性のうちkeyと同じ名前のものです．nodeがkeyから計算した属性（`deadline_ms` など），方策のcontrollerの属性 `hold`（方策の `options()` が置き換えます），自作のnode classの属性は比べません．
+
 ## episodeを録る { #recording-episodes }
 
 ```python

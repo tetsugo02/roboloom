@@ -157,6 +157,26 @@ cfg = load_config("rakuda2", options=["digit"], mock=True)  # validates; opens n
 cfg.options, cfg.repo_id, cfg.mock
 ```
 
+Never change a loaded `RobotConfig` (or copy it with `dataclasses.replace`): the nodes
+load the files again, so `Session.launch(cfg)` raises a `ConfigError` that names what was
+changed. Give the values when loading:
+
+```python
+cfg = load_config(
+    "rakuda2",
+    mock=True,
+    experiment={
+        "dataset": {"root": "data/trial", "repo_id": "local/trial"},
+        "nodes": {"controllers.controller": {"max_speed": 500}},
+    },
+)
+```
+
+`load_config` checks the mapping like an experiment file (an unknown key is refused; a
+relative `dataset.root` is taken from where the command runs) but does not apply its
+`robot` and `options`: name the robot and pass `options=`. `dataset_fps` and the settings of
+the recorder, the viewer and the followers are changed in the YAML files only.
+
 ## Errors
 
 `RoboloomError` ⊃ `ConfigError` (bad configuration), `SetupError` (measurement

@@ -37,6 +37,31 @@ print(cfg.options, cfg.repo_id)  # ('digit', 'gravity') local/rakuda2-digit
 
 `load_config(..., video_codec="av1")` and `Session.launch(..., video_codec="av1")` record `storage: video` images as AV1 (`"h264"` for H.264, `None` for the recorder YAML's choice, else H.264). With a loaded `RobotConfig`, choose it in `load_config`. For appending with a codec that differs from the existing dataset, see [Video codec](../configuration/recorder.md#video-codec).
 
+### Changing a value { #changing-a-value }
+
+Give the values when loading. Do not change a loaded `RobotConfig` (nor copy it with `dataclasses.replace`): the nodes load the files again in processes of their own, so a value set on the object is lost. `Session.launch(cfg)` raises a `ConfigError` that names what was changed (`output`, `controllers.controller.max_speed`) and how to give it instead.
+
+```python
+cfg = load_config(
+    "rakuda2",
+    mock=True,
+    experiment={
+        "dataset": {"root": "data/trial", "repo_id": "local/trial"},
+        "nodes": {"controllers.controller": {"max_speed": 500}},
+    },
+)
+```
+
+| To change | Where |
+| --- | --- |
+| Where the episodes go (`output`, `repo_id`) | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| A setting of a node (except followers) | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| Options, mock or hardware, sensors, observations, video codec | `options`, `mock`, `sensors`, `observe`, `video_codec` |
+| `dataset_fps`; the settings of the recorder, the viewer, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
+
+- `load_config` checks an `experiment` mapping like an [experiment file](../configuration/index.md#experiments), as `Session.launch` does: an unknown key is refused, and a relative `dataset.root` is taken from the directory where the command runs. Its `robot` and `options` are not applied: name the robot as the first argument and pass `options=`.
+- Compared are the fields of `RobotConfig`, the YAML of each node, and the attributes of a built-in node class named like its keys. Not compared are the attributes a node works out from its keys (e.g. `deadline_ms`), the `hold` of a policy controller (the policy's `options()` replace it), and the attributes of a node class of your own.
+
 ## Recording episodes { #recording-episodes }
 
 ```python

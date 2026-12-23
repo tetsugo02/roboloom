@@ -28,6 +28,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `no .roboloom/<robot>/config.yaml here (create one with` | No configuration under the project root (`.roboloom/`) | Run from the project root; `roboloom init rakuda2` (only template) or write one by hand |
 | `several robots under .roboloom: ...; name one` | More than one robot directory | Pass the robot name or a `config.yaml` path |
 | `unknown robot 'x'; available: rakuda2` | `init` has a template only for `rakuda2` | Other robots: copy a configuration by hand ([robots/piper-pika.md](robots/piper-pika.md)) |
+| `choose mock, options in load_config(...) before passing a RobotConfig` | `Session.launch(cfg, mock=...)` with a loaded configuration | Give them to `load_config`, or pass the robot's name to `Session.launch` |
+| `changed after it was loaded: <settings>` | A loaded `RobotConfig` was changed or copied with other values; the nodes load the files again and would not get them | Do what the message lists per setting: an argument of `load_config`, or the YAML file ([python-api.md](python-api.md)) |
 | `unknown options [...]; available: ...` | Option name not in `options:` | Use a listed name (`--with`, `options=[...]`) |
 | `option X requires Y` / `option X cannot be used with Y` / `options X, Y cannot be used together` | `requires` / `conflicts` of the option | Enable the required one or drop one (Rakuda2: `policy` conflicts with `gravity`) |
 | `options X and Y both set <role>.<node>; make one require the other or declare them as conflicts` | Two options replace the same node | Add `requires:` or `conflicts:` to one of them |

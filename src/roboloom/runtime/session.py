@@ -45,6 +45,7 @@ from ..controllers.policy import PolicyController
 from ..core.node_log import with_log
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
+from ..loaded import change_refusal, changed_settings
 from ..operator import Operator
 from ..recording.episodes import (
     ENDED,
@@ -451,7 +452,8 @@ class Session:
           episodes go. Its task, seconds or steps are yours to pass to `record`.
         - `sensors`, `observe`, `video_codec`: as in `load_config` (None: the YAML).
         - With a loaded `RobotConfig`, choose all of the above in `load_config`: giving
-          any of them here is a `ConfigError`.
+          any of them here is a `ConfigError`. So is a `RobotConfig` whose values were
+          changed after loading, because the nodes load the files again.
         - `policy` ("module:callable") and `policy_kwargs` replace the policy of a
           `type: policy` controller.
         - `screen`: the node-status screen, drawn on a thread ("auto": when stdout is
@@ -474,6 +476,9 @@ class Session:
                     f"choose {', '.join(given)} in load_config(...) before passing a "
                     "RobotConfig: a loaded configuration is launched as it is"
                 )
+            changed = changed_settings(config)
+            if changed:  # the nodes would not see it
+                raise ConfigError(change_refusal(config, changed))
         chosen = (
             experiment
             if experiment is None or isinstance(experiment, Experiment)
