@@ -43,6 +43,23 @@ uv run roboloom run --with gravity
 uv run roboloom record --task "pick up the cup" --seconds 30 --episodes 3 --with gravity
 ```
 
+!!! tip "実機なしで試す"
+    <span class="status status--mock">模擬のみ</span> `--mock` を付けると模擬のdeviceで同じ手順を試せます．模擬のleaderは既定では動かないので，記録されるleader，`observation.state`，`action` は一定です．動きのあるdataを記録するには，leaderに [`mock_motion`](../../reference/configuration/inputs.md#mock-motion) を付けます．実験fileに書くと，機体の設定は変わりません．
+
+    ```yaml
+    # configs/roboloom/mock_motion.yaml
+    robot: rakuda2
+    options: []
+    dataset: {root: data/roboloom/mock-motion, repo_id: local/rakuda2-mock-motion}
+    nodes:
+      inputs.leader:
+        mock_motion: {amplitude: 60, period_s: 8}   # counts, s
+    ```
+
+    ```bash
+    uv run roboloom record --mock --experiment mock_motion --task "try" --seconds 10
+    ```
+
 Pythonからは同じdataflowを使えます．
 
 <span class="status status--mock">模擬のみ</span> [background保存](../../data/recording.md#background-saving) では，既定でepisodeが保存待ちになります．保存後の番号を読むには，確定した結果を待ちます．

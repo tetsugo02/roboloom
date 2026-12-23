@@ -36,6 +36,13 @@ options: {}                     # see below
 - Several followers are allowed; **each follower is driven by exactly one controller**.
   `followers: {}` records inputs and sensors only (no `action`, no controllers; inputs need
   `poll_hz`, sensors `fps`).
+- A mock leader stays still, so `--mock` recordings hold constant values. For motion, give
+  a `rakuda_mini` input `mock_motion: {amplitude: 60, period_s: 8}` (counts, s; optional
+  `joints: [...]`; best in an experiment's `nodes.inputs.leader`). Mock only: it does
+  nothing on hardware. Keep twice the amplitude below `alignment_tolerance`, and on
+  current-mode joints `amplitude * 2π / period_s` below `max_velocity` (else the node stops
+  as on a runaway). Joints held by `law: position`, or `current_position` without `target`,
+  stay still, and naming one is refused.
 - `validate` checks configuration and dataflow consistency without opening devices. It
   does not check EEPROM against hardware, image capture or stopping behaviour.
 

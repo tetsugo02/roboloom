@@ -22,6 +22,28 @@ The Rakuda2 leader arm (Rakuda-mini). Its joint names and unit (`dynamixel_count
 | `registers` | mapping | required | — | EEPROM values checked at startup; the same entries as the [Rakuda2 follower](followers.md#rakuda2-follower) |
 | `control` | list | — | — | Control laws per joint group ([control](control.md)); without it the arm is only read |
 | `bus_watchdog_ms` | integer or `null` | — | ms | The Dynamixel Bus Watchdog; required on hardware for current-mode laws |
+| `mock_motion` | mapping | — | — | A motion for the mock (`--mock`) leader ([mock_motion](#mock-motion)); does nothing on hardware <span class="status status--mock">Mock only</span> |
+
+### Motion of a mock leader (mock_motion) <span class="status status--mock">Mock only</span> { #mock-motion }
+
+Without it a mock leader stays still. With it a joint reads `its position + amplitude × sin(2πt / period_s)`, where `t` is the seconds since the leader was opened and first read, so it starts with no offset. The values are checked on loading in a hardware configuration too.
+
+| Key | Type | Default | Unit | Description |
+| --- | --- | --- | --- | --- |
+| `amplitude` | positive number | required | counts | Swing to each side. Keep twice this value below `alignment_tolerance` (the smallest one, including those set per joint): where `stop` leaves the follower and where the leader is at the next `start` differ by up to twice the amplitude |
+| `period_s` | positive number | required | s | Time of one full swing |
+| `joints` | list of joint names | every joint whose law does not hold a pose | — | Joints that move. Joints under `law: position`, or `law: current_position` without a `target`, are held, so naming one is refused |
+
+```yaml
+# configs/roboloom/mock_motion.yaml
+nodes:
+  inputs.leader:
+    mock_motion: {amplitude: 60, period_s: 8}
+```
+
+After `home` the leader keeps moving around the initial pose, so its result may be `short` when `amplitude` is larger than `home.tolerance`.
+
+Joints under a current-mode law (`gravity_comp`, `impedance`) keep their [runaway check](control.md#current-laws) on a mock leader too. Keep the peak speed, `amplitude` × 2π / `period_s`, below `max_velocity` and the swing inside `range`; otherwise the leader's node stops with an error.
 
 ## pika_sense <span class="status status--dev">In development</span> { #pika-sense }
 

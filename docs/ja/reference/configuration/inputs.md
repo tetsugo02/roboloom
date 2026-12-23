@@ -22,6 +22,28 @@ Rakuda2のleader arm（Rakuda-mini）です．関節名と単位（`dynamixel_co
 | `registers` | mapping | 必須 | — | 起動時に照合するEEPROMの値．項目は [Rakuda2 follower](followers.md#rakuda2-follower) と同じ |
 | `control` | リスト | — | — | 関節groupごとの制御則（[control](control.md)）．書かなければ読むだけ |
 | `bus_watchdog_ms` | 整数か `null` | — | ms | DynamixelのBus Watchdog．電流制御の制御則には実機で必須 |
+| `mock_motion` | mapping | — | — | 模擬（`--mock`）のleaderに付ける動き（[mock_motion](#mock-motion)）．実機では何もしない <span class="status status--mock">模擬のみ</span> |
+
+### 模擬のleaderの動き（mock_motion） <span class="status status--mock">模擬のみ</span> { #mock-motion }
+
+書かなければ，模擬のleaderは動きません．書くと，関節の読み値が `今の位置 + amplitude × sin(2πt / period_s)` になります．`t` はleaderを開いて最初に読んだときからの秒数で，始まりの差は0です．値は実機の構成でも読み込みのときに検査します．
+
+| key | 型 | 既定値 | 単位 | 説明 |
+| --- | --- | --- | --- | --- |
+| `amplitude` | 正の数 | 必須 | counts | 片側の振れ幅．2倍しても `alignment_tolerance`（関節ごとの値を含めて最も小さいもの）を下回る値にする：`stop` でfollowerが止まる位置と次の `start` のときのleaderは，最大で振れ幅の2倍離れる |
+| `period_s` | 正の数 | 必須 | s | 1往復の時間 |
+| `joints` | 関節名のリスト | 制御則が姿勢を保持しない全関節 | — | 動かす関節．`law: position` と，`target` のない `law: current_position` の関節は保持されるので，書くと拒否する |
+
+```yaml
+# configs/roboloom/mock_motion.yaml
+nodes:
+  inputs.leader:
+    mock_motion: {amplitude: 60, period_s: 8}
+```
+
+`home` のあともleaderは初期姿勢のまわりで動き続けるため，`amplitude` が `home.tolerance` より大きいと，leaderの結果は `short` になることがあります．
+
+電流制御の制御則（`gravity_comp`，`impedance`）の関節では，[逸走の検査](control.md#current-laws)が模擬のleaderでも働きます．最大の速さ `amplitude` × 2π / `period_s` を `max_velocity` より小さくし，振れを `range` の内側に収めます．外れると，leaderのnodeがerrorで止まります．
 
 ## pika_sense <span class="status status--dev">開発中</span> { #pika-sense }
 
