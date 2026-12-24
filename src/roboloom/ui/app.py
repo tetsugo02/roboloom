@@ -20,8 +20,10 @@ from textual.timer import Timer
 from textual.widgets import Button, Footer, OptionList, RichLog, Static, Tabs
 from textual.widgets.option_list import Option
 
+from ..recording.episodes import parse_save
 from .backend import ESTOP_SENT
 from .command import CommandInput
+from .keys import DEFAULTS, NAMED, STATES, KeyMap, in_state, labelled, pressed
 from .models import (
     Backend,
     Closed,
@@ -180,19 +182,20 @@ _NEXT_ACTION: dict[OperatorState, str] = {
     "complete": "Start another episode or quit",
 }
 
+# button: its command, whose key it has (`ui.keys`), and its text
 _ACTIONS = {
-    "act-start": ("start", "[Space] ▶ START"),
-    "act-teleop": ("teleop", "[t] TELEOP"),
-    "act-home": ("home", "[h] Home…"),
-    "act-stop": ("stop", "[Space] ■ STOP"),
-    "act-save": ("save", "[s] ✓ SAVE"),
-    "act-save-success": ("save success", "Save success"),
-    "act-save-failure": ("save failure", "Save failure"),
-    "act-discard": ("discard", "[d] Discard…"),
-    "act-quit": ("quit", "[q] Quit…"),
-    "sec-home": ("home", "[h] Home…"),
-    "sec-release": ("release", "[r] Release…"),
-    "sec-quit": ("quit", "[q] Quit…"),
+    "act-start": ("start", "primary", "▶ START"),
+    "act-teleop": ("teleop", "teleop", "TELEOP"),
+    "act-home": ("home", "home", "Home…"),
+    "act-stop": ("stop", "primary", "■ STOP"),
+    "act-save": ("save", "save", "✓ SAVE"),
+    "act-save-success": ("save success", "success", "Save success"),
+    "act-save-failure": ("save failure", "failure", "Save failure"),
+    "act-discard": ("discard", "discard", "Discard…"),
+    "act-quit": ("quit", "quit", "Quit…"),
+    "sec-home": ("home", "home", "Home…"),
+    "sec-release": ("release", "release", "Release…"),
+    "sec-quit": ("quit", "quit", "Quit…"),
 }
 
 _TOGGLE_COMMANDS = ("teleop", "stop_teleop", "policy")
@@ -283,6 +286,7 @@ class OperatorApp(App[str]):
     #primary-actions { height: 3; }
     #primary-actions Button { height: 3; width: 1fr; min-width: 0; margin-right: 1; }
     #primary-actions Button:last-of-type { margin-right: 0; }
+    #primary-actions #act-save-success, #primary-actions #act-save-failure { width: 1.3fr; }
     #estop-notice { height: 3; width: 2fr; content-align: center middle; }
     #secondary-actions Button { height: 1; min-width: 0; margin-right: 1; }
     ActionButton.unavailable { text-opacity: 55%; }
@@ -299,9 +303,16 @@ class OperatorApp(App[str]):
     #panes.narrow #menu, #panes.narrow #row-splitter { column-span: 1; }
     """
 
-    def __init__(self, backend: Backend):
+    def __init__(self, backend: Backend, *, keys: KeyMap | None = None):
         super().__init__()
         self.backend = backend
+        self._keys: KeyMap = {**DEFAULTS, **(keys or {})}
+        # not text: before the widgets, the command input too
+        self._named_keys = {
+            k for k in NAMED if any(k in b for b in self._keys.values())
+        }
+        for key in self._named_keys:
+            self._bindings.bind(key, f"mapped_key('{key}')", priority=True)
         self.snapshot = Snapshot("roboloom", "", "launching", state="launching")
         self._last_ui_state: OperatorState = ""
         self._refusal = ""
@@ -346,13 +357,13 @@ class OperatorApp(App[str]):
                         yield Static(
                             "ESTOP — restart required", id="estop-notice", markup=False
                         )
-                        for button_id, (_, label) in _ACTIONS.items():
+                        for button_id, (_, _, label) in _ACTIONS.items():
                             if button_id.startswith("act-"):
                                 yield ActionButton(
                                     label, id=button_id, variant="primary"
                                 )
                     with Horizontal(id="secondary-actions"):
-                        for button_id, (_, label) in _ACTIONS.items():
+                        for button_id, (_, _, label) in _ACTIONS.items():
                             if button_id.startswith("sec-"):
                                 yield ActionButton(
                                     Content(label), id=button_id, compact=True
@@ -361,6 +372,13 @@ class OperatorApp(App[str]):
         yield Static("", id="completion", markup=False)
         yield CommandInput()
         yield Footer()
+
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.Key):
+            key = pressed(event.key, event.character)
+            if key in self._named_keys:
+                event.key, event.character = key, None
+        await super().on_event(event)
 
     def on_mount(self) -> None:
         self.query_one("#nodes").border_title = "Nodes (display selection only)"
@@ -704,17 +722,17 @@ class OperatorApp(App[str]):
                 visible.add("sec-quit")
 
         self._action_commands.clear()
-        for button_id, (command, label) in _ACTIONS.items():
+        for button_id, (command, action, label) in _ACTIONS.items():
             button = self.query_one(f"#{button_id}", Button)
             button.display = button_id in visible
             if not button.display:
                 continue
             if button_id == "act-teleop" and teleop is not None:
-                command, label = teleop.command, f"[t] {teleop.label}"
+                command, label = teleop.command, teleop.label
             elif button_id == "act-start" and state == "teleop":
                 label += " (from here)"
             self._action_commands[button_id] = command
-            button.label = Content(label)
+            button.label = Content(labelled(self._keys, action, label))
             operation = self._operation(command)
             button.set_class(operation is None or not operation.enabled, "unavailable")
 
@@ -753,9 +771,13 @@ class OperatorApp(App[str]):
     def _update_action_hint(self) -> None:
         hint = self.query_one("#action-hint", Static)
         hint.set_class(bool(self._refusal), "refused")
-        hint.update(
-            _line(self._refusal or f"NEXT: {_NEXT_ACTION[self._effective_state]}")
-        )
+        state = self._effective_state
+        steps = [f"NEXT: {_NEXT_ACTION[state]}"]
+        if state == "recording" and self.snapshot.saves:  # keys without a button
+            for verdict in ("success", "failure"):
+                if self._keys[f"finish_{verdict}"]:
+                    steps.append(labelled(self._keys, f"finish_{verdict}", verdict))
+        hint.update(_line(self._refusal or " · ".join(steps)))
 
     def _update_tuning_menu(self, commands: tuple[str, ...]) -> None:
         menu = self.query_one("#tuning-menu", OptionList)
@@ -929,6 +951,12 @@ class OperatorApp(App[str]):
             reason = operation.reason if operation else f"unknown command: {name}"
             self._reject(reason or f"{name} is unavailable", button_id)
             return
+        if name == "finish":  # mistyped: the episode goes on, so say it here
+            try:
+                parse_save(line.partition(" ")[2])
+            except ValueError as exc:
+                self._reject(str(exc), button_id)
+                return
         if not self.snapshot.capabilities.gravity:
             self._refusal = ""
             self._update_action_hint()
@@ -1029,6 +1057,10 @@ class OperatorApp(App[str]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "interrupt":
             return not self.snapshot.capabilities.gravity
+        if action == "mapped_key":  # in a dialog the key is the dialog's
+            return (
+                len(self.screen_stack) == 1 and not self.snapshot.capabilities.gravity
+            )
         return super().check_action(action, parameters)
 
     def action_interrupt(self) -> None:
@@ -1099,39 +1131,51 @@ class OperatorApp(App[str]):
         self._cancel_drag()
         self.push_screen(Confirmation(prompt, choices), confirmed)
 
+    def _key_commands(self) -> dict[str, str]:
+        """What the keys of the key map ask for now, and Space ("": nothing)."""
+        caps, state = self.snapshot.capabilities, self._effective_state
+        toggle = self._teleop_operation
+        primary = "start" if state in STATES["primary"] else ""
+        commands = {
+            "primary": "stop" if state == "recording" else primary,
+            "success": "save success",
+            "failure": "save failure",
+            "finish_success": "finish success",
+            "finish_failure": "finish failure",
+            "teleop": (toggle.command if toggle is not None else "teleop")
+            if caps.teleop
+            else "",
+            "policy": "policy" if caps.handback else "",
+        }
+        keys = {" ": "primary", **in_state(self._keys, state)}
+        return {key: commands.get(action, action) for key, action in keys.items()}
+
+    def action_mapped_key(self, key: str) -> None:
+        if command := self._key_commands().get(key):
+            self._activate(command)
+
     def on_key(self, event: events.Key) -> None:
         if isinstance(self.focused, CommandInput) or len(self.screen_stack) > 1:
             return
         caps = self.snapshot.capabilities
-        shortcuts = {
-            "e": "estop",
-            "q": "quit",
-            "h": "home",
-            "s": "save",
-            "d": "discard",
-            "r": "resume" if caps.gravity else "release",
-        }
-        if caps.teleop:
-            toggle = self._teleop_operation
-            shortcuts["t"] = toggle.command if toggle is not None else "teleop"
-        if caps.handback:
-            shortcuts["p"] = "policy"
         if caps.gravity:
-            shortcuts.update(
-                {
-                    "]": "gain +",
-                    "[": "gain -",
-                    "=": "hold +",
-                    "-": "hold -",
-                    "0": "compare",
-                }
-            )
-        elif not isinstance(self.focused, Button):
-            state = self._effective_state
-            if state in ("hold", "teleop", "complete"):
-                shortcuts[" "] = "start"
-            elif state == "recording":
-                shortcuts[" "] = "stop"
+            shortcuts = {
+                "e": "estop",
+                "q": "quit",
+                "h": "home",
+                "s": "save",
+                "d": "discard",
+                "r": "resume",
+                "]": "gain +",
+                "[": "gain -",
+                "=": "hold +",
+                "-": "hold -",
+                "0": "compare",
+            }
+        else:
+            shortcuts = {**self._key_commands(), "e": "estop"}
+            if isinstance(self.focused, Button):  # Space presses it
+                del shortcuts[" "]
 
         key = event.character or event.key
         if caps.gravity and key in ("j", "k"):
@@ -1149,9 +1193,10 @@ class OperatorApp(App[str]):
                 self._activate(command)
 
 
-def run_backend(backend: Backend) -> str:
-    """Also join threads when Textual raises before or during its lifecycle."""
+def run_backend(backend: Backend, *, keys: KeyMap | None = None) -> str:
+    """Also join threads when Textual raises before or during its lifecycle.
+    `keys`: the key map of `nodes/session.yaml` (`RobotConfig.session["keys"]`)."""
     try:
-        return OperatorApp(backend).run() or "done"
+        return OperatorApp(backend, keys=keys).run() or "done"
     finally:
         backend.shutdown()

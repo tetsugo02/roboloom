@@ -102,7 +102,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Ctrl-R / Home（境界にfocus） | その境界を既定へ戻す |
 | Detail | 説明 |
 | --- | --- |
-| — | 入力欄・確認以外では，次の文字keyで操作を要求できます．入力中と dialog 中は文字 key の shortcut を抑制します（Move home 内の `e` は ESTOP）． |
+| — | 入力欄・確認以外では，次の文字keyで操作を要求できます．入力中と dialog 中は文字 key の shortcut を抑制します（Move home 内の `e` は ESTOP）．Space と `e` のほかは [変更](#key-map) できます． |
 
 | key | 操作 |
 | --- | --- |
@@ -111,9 +111,11 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | `q` | 終了 |
 | `h` | 利用できる場合に [Move home](#move-home) を開く |
 | `s` | 保存 |
+| `y` / `n` | 停止した episode を `success` / `failure` として保存する．停止していないときは断る <span class="status status--mock">模擬のみ</span> |
 | `d` | Discard の確認を開く <span class="status status--mock">Mock only</span> |
 | `r` | 確認後に脱力する．`tune-gravity` では再開 |
 | `t` | episode の外では `TELEOP: OFF ⇄ ON`，`teleop:` がある方策の episode 中は `DRIVER: POLICY ⇄ LEADER` を切り替える．ボタンは現在の状態を表示する．[episode の外での teleop](../controllers/index.md#teleop)，[方策への介入](../policy/intervention.md#teleop) <span class="status status--mock">模擬のみ</span> |
+| `p` | `teleop:` がある方策の episode 中に，robot を方策へ戻す |
 
 | 別名 | 同じ動作 |
 | --- | --- |
@@ -124,6 +126,40 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Detail | 説明 |
 | --- | --- |
 | — | 画面下の案内は主要なCtrl系の組み合わせを表示します． |
+
+### Key map { #key-map }
+
+<span class="status status--mock">模擬のみ</span>
+
+[`nodes/session.yaml`](configuration/recorder.md#session) の `keys` で，操作に別の key を割り当てられます．keyboard として認識される foot pedal なら，それだけで使えます．ボタンには，その操作の最初の key が出ます．ボタンのない `finish_*` の key は，記録中にボタンの上の行に出ます．
+
+```yaml
+# nodes/session.yaml
+type: terminal
+keys:
+  primary: f13            # one pedal: start and stop ...
+  success: [y, f13]       # ... then save as a success; `y` still does it
+  finish_failure: f14     # another: stop and save as a failure at once
+```
+
+| 操作 | 既定値 | 使える状態 | 要求 |
+| --- | --- | --- | --- |
+| `primary` | —（Space はいつも使える） | `HOLD`・`TELEOP`・complete・`● REC` | 開始．`● REC` では停止 |
+| `success`・`failure` | `y`・`n` | `STOPPED` | `save success`・`save failure` |
+| `finish_success`・`finish_failure` | — | `● REC` | `finish success`・`finish failure`．1回押すと episode を終えて保存する（[操作](#operations)） |
+| `save` | `s` | `STOPPED` | 保存 |
+| `discard`・`home`・`teleop`・`policy`・`release`・`quit` | `d`・`h`・`t`・`p`・`r`・`q` | すべて | 上の表と同じ．確認も同じ |
+
+| 項目 | 規則 |
+| --- | --- |
+| 値 | key，または key のリスト．その操作の既定の key と置き換わる．`[]` なら key なしにする |
+| key の名前 | 1文字（`y`，`"="`），`f1`，`f3`〜`f5`，`f7`〜`f11`，`f13`〜`f24`，`pageup`，`pagedown` |
+| 変えられない key | `e`・Ctrl-G・F12（ESTOP），Space，Enter，Esc，Tab，矢印 key，Home，End，F2，F6 と，Ctrl・Shift との組み合わせは，操作に割り当てられない |
+| 1つの key に2つの操作 | 上の `primary` と `success` のように，同じ状態で使うことがなければ割り当てられる．それ以外は設定を断る |
+| 使える場所 | 文字 key は既定の key と同じ．それ以外の key は，command 欄に focus があるときも使える．dialog の中と `tune-gravity` では，割り当てた key は使えない |
+| `run` | Start は task 入力欄を開くので，task の入力は残る |
+| 押し続けた key | Space と同じく繰り返し入力になり，1回ごとに押したことになる．複数の操作を割り当てた pedal は短く踏むか，pedal の側で繰り返しを切る |
+| 端末 | F13〜F24 は，desktop と端末がそのまま渡す必要がある．多くの端末では Shift-F1〜Shift-F12（Shift-F3 と Shift-F6 を除く）も F13〜F24 として扱うので，pedal がなくても割り当てを試せる．pedal に反応がなければ，文字か PageUp・PageDown を割り当てる |
 
 ### Command input { #command-input }
 
@@ -145,7 +181,8 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- |
 | `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する．`record` と `infer` の Start は，起動時に指定した task を使う．command 欄で `start` の後に task を書くと，その episode だけがその task になる．次の episode は，Discard の後のやり直しも含めて，起動時の task に戻る．task のない `infer` では，入力した task は方策に渡るだけで，保存しないことを log に出す <span class="status status--mock">模擬のみ</span> |
 | `stop` | 追従・記録を止める．保存か破棄を待つ episode に品質の警告がある場合は，状態 banner と Save・Discard の上に `Quality: ...` と表示する．各警告は停止時に log にも出る <span class="status status--mock">模擬のみ</span> |
-| `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)）．command 欄では [項目](../policy/evaluation.md#fields) も付けられる：`save failure cause=slip` <span class="status status--mock">模擬のみ</span> |
+| `finish [success\|failure]` | 記録中に使う．episode を止め，選択をはさまずに，成否を付けて保存する．品質の警告は保存の前には出ない．log と，前回の episode の警告として状態 banner に出る．保存に失敗すると episode は停止したまま残り，もう一度 Save するか Discard できる．episode の外と，何も保存しない実行では断る．成否や項目を書き間違えた場合も断り，episode は続く．key は [Key map](#key-map) で割り当てる <span class="status status--mock">模擬のみ</span> |
+| `save` | 停止中は Save・`Save success`（`y`）・`Save failure`（`n`）を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)）．command 欄では [項目](../policy/evaluation.md#fields) も付けられる：`save failure cause=slip` <span class="status status--mock">模擬のみ</span> |
 | `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | command 欄だけで使う．方策の controller が必要．終わるまで方策の行に `loading` と表示し，Start と Teleop は無効になる．読み込みが終わると，log に方策の名前が出る．断ったときは今の方策が残り，次の `start` まで行に `policy not loaded: <理由>` と表示する．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |

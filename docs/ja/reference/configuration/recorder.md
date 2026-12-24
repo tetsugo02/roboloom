@@ -103,6 +103,7 @@ VS Code の LeRobot Viewer で AV1 の動画（以前の既定）が黒く表示
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `type` | 文字列 | 必須 | — | `terminal` だけ（操作画面．[操作画面](../operator-screen.md)） |
+| `keys` | `{operation: key or list}` | [既定の key](../operator-screen.md#keys) | — | 画面の操作に割り当てる別の key．foot pedal などに使う．操作・key の名前・断る場合は [Key map](../operator-screen.md#key-map) にある <span class="status status--mock">模擬のみ</span> |
 
 ```yaml
 # nodes/session.yaml

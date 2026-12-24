@@ -46,6 +46,8 @@
 | `estop` | 非常停止する |
 | `quit` | 終了確認を開く．Cancel・follower保持・optionを選び直す・支持確認後の脱力から選ぶ |
 
+操作画面では，停止と保存を1回で行う `finish [success|failure]` も使えます．操作の [key](operator-screen.md#key-map) も変えられます． <span class="status status--mock">模擬のみ</span>
+
 Textual は状態別の操作ボタンを表示し，拒否時に理由を示します．Ctrl-L で編集可能な command 欄を開き，Ctrl-G で非常停止します．Ctrl-Q は Cancel を選んだ状態で終了確認を開きます．Ctrl-C は ESTOP を送り，follower を保持して終了します． <span class="status status--mock">Mock only</span> `tune-gravity` を含む終了時の動作は [操作画面](operator-screen.md#exit-confirmation) を参照してください．
 
 `run --plain` は行入力を維持し，`record --plain`・`infer --plain` はepisodeを自動で開始します．非TTYでも同じ経路を使います．`--confirm` のpromptには標準入力にTTYが必要です．`tune-gravity` はdeviceを開く前にTTYを要求します．Python APIのRich表示と確認は従来どおりです．

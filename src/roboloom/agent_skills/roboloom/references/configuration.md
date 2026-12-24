@@ -264,6 +264,27 @@ roboloom passes LeRobot's `RGBEncoderConfig(vcodec=...)` to `LeRobotDataset.crea
 
 AV1 generally gives smaller files at the same quality; H.264 plays in almost every player and browser (AV1 may not, e.g. in some editor/browser video previews). With LeRobot's defaults both encoded a synthetic 640×480 × 90-frame episode in about 0.9 s. Whether H.264 fixes black videos in the VS Code LeRobot Viewer is unverified; the codec choice is tested with synthetic frames and the mock dataflow only.
 
+## Operator screen keys
+
+`nodes/session.yaml` has `type: terminal` and, optionally, `keys` (Mock only):
+
+```yaml
+type: terminal
+keys:                     # operation: a key or a list; replaces its default keys, [] = none
+  primary: f13            # start / stop; Space always does it too
+  success: [y, f13]       # the same pedal saves a stopped episode as a success
+  finish_failure: f14     # stop and save as a failure at once
+```
+
+Operations and defaults: `primary` (none), `success` `y`, `failure` `n`, `finish_success` and
+`finish_failure` (none; they end and save an episode with one press, so bind them only when
+asked to), `save` `s`, `discard` `d`, `home` `h`, `teleop` `t`, `policy` `p`, `release` `r`,
+`quit` `q`. Keys: one character, `f1`, `f3`-`f5`, `f7`-`f11`, `f13`-`f24`, `pageup`, `pagedown`.
+`ConfigError`: an unknown operation, a fixed key (`e`, Space, Enter, Esc, Tab, arrows, F2, F6, F12,
+Ctrl/Shift combinations: ESTOP cannot be moved), or one key for two operations that apply in the
+same state. `primary` applies in hold, teleop, complete and recording; `finish_*` while recording;
+`success`, `failure` and `save` while stopped; the others always. An older roboloom refuses `keys`.
+
 ## Hooks (mock only)
 
 Only policy controllers accept `hooks:` (list, default []). See

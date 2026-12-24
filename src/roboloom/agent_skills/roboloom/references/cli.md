@@ -123,6 +123,13 @@ Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
   first, then returns focus to the primary action while keeping the draft (Mock only).
 - Space activates the focused button. The primary action starts in hold or teleop and
   stops while recording.
+- `y` / `n` save a stopped episode as success / failure (`save success` / `save failure`);
+  in other states they are refused (Mock only).
+- `finish [success|failure]` typed during an episode stops and saves it at once, without
+  the review of its quality warnings. It is an operation of the screen only, not of
+  `roboloom session` or `--plain`. No key has it by default (Mock only).
+- `keys:` in `nodes/session.yaml` gives operations other keys, e.g. for a foot pedal
+  ([configuration.md](configuration.md#operator-screen-keys)).
 - `t` toggles `TELEOP: OFF ⇄ ON` outside an episode, or `DRIVER: POLICY ⇄ LEADER`
   during a policy episode with `teleop:`. The button shows the current state.
 - `h` opens Move home. Select an available pose with Enter, cancel with Esc, or
@@ -140,7 +147,7 @@ configured `home:`, choose the pose for pre-episode moves in the launcher.
 Switching to `infer` enables the declared `policy` option. Leaving `infer` restores
 its previous selection. The summary identifies policy-driven runs (Mock only).
 
-With `--confirm` (mock only), use Save, `Save success`, `Save failure`, or Discard
-while stopped. Discard also works while an episode
+With `--confirm` (mock only), use Save (`s`), `Save success` (`y`), `Save failure` (`n`),
+or Discard (`d`) while stopped. Discard also works while an episode
 of a recording plan is running (mock only). Discard repeats the episode number,
 with Home when configured.

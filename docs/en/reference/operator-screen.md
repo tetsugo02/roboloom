@@ -102,7 +102,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Ctrl-R / Home (divider focused) | Reset that divider |
 | Detail | Description |
 | --- | --- |
-| — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog also accepts `e` for ESTOP. |
+| — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog also accepts `e` for ESTOP. All but Space and `e` can be [changed](#key-map). |
 
 | Key | Operation |
 | --- | --- |
@@ -111,9 +111,11 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | `q` | Quit |
 | `h` | Open [Move home](#move-home) when available |
 | `s` | Save |
+| `y` / `n` | Save the stopped episode as `success` / `failure`. In other states they are refused <span class="status status--mock">Mock only</span> |
 | `d` | Open Discard confirmation <span class="status status--mock">Mock only</span> |
 | `r` | Release with confirmation. In `tune-gravity`, resume |
 | `t` | Toggle `TELEOP: OFF ⇄ ON` outside an episode or `DRIVER: POLICY ⇄ LEADER` during a policy episode with `teleop:`. The label shows the current state. [Teleop outside an episode](../controllers/index.md#teleop), [policy interventions](../policy/intervention.md#teleop) <span class="status status--mock">Mock only</span> |
+| `p` | Hand the robot back to the policy during a policy episode with `teleop:` |
 
 | Alias | Same as |
 | --- | --- |
@@ -124,6 +126,40 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Detail | Description |
 | --- | --- |
 | — | The footer displays the primary Ctrl combinations. |
+
+### Key map { #key-map }
+
+<span class="status status--mock">Mock only</span>
+
+`keys` of [`nodes/session.yaml`](configuration/recorder.md#session) gives operations other keys. A foot pedal that the computer sees as a keyboard then works as it is. A button shows the first key of its operation; the keys of `finish_*`, which have no button, are in the line above the buttons during an episode.
+
+```yaml
+# nodes/session.yaml
+type: terminal
+keys:
+  primary: f13            # one pedal: start and stop ...
+  success: [y, f13]       # ... then save as a success; `y` still does it
+  finish_failure: f14     # another: stop and save as a failure at once
+```
+
+| Operation | Default | Applies in | Request |
+| --- | --- | --- | --- |
+| `primary` | — (Space always does it) | `HOLD`, `TELEOP`, complete, `● REC` | Start, or Stop during `● REC` |
+| `success`, `failure` | `y`, `n` | `STOPPED` | `save success`, `save failure` |
+| `finish_success`, `finish_failure` | — | `● REC` | `finish success`, `finish failure`: one press ends the episode and saves it ([Operations](#operations)) |
+| `save` | `s` | `STOPPED` | Save |
+| `discard`, `home`, `teleop`, `policy`, `release`, `quit` | `d`, `h`, `t`, `p`, `r`, `q` | every state | As in the table above, with the same confirmations |
+
+| Item | Rule |
+| --- | --- |
+| Value | A key or a list of keys. It replaces the operation's default keys; `[]` leaves it without a key |
+| Key names | One character (`y`, `"="`), `f1`, `f3`-`f5`, `f7`-`f11`, `f13`-`f24`, `pageup`, `pagedown` |
+| Fixed keys | `e`, Ctrl-G and F12 (ESTOP), Space, Enter, Esc, Tab, the arrow keys, Home, End, F2, F6 and every Ctrl or Shift combination cannot be given to an operation |
+| One key for two operations | Allowed when they never apply in the same state, as `primary` and `success` above. Otherwise the configuration is refused |
+| Where they work | A character key works like the default ones. The other keys also work while the command input has the focus. No mapped key works in a dialog or in `tune-gravity` |
+| `run` | Start opens the task input, so the task is still typed |
+| A key held down | It repeats, as Space does, and each repetition is a press. Tap a pedal that has several operations, or turn its repetition off |
+| Terminal | F13 to F24 have to be passed on by the desktop and the terminal. Shift-F1 to Shift-F12 count as F13 to F24 as well in most terminals (not Shift-F3 and Shift-F6), which is a way to try a key map without a pedal. If a pedal does nothing, set it to a letter or to PageUp / PageDown |
 
 ### Command input { #command-input }
 
@@ -145,7 +181,8 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose. In `record` and `infer`, Start uses the task given at launch, and a task typed after `start` in the command input is that of this one episode; the next one, also after a Discard, has the launch task again. In an `infer` run without a task, a typed one goes to the policy only: the log says that nothing is saved <span class="status status--mock">Mock only</span> |
 | `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
-| `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
+| `finish [success\|failure]` | During an episode: stop, then save with the verdict, without the choice in between. Quality warnings are not shown before the save; they are in the log and, as those of the last episode, in the state banner. When the save fails, the episode stays stopped for another Save or a Discard. Refused outside an episode and in a run that saves nothing. A mistyped verdict or field is refused too, and the episode goes on. For keys, see [Key map](#key-map) <span class="status status--mock">Mock only</span> |
+| `save` | While stopped, choose Save, `Save success` (`y`), or `Save failure` (`n`). The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
 | `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Command input only, with a policy controller. The policy row shows `loading`, and Start and Teleop are disabled until it ends. The log then names the loaded policy. If it is refused, the present policy stays and its row shows `policy not loaded: <reason>` until the next `start`. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |

@@ -46,6 +46,8 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `estop` | Emergency stop |
 | `quit` | Open the exit confirmation: Cancel, follower hold, choose options again, or supported release |
 
+The operator screen also takes `finish [success|failure]`, which stops and saves at once, and can give operations [other keys](operator-screen.md#key-map). <span class="status status--mock">Mock only</span>
+
 Textual shows state-specific action buttons and explains refusals. Ctrl-L opens the editable command input. Ctrl-G requests emergency stop. Ctrl-Q opens the exit dialog with Cancel selected. Ctrl-C sends ESTOP and quits with the followers holding. <span class="status status--mock">Mock only</span> See [Operator screen](operator-screen.md#exit-confirmation) for exit behavior, including `tune-gravity`.
 
 `run --plain` retains line input; `record --plain` and `infer --plain` start episodes automatically. Non-TTY invocation follows the same path. The `--confirm` prompt requires a TTY on stdin. `tune-gravity` requires a TTY before device open. Python API Rich displays and prompts retain their existing behavior.
