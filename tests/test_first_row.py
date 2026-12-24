@@ -1,4 +1,4 @@
-"""An episode does not start when a source's `frame()` disagrees with its `features()`:
+"""An episode is not recorded when a source's `frame()` disagrees with its `features()`:
 LeRobot would refuse the rows only once the episode is over, when it is saved."""
 
 from __future__ import annotations
@@ -121,11 +121,60 @@ def test_every_wrong_column_is_named_at_once(tmp_path):
     recorder.close()
 
 
-def test_a_source_that_sent_nothing_is_checked_with_its_empty_frame(tmp_path):
-    good, bad = {KEY: np.zeros(2, np.float32)}, {KEY: np.zeros(2)}
-    recorder = _recorder(_probed(tmp_path, Probe({KEY: F32}, good, bad)), sampled=False)
-    with pytest.raises(ValueError, match="float64"):
+@pytest.mark.parametrize(
+    ("empty", "wrong"),
+    [
+        ({KEY: np.zeros(2)}, r"probe: observation\.probe is float64 .* says float32"),
+        # stacked with samples that follow it would become float32: none may follow
+        ({KEY: np.zeros(2, np.float16)}, r"probe: observation\.probe is float16"),
+        ({}, r"probe: observation\.probe is missing"),
+    ],
+    ids=["wider", "narrower", "missing"],
+)
+def test_a_source_that_sent_nothing_is_checked_with_its_empty_frame(
+    tmp_path, empty, wrong
+):
+    probe = Probe({KEY: F32}, {KEY: np.zeros(2, np.float32)}, empty)
+    recorder = _recorder(_probed(tmp_path, probe), sampled=False)
+    with pytest.raises(ValueError, match=wrong + ".*no sample yet.*wait") as refused:
         recorder.start("pick")
+    assert "could not be saved" not in str(refused.value)  # a sample may still come
+    t = time.monotonic_ns()
+    recorder.ingest("probe", Envelope("probe", "probe", "boot", 0, t, t, {}))
+    recorder.start("pick")
+    assert recorder.active
+    recorder.discard()
+    recorder.close()
+
+
+def test_only_a_source_without_a_sample_is_said_to_have_sent_none(tmp_path):
+    cfg = _probed(tmp_path, Probe({KEY: F32}, {KEY: np.zeros(2)}))
+    other = Probe({"observation.other": F32}, {"observation.other": np.zeros(2)})
+    cfg.sensors["other"] = other
+    t = time.monotonic_ns()
+    sampled = {"probe": Envelope("probe", "probe", "boot", 0, t, t, {})}
+    with pytest.raises(ValueError, match="the episode could not be saved") as refused:
+        check_first_row(cfg, sampled)
+    probe, silent = str(refused.value).split("; ")
+    assert "probe: observation.probe" in probe and "no sample" not in probe
+    assert "other: observation.other" in silent
+    assert "other has sent no sample yet: wait for its first one" in silent
+
+
+@pytest.mark.parametrize("sampled", [True, False])
+def test_a_frame_that_raises_is_refused_with_the_node(tmp_path, sampled):
+    class Raising(Probe):
+        def frame(self, msg, dataset_fps):
+            return {KEY: msg.payload["force"]}
+
+    recorder = _recorder(_probed(tmp_path, Raising({KEY: F32}, {})), sampled=sampled)
+    error = "KeyError: 'force'" if sampled else "AttributeError: 'NoneType' object"
+    with pytest.raises(
+        ValueError, match=rf"probe: frame\(\) raised {error}"
+    ) as refused:
+        recorder.start("pick")
+    assert ("no sample yet" in str(refused.value)) is not sampled
+    assert not recorder.active and recorder.spool is None
     recorder.close()
 
 

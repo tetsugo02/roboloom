@@ -39,7 +39,7 @@ print(cfg.options, cfg.repo_id)  # ('digit', 'gravity') local/rakuda2-digit
 
 ### Changing a value { #changing-a-value }
 
-Give the values when loading. Do not change a loaded `RobotConfig` (nor copy it with `dataclasses.replace`): the nodes load the files again in processes of their own, so a value set on the object is lost. `Session.launch(cfg)` raises a `ConfigError` that names what was changed (`output`, `controllers.controller.max_speed`) and how to give it instead.
+Give the values when loading. Do not change a loaded `RobotConfig` (nor copy it with `dataclasses.replace`): the nodes load the files again in processes of their own, so most of what is set on the object does not reach them. `Session.launch(cfg)` raises a `ConfigError` that names what was changed (`output`, `controllers.controller.max_speed`) and how to give it instead.
 
 ```python
 cfg = load_config(
@@ -60,7 +60,7 @@ cfg = load_config(
 | `dataset_fps`; the settings of the recorder, the viewer, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
 
 - `load_config` checks an `experiment` mapping like an [experiment file](../configuration/index.md#experiments), as `Session.launch` does: an unknown key is refused, and a relative `dataset.root` is taken from the directory where the command runs. Its `robot` and `options` are not applied: name the robot as the first argument and pass `options=`.
-- Compared are the fields of `RobotConfig`, the YAML of each node, and the attributes of a built-in node class named like its keys. Not compared are the attributes a node works out from its keys (e.g. `deadline_ms`), the `hold` of a policy controller (the policy's `options()` replace it), and the attributes of a node class of your own.
+- Compared are the fields of `RobotConfig`, the YAML of each node, and the attributes of a built-in node class named like its keys. Not compared are the attributes a node works out from its keys (e.g. `deadline_ms`), the `hold` of a policy controller (the policy's `options()` replace it), and the attributes of a node class of your own. Such a class keeps the values it works out in attributes and does not write into `self.cfg`: written after loading, they count as a change, and the next `launch` of the same `RobotConfig` is refused.
 
 ## Recording episodes { #recording-episodes }
 

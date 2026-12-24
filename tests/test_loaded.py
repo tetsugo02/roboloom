@@ -176,6 +176,8 @@ def test_the_refusal_names_a_way_that_reaches_the_nodes(config, launch, tmp_path
     with pytest.raises(ConfigError) as refused:
         launch(cfg)
     message = str(refused.value)
+    # not all is lost: the nodes would get the mode and the sensors
+    assert "most of what is set on the loaded one does not reach them" in message
     for line in (
         "mode: mock=...",
         "repo_id: experiment={'dataset': {'repo_id': ...}}",

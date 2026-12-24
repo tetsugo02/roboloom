@@ -39,7 +39,7 @@ print(cfg.options, cfg.repo_id)  # ('digit', 'gravity') local/rakuda2-digit
 
 ### 値を変える { #changing-a-value }
 
-値は，読み込むときに渡します．読み込み済みの `RobotConfig` は書き換えません（`dataclasses.replace` で写したものも同じです）．nodeは別のprocessでfileを読み直すので，objectに書いた値は失われます．`Session.launch(cfg)` は，変わった項目（`output`，`controllers.controller.max_speed`）と正しい渡し方を示して `ConfigError` にします．
+値は，読み込むときに渡します．読み込み済みの `RobotConfig` は書き換えません（`dataclasses.replace` で写したものも同じです）．nodeは別のprocessでfileを読み直すので，objectに書いた値のほとんどはnodeに届きません．`Session.launch(cfg)` は，変わった項目（`output`，`controllers.controller.max_speed`）と正しい渡し方を示して `ConfigError` にします．
 
 ```python
 cfg = load_config(
@@ -60,7 +60,7 @@ cfg = load_config(
 | `dataset_fps`，recorder・viewer・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
 
 - `load_config` は，`experiment` のmappingを `Session.launch` と同じく[実験file](../configuration/index.md#experiments)として検査します．未知のkeyは拒否し，相対pathの `dataset.root` はcommandを実行したdirectoryから見ます．mappingの `robot` と `options` は使わないので，最初の引数と `options=` で渡します．
-- 比べるのは，`RobotConfig` のfield，各nodeのYAML，組み込みのnode classの属性のうちkeyと同じ名前のものです．nodeがkeyから計算した属性（`deadline_ms` など），方策のcontrollerの属性 `hold`（方策の `options()` が置き換えます），自作のnode classの属性は比べません．
+- 比べるのは，`RobotConfig` のfield，各nodeのYAML，組み込みのnode classの属性のうちkeyと同じ名前のものです．nodeがkeyから計算した属性（`deadline_ms` など），方策のcontrollerの属性 `hold`（方策の `options()` が置き換えます），自作のnode classの属性は比べません．自作のclassは，自分で求めた値を属性に持ち，`self.cfg` には書き込みません．読み込んだ後に書き込むと変更とみなされ，同じ `RobotConfig` の次の `launch` が拒否されます．
 
 ## episodeを録る { #recording-episodes }
 

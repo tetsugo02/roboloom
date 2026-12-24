@@ -157,6 +157,41 @@ def test_a_typed_start_the_recorder_refuses_stops_the_robot(tmp_path, monkeypatc
     assert [r["error"] for r in reports if "error" in r] == ["disk full"] * 2
 
 
+@pytest.mark.parametrize(
+    "first",
+    [b"start one\n", b'{"id": 3, "command": "start", "task": "one"}\n'],
+    ids=["typed", "from a Session"],
+)
+def test_a_typed_start_right_behind_another_does_not_end_that_episode(
+    tmp_path, monkeypatch, first
+):
+    """Both pass the check before the recorder's first answer; it takes only the first."""
+    recorder = Publisher("recorder")
+    busy = "finish or discard the previous episode first"
+    script = iter(
+        [
+            ("recorder_status", {"fields": {"state": "idle"}}),
+            ("report", {"command": "start", "ok": True, "task": "one"}),
+            ("report", {"command": "start", "id": None, "error": busy}),
+            ("report", {"command": "quit"}),
+        ]
+    )
+
+    def events(node, now):
+        name, payload = next(script)
+        return name, recorder.make(name, payload, now)
+
+    monkeypatch.setattr("roboloom.runtime.node.start_warning", lambda *_: None)
+    sent, reports, _, _, _ = run_session_node(
+        tmp_path,
+        monkeypatch,
+        [b"", first + b"start two\n", b"", b"quit\n"],
+        events=events,
+    )
+    assert [m["command"] for m in sent] == ["start", "start", "quit"]
+    assert [r["error"] for r in reports if "error" in r] == [busy]
+
+
 def test_session_warns_without_starting_then_accepts_aligned_retry(
     tmp_path, monkeypatch
 ):

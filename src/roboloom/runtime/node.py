@@ -467,6 +467,8 @@ def _session(node, cfg: RobotConfig):
             payload.get("command") == "start"
             and "error" in payload
             and payload.get("id") is None
+            # not when it came right behind another start: that episode goes on
+            and latest.get("recorder", {}).get("fields", {}).get("state") != "recording"
         ):
             # The others took a typed `start` that the recorder refused, and no Session
             # waits for the answer to stop them (`Session.start`).

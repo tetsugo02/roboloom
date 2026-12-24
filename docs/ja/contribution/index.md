@@ -112,6 +112,7 @@ roboloomに入っていないrobot，入力機器，sensor，controller，estima
 
 - nodeのYAMLの `type` に，classを `module:Class` で書きます．importは，install済みのpackage，次に機体のdirectory（`.roboloom/<robot>/`）の順に探します．
 - nodeは1つずつ別のprocessで動き，それぞれが設定を読み直します．そのため，classは参照（`module:Class`）で指定します．1つのprocessの中でregistryに登録しても，ほかのnodeからは見えません．
+- classは，YAMLのmappingである `self.cfg` に書き込みません．自分で求めた値は属性に持ちます．属性は，起動するときに [比べません](../reference/python-api/session.md#changing-a-value)．
 - classは，その役割の基底class（`roboloom.robots.base.Follower`，`roboloom.inputs.base.JointInput` と `PoseInput`，`roboloom.core.source.Source`，`roboloom.controllers.base.Controller`，`roboloom.estimators.base.Estimator`）を継承します．継承していないclassは，読み込みのときに拒否します．
 - classが読むYAMLのkeyを `keys` に書くと，それ以外のkeyは読み込みのときに拒否されます（綴りの誤りが黙って無視されません）．`keys` を書かないclassは検査しません．
 
@@ -123,7 +124,7 @@ roboloomに入っていないrobot，入力機器，sensor，controller，estima
     ```
 
 - 入力とsensorのclassは，sampleを送るときの種類の名前を `kind` に書きます（`kind = "force"`）．基底classが持っていれば（`JointInput`，`PoseInput`，`ImageSensor`）要りません．`kind` のないclassは，読み込みのときに拒否します．
-- 入力とsensorの `frame()` は，`features()` に書いた列だけを，書いたとおりのdtypeと形で返します．最初の行が違うepisodeは [始まりません](../data/recording.md#recorder-start-checks)． <span class="status status--mock">Mock only</span>
+- 入力とsensorの `frame()` は，`features()` に書いた列だけを，書いたとおりのdtypeと形で返します．最初の行が違うepisodeは [記録されません](../data/recording.md#recorder-start-checks)． <span class="status status--mock">Mock only</span>
 
 - 1つの操作者入力に従う `Controller` の派生class（`uses_input` の既定値は `True`）は，[episodeの外でのteleop](../controllers/index.md#teleop) に対応します．他のcontrollerを内包するcontrollerは，その動作に合わせて `follows_operator()` をoverrideします．<span class="status status--mock">Mock only</span>
 

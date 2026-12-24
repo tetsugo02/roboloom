@@ -1,16 +1,17 @@
 """What was changed in a `RobotConfig` after it was loaded.
 
 The nodes of the dataflow load the configuration again, from its files and the launch
-choices (`runtime.session.config_env`), so a value set on the loaded object is lost.
-`parse_config` keeps the settings it ended with in `RobotConfig._loaded`, and
-`Session.launch` refuses a configuration that holds others.
+choices (`runtime.session.config_env`), so most of what is set on the loaded object does
+not reach them (a few choices do, e.g. the mode and the video codec). `parse_config`
+keeps the settings it ended with in `RobotConfig._loaded`, and `Session.launch` refuses
+a configuration that holds others.
 
 A difference must never be reported for a configuration nobody changed: it would stop
 every run. So only plain data is compared, and of a node only its class, its YAML
 mapping and the attributes named like the keys it reads. What a node object works out
 or remembers while it runs (`deadline_ms`, `state`, `aligned`, ...) is not compared,
 nor is any attribute of a class of your own (`type: module:Class`): it may keep such
-values under the name of a key, too.
+values under the name of a key, too. Its `cfg` is compared: it must not write into that.
 """
 
 from __future__ import annotations
@@ -209,8 +210,8 @@ def change_refusal(cfg: RobotConfig, changed: list[str]) -> str:
     """Why `Session.launch` does not start `cfg`, and what to do instead."""
     return (
         f"{cfg.path}: changed after it was loaded: {', '.join(changed)}. The nodes load "
-        "the configuration again from its files, so what is set on the loaded one is "
-        "lost. Give it to load_config (or to Session.launch with the robot's name), or "
-        "write it in the files:\n  "
+        "the configuration again from its files, so most of what is set on the loaded "
+        "one does not reach them. Give it to load_config (or to Session.launch with the "
+        "robot's name), or write it in the files:\n  "
         + "\n  ".join(f"{name}: {_instead(cfg, name)}" for name in changed)
     )

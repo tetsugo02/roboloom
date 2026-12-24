@@ -51,11 +51,15 @@ limits: [...]
 - An input or sensor class sets `kind = "<text>"` unless its base does (`JointInput`,
   `PoseInput`, `ImageSensor`); without it loading is refused. Its `frame()` returns exactly
   the columns of `features()` with the declared dtype and shape, for `msg` None too;
-  otherwise `start` is refused, because the episode could not be saved.
+  otherwise `start` is refused, because the episode could not be saved (with `msg` None:
+  until the source has sent its first sample).
 - A follower also needs `safety_traits` and `open_bus(mock)` (a mock bus when `mock`).
 - `Registry.register()` in a script does **not** work: every node is a new process that
   loads the configuration again. Name the class by reference. Do not monkeypatch
   registries or copy roboloom modules into the project.
+- The class must not write into `self.cfg` (its YAML mapping): `Session.launch` would take
+  that for a changed configuration and refuse the next launch of the same `RobotConfig`.
+  Keep such values in attributes.
 
 Working example in a roboloom checkout: `examples/own_robot/` (`my_arm.py`, node YAML,
 `mock.yaml`).
