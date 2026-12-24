@@ -253,8 +253,10 @@ def run_session_node(
     events=None,
     step_ns: int = SECOND_NS // 4,
     start_ns: int = SECOND_NS,
+    others: list | None = None,
 ):
     """Run roboloom.runtime.node._session on scripted FIFO reads and optional dora events.
+    `others` takes what it sends on other outputs than `control`, which else fails.
 
     Returns (sent_payloads, reports, status_path, fifo, work_dir).
     """
@@ -315,6 +317,9 @@ def run_session_node(
 
     class _Node:
         def send_output(self, output: str, value: bytes) -> None:
+            if others is not None and output != "control":
+                others.append((output, Envelope.decode(value)))
+                return
             assert output == "control"
             seen.append(Envelope.decode(value).payload)
 

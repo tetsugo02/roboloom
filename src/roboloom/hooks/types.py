@@ -10,6 +10,7 @@ from typing import Any, Literal
 import numpy as np
 
 from .events import Event
+from .link import HookLink
 
 HOOKS_API = 1
 Source = Literal["policy", "teleop"]
@@ -44,14 +45,24 @@ class HookSpec:
 
 
 class Hook:
-    """Optional methods: requirements, bind, step, on_event and close.
+    """Optional methods: requirements, connect, bind, step, check_start, on_event, close.
 
     A step implementation accepts ``(action: np.ndarray, ctx: StepContext)`` and
     returns an array or None (unchanged). Event handlers run on a per-hook worker.
+
+    An episode hook (``hooks:`` of the configuration) has no ``step``. With
+    ``check_start: true`` its ``check_start(event: EpisodeStarting)`` returns None to let
+    the episode start, or the reason (text) why not.
     """
+
+    link: HookLink = HookLink()
 
     def requirements(self) -> Requirements:
         return Requirements()
+
+    def connect(self, link: HookLink) -> None:
+        """Called before ``bind`` with what the hook sends its messages through."""
+        self.link = link
 
     def bind(self, spec: HookSpec) -> None:
         """Raise ConfigError to refuse the node's configuration."""

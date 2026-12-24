@@ -202,7 +202,8 @@ cfg = load_config(
 `load_config` checks the mapping like an experiment file (an unknown key is refused; a
 relative `dataset.root` is taken from where the command runs) but does not apply its
 `robot` and `options`: name the robot and pass `options=`. `dataset_fps` and the settings of
-the recorder, the viewer and the followers are changed in the YAML files only.
+the recorder, the viewer, the episode hooks and the followers are changed in the YAML files
+only.
 
 ## Errors
 
@@ -219,7 +220,14 @@ Other modules: setup steps in [setup.md](setup.md); one-process sessions in
 ```python
 from roboloom.hooks import (
     HOOKS_API,
+    EpisodeDiscarded,
+    EpisodeEnded,
+    EpisodeSaved,
+    EpisodeSaveFailed,
+    EpisodeStarted,
+    EpisodeStarting,
     Hook,
+    HookLink,
     Requirements,
     HookSpec,
     StepContext,
@@ -238,6 +246,9 @@ rate_hz, command_hz, dataset_fps, sources, api=HOOKS_API)` are frozen.
 All Hook methods are optional: requirements(), bind(spec), step(action, ctx) -> array
 or None, on_event(event) (routes to on_<kind>), close(). Optional Policy.hooks() returns
 a sequence after bind. See [policy](policy.md#local-hooks-mock-only).
+Episode hooks (`hooks:` of the configuration) have on_event/on_<kind>, `check_start(event)
+-> str | None` and `self.link: HookLink` with `record(episode_id=None, **values)` and
+`notify(text, level="info")`; see [recording](recording.md#episode-hooks-mock-only).
 
 StepContext has source, step, t_ns, rate_hz, task, episode_index, names, index(name),
 held, previous (last command sent), state, hold_mask, writable_mask, chunk (None during

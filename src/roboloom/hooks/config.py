@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from ..core.checks import positive, unknown_keys
 from ..core.registry import load_reference
 from ..errors import ConfigError
+from .link import HookLink
 from .types import HOOKS_API, HookSpec, Requirements
 
+log = logging.getLogger(__name__)
 ON_ERROR = {
     "fail": "fail the episode",
     "hold": "hold written entries",
@@ -29,6 +32,9 @@ KEYS = (
     "name",
     "record",
 )
+# of the episode hooks (`hooks:` of the configuration), which get events and no commands
+EPISODE_KEYS = ("factory", "kwargs", "name", "check_start", "timeout_s")
+CHECK_TIMEOUT_S = 5.0
 RECORD_DTYPES = ("float32", "int64")
 MAX_RECORDED = 16  # as many as `StepContext.note` takes
 VALID = "valid"  # the column next to a hook's declared ones
@@ -177,16 +183,131 @@ def parse_hooks(
     return tuple(out)
 
 
+def parse_episode_hooks(raw: object, where: str) -> list[dict[str, Any]]:
+    """The episode hooks of a configuration as plain data, with their defaults. No factory
+    is imported."""
+    if not isinstance(raw, list):
+        raise ConfigError(f"{where}: hooks: expected a list")
+    out: list[dict[str, Any]] = []
+    for i, entry in enumerate(raw):
+        at = f"{where}: hooks[{i}]"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{at}: expected a mapping")
+        if others := [k for k in KEYS if k in entry and k not in EPISODE_KEYS]:
+            raise ConfigError(
+                f"{at}: {', '.join(others)}: only for the hooks: of a policy controller; "
+                "the hooks here get the events of an episode, not its commands"
+            )
+        unknown_keys(entry, EPISODE_KEYS, at)
+        factory = entry.get("factory")
+        if not isinstance(factory, str) or ":" not in factory:
+            raise ConfigError(f"{at}.factory: expected module:callable")
+        kwargs = entry.get("kwargs", {})
+        if not isinstance(kwargs, dict):
+            raise ConfigError(f"{at}.kwargs: expected a mapping")
+        name = entry.get("name")
+        if name is not None and (not isinstance(name, str) or not name):
+            raise ConfigError(f"{at}.name: expected nonempty text")
+        if name is not None and name in [hook["name"] for hook in out]:
+            raise ConfigError(f"{at}.name: {name!r} is the name of another hook, too")
+        check = entry.get("check_start", False)
+        if not isinstance(check, bool):
+            raise ConfigError(f"{at}.check_start: expected true or false")
+        if "timeout_s" in entry and not check:
+            raise ConfigError(f"{at}.timeout_s: needs check_start: true")
+        out.append(
+            {
+                "factory": factory,
+                "kwargs": kwargs,
+                "name": name,
+                "check_start": check,
+                "timeout_s": _budget(
+                    entry.get("timeout_s", CHECK_TIMEOUT_S), f"{at}.timeout_s"
+                ),
+            }
+        )
+    return out
+
+
+def check_timeout_s(hooks: Sequence[Mapping[str, Any]] | None) -> float:
+    """The longest a start waits for the hooks that check it; 0 when none does."""
+    return max((h["timeout_s"] for h in hooks or () if h["check_start"]), default=0.0)
+
+
 @dataclass(frozen=True)
 class BoundHook:
     hook: object
     name: str
     requirements: Requirements
     record: Mapping[str, str] = field(default_factory=dict)  # note -> dtype
+    link: HookLink | None = None
 
 
 def _steps(hook: object) -> bool:
     return callable(getattr(hook, "step", None))
+
+
+def build_episode_hooks(
+    entries: Sequence[Mapping[str, Any]],
+    spec: HookSpec,
+    connect: Callable[[str], HookLink],
+    search: Sequence[str] = (),
+) -> list[BoundHook]:
+    """Build the hooks of `parse_episode_hooks`, in order. `connect` makes a hook's link."""
+    result: list[BoundHook] = []
+    built: list[object] = []
+    try:
+        for i, entry in enumerate(entries):
+            hook = load_reference(entry["factory"], search, "hook")(**entry["kwargs"])
+            built.append(hook)
+            name = entry["name"] or f"{type(hook).__name__}:{i}"
+            if _steps(hook):  # it would never be called
+                raise ConfigError(
+                    f"hook {name}: it has a step, which only the hooks: of a policy "
+                    "controller run; the hooks of the configuration get events"
+                )
+            read = getattr(hook, "requirements", None)
+            req = read() if callable(read) else Requirements()
+            if not isinstance(req, Requirements):
+                raise ConfigError(
+                    f"hook {name}: requirements() must return Requirements"
+                )
+            if req.api != HOOKS_API or req.observe or req.writes:
+                raise ConfigError(
+                    f"hook {name}: requires {req}; an episode hook gets API {HOOKS_API} "
+                    "and neither observations nor commands"
+                )
+            asked = callable(getattr(hook, "check_start", None))
+            if entry["check_start"] and not asked:
+                raise ConfigError(f"hook {name}: check_start: true, but it has none")
+            if asked and not entry["check_start"]:
+                log.warning(
+                    "hook %s: its check_start is not asked, because the YAML does not "
+                    "say check_start: true",
+                    name,
+                )
+            link = connect(name)
+            for method, argument in (("connect", link), ("bind", spec)):
+                if callable(call := getattr(hook, method, None)):
+                    call(argument)
+            result.append(BoundHook(hook, name, req, link=link))
+        if len({id(hook) for hook in built}) != len(built):
+            raise ConfigError("each hook instance may occur only once")
+    except BaseException:
+        _close_all(built)
+        raise
+    return result
+
+
+def _close_all(hooks: Iterable[object]) -> None:
+    """Close the hooks of a chain that is not used."""
+    for hook in hooks:
+        close = getattr(hook, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                log.exception("hook close raised after load refusal")
 
 
 def build_hooks(
@@ -289,14 +410,6 @@ def build_hooks(
             record = entry.record if entry and _steps(hook) else {}
             result.append(BoundHook(hook, name, req, record))
     except BaseException:
-        for hook in owned.values():
-            close = getattr(hook, "close", None)
-            if callable(close):
-                try:
-                    close()
-                except Exception:
-                    logging.getLogger(__name__).exception(
-                        "hook close raised after load refusal"
-                    )
+        _close_all(owned.values())
         raise
     return result

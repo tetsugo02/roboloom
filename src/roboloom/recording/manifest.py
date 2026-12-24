@@ -103,6 +103,8 @@ def snapshot(cfg: RobotConfig) -> dict[str, Any] | None:
         "settings": settings,
         **{role: {n: node(v) for n, v in tree[role].items()} for role in ROLES},
         **{service: node(tree[service]) for service in SERVICES},
+        # episode hooks can add to an episode's record
+        **({"hooks": node(tree["hooks"])} if tree.get("hooks") else {}),
     }
 
 

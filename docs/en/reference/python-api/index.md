@@ -13,7 +13,7 @@
 | `roboloom` | `Session`, `EpisodeInfo`, `EpisodeResult`, `EpisodeFailed`, `SessionError`, `InProcessSession`, `load_config`, `resolve_config`, `init_project`, `Sample`, the exceptions | [Session](session.md) |
 | `roboloom.setup` | Measurement and setup steps (EEPROM, zeros, travel, gravity, poses, bench tests), `Operator` | [Setup](setup.md) |
 | `roboloom.policy` | The policy contract (`Policy`, `PolicySpec`), `load_policy`, `hold`, the LeRobot, remote and replay loaders | [Policy](policy.md) |
-| `roboloom.hooks` | `HOOKS_API`, `Hook`, `Requirements`, `HookSpec`, `StepContext`, `ChunkPosition`, events, `HookChain` <span class="status status--mock">Mock only</span> | [Hooks](policy.md#hooks) |
+| `roboloom.hooks` | `HOOKS_API`, `Hook`, `Requirements`, `HookSpec`, `StepContext`, `ChunkPosition`, `HookLink`, events, `HookChain` <span class="status status--mock">Mock only</span> | [Hooks](policy.md#hooks) |
 | `roboloom.recording` | Checking a dataset (`check_dataset`), episode records (`episodes`), the features (`features`) | [Recording](recording.md) |
 
 ## CLI and Python { #cli-and-python }

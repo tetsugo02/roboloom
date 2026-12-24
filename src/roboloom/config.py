@@ -2,8 +2,8 @@
 
 The configuration YAML (`.roboloom/<robot>/config.yaml`) groups node files by role
 (`inputs`, `controllers`, `followers`, `sensors`, `estimators`) plus the `recorder` and
-`session` services and the optional `viewer` service. Each node's `type` selects its
-class from that role's registry. Its `options:` are features chosen at launch (gravity
+`session` services and the optional `viewer` and `hooks` services. Each node's `type`
+selects its class from that role's registry. Its `options:` are features chosen at launch (gravity
 compensation, extra sensors, ...); each replaces, adds or removes node files. Nothing
 here opens a device.
 """
@@ -27,6 +27,7 @@ from .core.source import Recordable, Source
 from .errors import ConfigError
 from .estimators import ESTIMATORS
 from .estimators.base import Estimator
+from .hooks.config import parse_episode_hooks
 from .inputs import INPUTS
 from .inputs.base import InputDevice
 from .loaded import loaded_settings
@@ -43,9 +44,9 @@ from .ui.keys import parse_session
 ROLES = ("trackers", "inputs", "controllers", "followers", "sensors", "estimators")
 SERVICES = ("recorder", "session")
 # off unless config.yaml or an enabled option names their node file
-OPTIONAL_SERVICES = ("viewer",)
+OPTIONAL_SERVICES = ("viewer", "hooks")
 # Service node ids and fixed dora input ids; LeRobot key collisions are checked by `features`.
-RESERVED = {*SERVICES, *OPTIONAL_SERVICES, "action", "tick"}
+RESERVED = {*SERVICES, "viewer", "action", "tick"}  # and `hooks` where it is configured
 RESERVED_PREFIXES = ("action_",)  # the recorder's per-follower action inputs
 RESERVED_SUFFIXES = ("_status",)  # the session's per-node status inputs
 # top-level keys of config.yaml besides the roles and services; anything else is refused
@@ -96,8 +97,8 @@ OPTION_KEYS = {"help", "default", "requires", "conflicts", "set", "dataset"}
 @dataclass(frozen=True)
 class Option:
     """One launch-time feature. `set` maps `<role>.<node>` to a node file (relative to the
-    configuration), or to None to remove that node; the bare key `viewer` names the
-    viewer's node file (None: the viewer off). `dataset` is appended to the dataset name
+    configuration), or to None to remove that node; the bare keys `viewer` and `hooks`
+    name that service's node file (None: off). `dataset` is appended to the dataset name
     while the option is on (required when it changes the recorded features)."""
 
     name: str
@@ -486,6 +487,8 @@ class RobotConfig:
     recorder: dict = field(default_factory=dict)
     quality: dict = field(default_factory=dict)  # see recording.metrics.QUALITY
     viewer: dict | None = None  # the live view's settings (VIEWER_KEYS); None: off
+    # the episode hooks (`hooks.config.parse_episode_hooks`); None: no hooks node
+    hooks: list[dict[str, Any]] | None = None
     mode: str = "hardware"
     path: str = ""
     options: tuple[str, ...] = ()  # enabled launch options, in declaration order
@@ -1136,6 +1139,7 @@ def parse_config(tree: dict) -> RobotConfig:
             or name.startswith(RESERVED_PREFIXES)
             or name.endswith(RESERVED_SUFFIXES)
             or not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+            or (name == "hooks" and tree.get("hooks") is not None)
         ):
             raise ValueError(
                 f"invalid node name {name!r} (letters, digits, - and _; not "
@@ -1329,6 +1333,7 @@ def parse_config(tree: dict) -> RobotConfig:
         },
         quality=_quality(tree["recorder"].get("quality") or {}),
         viewer=viewer,
+        hooks=_episode_hooks(tree),
         mode=e["mode"],
         path=tree["path"],
         options=tuple(tree.get("options", ())),
@@ -1395,6 +1400,16 @@ def _quality(cfg: dict) -> dict:
     if unknown:
         raise ConfigError(f"recorder.quality: unknown keys {sorted(unknown)}")
     return {k: float(v) for k, v in cfg.items()}
+
+
+def _episode_hooks(tree: dict) -> list[dict[str, Any]] | None:
+    """The hooks of the `hooks` node file, checked; None without any."""
+    settings = tree.get("hooks")
+    if settings is None:
+        return None
+    where = settings.get("__file__", tree["path"])
+    unknown_keys(settings, ("hooks",), where)
+    return parse_episode_hooks(settings.get("hooks"), where) or None
 
 
 def _viewer(tree: dict) -> dict | None:

@@ -68,6 +68,23 @@ def viewer(f: dict) -> tuple[str, Text]:
     return str(f.get("state", "")), detail
 
 
+@register("hooks")
+def hooks(f: dict) -> tuple[str, Text]:
+    """The episode hooks: why they did not load, else what each has still to handle and
+    its last error."""
+    parts: list[Text | str | None] = [
+        Text(str(f["error"]), style=BAD) if f.get("error") else None
+    ]
+    for name, hook in (f.get("hooks") or {}).items():
+        parts.append(name)
+        if hook.get("queued"):
+            parts.append(Text(f"{hook['queued']} events waiting", style=WATCH))
+        if hook.get("last_error"):
+            errors = f"{hook['errors']} errors, last: {hook['last_error']}"
+            parts.append(Text(errors, style=WATCH))
+    return str(f.get("state", "")), joined(parts)
+
+
 def joined(parts: Iterable[Text | str | None], sep: str = "  ") -> Text:
     """Detail parts (plain or styled) separated by two spaces; None parts are left out."""
     out = Text()

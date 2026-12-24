@@ -48,6 +48,23 @@ A policy’s contributed hook can still share state with async `infer`, which is
 
 The columns of [`record`](../policy/hooks.md#record) depend on the YAML alone, like `action.filtered`: the recorder never imports a hook. The policy node sends the declared notes on an output of its own, after the commands, together with the sequence numbers of the commands made from that step. The recorder looks up the command each row records, so a row has the notes of its own command, also between two actions (interpolation) and when a command was dropped. Notes that do not reach the recorder in time leave `valid` at 0; they are never taken from another step. Commands and followers do not change.
 
+## Episode hooks { #episode-hooks }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+flowchart LR
+    CLI[operator screen or Session] -- commands --> SES[session node]
+    SES -- control --> R[robot, policy, recorder]
+    R -- reports, status --> SES
+    SES -- "events, start?" --> H[hooks node: one thread per hook]
+    H -- "answer, record, notify" --> SES
+```
+
+The hooks of the [configuration](../data/episode-hooks.md) are not in the control loop. The session node knows every command and what the recorder answered, whatever controller drives, so it makes the events; a policy node knows neither the result of a save nor anything about collection. User code does not run in the session node itself, because that node forwards ESTOP.
+
+A start that waits for `check_start` is held in the session node, which goes on taking commands. It is dropped by any newer command except `save`, when the operator's process is gone, and when the hooks node does not answer; after the answer the session checks again that every node is ready. The hooks node outlives `quit`, because the last episodes are saved after it. Values recorded too late for the save are appended by the session node on a thread, once the recorder has reported the episode as saved.
+
 ## Lifecycle and failure { #lifecycle }
 
 With [`teleop_sync`](../policy/intervention.md#teleop-sync), takeover emits `ControlChanged(takeover)` when sync begins. Teleop step hooks resume at pickup. <span class="status status--mock">Mock only</span>

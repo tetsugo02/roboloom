@@ -4,6 +4,8 @@
 
 A hook is a local extension of a policy node: gate releases, correct residual actions, or observe lifecycle events without changing the policy implementation. Hooks are **mock only**; this example is not a validated tactile detector.
 
+For the events of an episode in collection too, with the result of its save and a check before the start, use [episode hooks](../data/episode-hooks.md).
+
 ## 1. Write a local hook { #write }
 
 Save this file next to the robot configuration, or in an installed package. The example assumes gripper counts increase toward open. Replace its image-mean condition with a task-specific detector before hardware validation. `step` may return `None` for unchanged input.

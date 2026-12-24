@@ -175,7 +175,7 @@ Validate the configuration and dataflow without opening devices. Prints the enab
 | Checked | How |
 | --- | --- |
 | Configuration and dataflow | Loaded as at launch, with the chosen options or experiment. A node those leave out is not checked |
-| The `factory` of the policy and of each hook | Imported in a process of its own, from where the policy node imports it, and must be callable. With `backend: server` the policy's `factory` is left out: it belongs to the server's environment |
+| The `factory` of the policy and of each hook, also of [episode hooks](configuration/hooks.md) | Imported in a process of its own, from where the policy node imports it, and must be callable. With `backend: server` the policy's `factory` is left out: it belongs to the server's environment |
 
 A factory is not called: a wrong `kwargs` or a missing checkpoint shows when the policy node loads it. The import runs the modules' top-level code and can take several seconds (e.g. PyTorch), so do not run `validate` while a real robot is running.
 

@@ -110,6 +110,13 @@
     options:
       heading_level: 3
 
+::: roboloom.hooks.HookLink
+    options:
+      heading_level: 3
+      members:
+        - notify
+        - record
+
 ::: roboloom.hooks.StepContext
     options:
       heading_level: 3
@@ -123,6 +130,22 @@
       heading_level: 3
 
 ::: roboloom.hooks.EpisodeEnded
+    options:
+      heading_level: 3
+
+::: roboloom.hooks.EpisodeStarting
+    options:
+      heading_level: 3
+
+::: roboloom.hooks.EpisodeSaved
+    options:
+      heading_level: 3
+
+::: roboloom.hooks.EpisodeSaveFailed
+    options:
+      heading_level: 3
+
+::: roboloom.hooks.EpisodeDiscarded
     options:
       heading_level: 3
 

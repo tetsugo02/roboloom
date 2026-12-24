@@ -4,6 +4,8 @@
 
 hook は policy node のlocalな extension です．policy を変えずに release gate，residual action の補正，lifecycle event の記録を追加できます．hooks は **mock only** です．以下の例は検証済みの tactile detector ではありません．
 
+収集でも使える episode 単位の event，保存の結果，開始前の点検には，[episodeのhook](../data/episode-hooks.md) を使います．
+
 ## 1. Write a local hook { #write }
 
 robot configuration の隣か installed package に保存します．この例は gripper の counts が open 側に増える前提です．hardware validation の前に image mean の条件を task-specific な detector に置き換えます．`step` は変更しない場合に `None` を返せます．

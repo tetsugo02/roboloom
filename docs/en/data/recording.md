@@ -162,7 +162,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `controllers.<controller>.policy` | The loaded policy's factory, kwargs and file metadata, or the policy server's connection settings. Includes the optional `describe` output or `describe_error`. [Recorded policy metadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `controllers.<controller>.hooks` | What each hook did in the episode, by its name: `changed` (periods in which it changed the action), `errors`, `over`, `max_ms`, `last_error` and `notes` (the last value of each `ctx.note`). They come from the policy node's last status, sent when the episode ends. If `save` comes sooner (the node is still inferring) or the run is cut short, the last 250 ms or so can be missing; an error in `on_episode_ended` can be missing, too. [Values in every row](../policy/hooks.md#record) are declared in the YAML <span class="status status--mock">Mock only</span> |
 | `label`, `note` | The evaluation verdict (`success` or `failure`; `null` when none was given) and a note |
-| `fields` | Named values given with the episode, such as `{"object": "cup", "cause": "slip"}` ([Conditions and causes](../policy/evaluation.md#fields)). Absent when none were given <span class="status status--mock">Mock only</span> |
+| `fields` | Named values given with the episode, such as `{"object": "cup", "cause": "slip"}` ([Conditions and causes](../policy/evaluation.md#fields)), and those [episode hooks](episode-hooks.md#record) added. Absent without any <span class="status status--mock">Mock only</span> |
 
 - A verdict is given when saving: `save(label=...)` and `record(..., label=...)` in Python ([Recording an evaluation's verdicts](../policy/evaluation.md#labels)), `save success` or `save failure` in the operator screen's command box or the `--plain` line input, `roboloom session save success` from another terminal.
 - To set or change it afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). It also sets the note and `fields`. It appends a line with `episode`, `label`, `labelled` (when), and the `note` and `fields` if there are any. The line holds the complete verdict, note and fields after the change, also when only one of them changed. Reading merges the lines of an episode, later ones winning. No line is ever rewritten.
@@ -181,7 +181,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `node`, `reason` | The node it happened at (empty when unknown) and the message, cut to 1024 bytes |
 | `task`, `frames` | The task and the number of rows that were dropped |
 | `controllers` | What each controller reported when the run was discarded, with the same keys as in [Episode records](#episode-records) |
-| `fields` | The values given as `record(..., fields={...})`. Absent when none were given, or when `fields` is a function |
+| `fields` | The values given as `record(..., fields={...})`, unless `fields` is a function, and those [episode hooks](episode-hooks.md#record) added before the discard. Absent without any |
 
 | `ended` | When |
 | --- | --- |

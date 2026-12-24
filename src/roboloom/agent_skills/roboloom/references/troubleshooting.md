@@ -46,6 +46,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `X needs real motors; ... runs in mock mode` | A setup step on a mock configuration | Setup steps are hardware only; drop `mode: mock` / `--mock` with the user present |
 | `<sensors or inputs>.<name>: <class> does not set` `` `kind` `` | A downstream input or sensor class without `kind` | Add `kind = "<text>"` to the class ([extending.md](extending.md)) |
 | `controllers.<name>.factory '<module:callable>': ...` / `controllers.<name>.hooks[i].factory ...` from `validate` | The policy or hook factory cannot be imported or is not callable; the same would fail at launch | Fix the name or the module. It is looked up in the installed packages, `PYTHONPATH` (absolute paths) and `.roboloom/<robot>/`, not in the directory the command ran in |
+| `hooks[i].factory '<module:callable>': ...` from `validate`; `start: hooks: ...` | An episode hook (`hooks:` of the configuration) cannot be imported or built (Mock only) | The same places are searched. The traceback is in `hooks.log`. Recording without the hook needs `hooks:` or its option off: ask the user |
+| `start: <hook>: <reason>` | An episode hook with `check_start: true` refused the start, raised or took longer than `timeout_s` (Mock only) | Do what the reason says, then start again |
 | `dora validate failed:` / `dora CLI unavailable; install dependencies with uv sync` | Generated dataflow invalid / `dora` not in the venv | `uv sync`; run through `uv run`; report the dora output |
 
 ## Startup on hardware (follower or leader node)

@@ -1287,7 +1287,9 @@ class PolicyController(Controller):
         self.hooks.reset_stats()  # before the event: its errors count for this episode
         # The barrier queues behind the preceding EpisodeEnded on each step hook.
         self.hooks.emit(
-            EpisodeStarted(task, episode_index, self.dataset_root, started_at),
+            EpisodeStarted(
+                task, episode_index, self.dataset_root, started_at, episode_id
+            ),
             rate_hz=self.rate_hz,
         )
         self.policy.reset()
@@ -1304,6 +1306,7 @@ class PolicyController(Controller):
             "task": task,
             "episode_index": episode_index,
             "dataset_root": self.dataset_root,
+            "episode_id": episode_id,
             "started_at": started_at,
             "t0": t0,
             "commands": 0,
@@ -1345,6 +1348,7 @@ class PolicyController(Controller):
             filtered_steps=self.hooks.filtered,
             started_at=episode["started_at"],
             duration_s=round(time.monotonic() - episode["t0"], 3),
+            episode_id=episode["episode_id"],
         )
         self.hooks.log_stats()
         self.hooks.emit(event, settle=settle)

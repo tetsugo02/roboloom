@@ -47,6 +47,7 @@ from ..controllers.policy import PolicyController
 from ..core.node_log import with_log
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
+from ..hooks.config import check_timeout_s
 from ..loaded import change_refusal, changed_settings
 from ..operator import Operator
 from ..recording.episodes import (
@@ -63,9 +64,10 @@ from ..ui.client import SessionClient
 from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
 from . import latest_samples
-from .flow import write_flow
+from .flow import HOOKS, write_flow
 from .latest_samples import Latest
 from .policy_load import load_warning, policy_node, refusal
+from .session_hooks import DRAIN_S
 
 
 @dataclass(frozen=True)
@@ -166,7 +168,8 @@ class EpisodeResult:
         warnings: The quality limits (`quality:` of the recorder YAML) it exceeded.
         label: The verdict supplied with the episode, `"success"` or `"failure"`, else None.
         pending: The episode is queued. While pending, saved is False and index is None.
-        fields: The named values saved with the episode (`save`), {} without any.
+        fields: The named values saved with the episode (`save`), with those episode
+            hooks had recorded by then; {} without any.
     """
 
     task: str
@@ -681,10 +684,13 @@ class Session:
 
         An actuated leader goes limp. The follower torque goes off when `release` is
         true; when it is None, the operator is asked (Enter releases, `hold` keeps the
-        follower holding) and without an operator the follower keeps holding."""
+        follower holding) and without an operator the follower keeps holding. Episode
+        hooks have up to 10 s more to handle their last events."""
         if self._closed:
             return
         self._closed = True
+        if self.cfg.hooks:
+            timeout += DRAIN_S
         interrupted = False
         try:
             if self.alive:
@@ -1070,11 +1076,14 @@ class Session:
             now = time.monotonic()
             failed = any(
                 status.get(name, {}).get("fields", {}).get("state") == "failed"
-                for name in self.cfg.controllers
+                for name in (
+                    *self.cfg.controllers,
+                    *([HOOKS] if self.cfg.hooks else []),
+                )
             )
             # A policy that failed in the last episode is ready again once that
             # episode was stopped or discarded (its status follows within a moment);
-            # one that did not load stays failed, and waiting does not help.
+            # one that did not load (or hooks) stays failed, and waiting does not help.
             if not failed:
                 failed_since = None
             elif failed_since is None:
@@ -1199,14 +1208,20 @@ class Session:
         with the follower, `alignment_tolerance`) or while the previous episode is
         recording, stopped, or saving synchronously. A full save queue also refuses
         start. If recording cannot start after the command reached the followers and
-        policy, they are stopped too.
+        policy, they are stopped too. Hooks with `check_start: true` are asked first: the
+        start reaches the robot and the policy when they agree, and a hook that refuses,
+        or does not answer in time, is a SessionError with its reason.
         """
         if not task.strip():
             raise ValueError("task is required")
         stop_ns = self._stop_ns
         ident = self.send("start", task)
+        checking_s = check_timeout_s(self.cfg.hooks)
         try:
-            self.wait_report(ident)
+            if checking_s:
+                self.wait_report(ident, 10.0 + checking_s)
+            else:
+                self.wait_report(ident)
         except (KeyboardInterrupt, Cancelled):
             # The recorder may already have started while we waited for its reply.
             self._episode = self._episode or task

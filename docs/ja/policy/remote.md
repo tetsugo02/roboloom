@@ -80,4 +80,4 @@ connect 時の `capabilities` は `{"protocol": 2, "events": [...], "step_hooks"
 
 serverが `describe` に対応している場合，nodeは `bind` の後に方策の任意の `describe()` の結果を取得します．古いserverでも推論でき，episodeの記録にはserverの接続設定が残ります．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
 
-`RemotePolicy.hooks()` は lifecycle-only の `RemoteEvents` hook を提供し，inference と同じ call lock の下で `{"type": event.kind, **asdict(event)}` を送ります．server は policy の hook に dispatch します．その handler の例外は，traceback が server の terminal に出るだけで，`hook_errors` には数えません．数えるのは，event を送れなかったときだけです．step hook とその observation は policy teleop 中も local node に残します．[hooks](hooks.md) と [threading](../explanation/hooks.md#threading) を参照してください．
+`RemotePolicy.hooks()` は lifecycle-only の `RemoteEvents` hook を提供し，inference と同じ call lock の下で `{"type": event.kind, **asdict(event)}` を，`episode_id` を除いて送ります．server は policy の hook に dispatch します．その handler の例外は，traceback が server の terminal に出るだけで，`hook_errors` には数えません．数えるのは，event を送れなかったときだけです．step hook とその observation は policy teleop 中も local node に残します．[hooks](hooks.md) と [threading](../explanation/hooks.md#threading) を参照してください．

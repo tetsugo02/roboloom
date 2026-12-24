@@ -31,7 +31,7 @@ outdated, run `uv run roboloom skills install --force`.
 - `config.yaml` names nodes by **role**: `inputs` (leader arms, hand-held devices),
   `controllers` (`joint`, `pose_ik`, `policy`), `followers` (driven arms/grippers),
   `sensors`, `estimators`, `trackers` (a tracking system several inputs share, e.g.
-  libsurvive for Pika Senses), `recorder`, `session`, and optional `viewer`. Each node YAML's `type` picks
+  libsurvive for Pika Senses), `recorder`, `session`, and optional `viewer` and `hooks`. Each node YAML's `type` picks
   the implementation. **Node names become dora IDs and dataset feature names.**
 - **Launch options** (`options:` in `config.yaml`) swap node files at launch: e.g.
   `digit`, `gravity`, `policy`, `viewer`. Options with a `dataset:` name append it to `repo_id` and
@@ -87,6 +87,7 @@ outdated, run `uv run roboloom skills install --force`.
 | Hold selected follower joints during policy teleoperation (`teleop_hold`) | Mock only | [policy.md](references/policy.md) |
 | Sync an actuated leader before policy takeover (`teleop_sync`) | Mock only | [policy.md](references/policy.md#leader-sync) |
 | Local hooks of a policy (`hooks:`), what each did in the episode's record, notes as dataset columns (`hooks[].record`) | Mock only | [policy.md](references/policy.md#local-hooks-mock-only) |
+| Episode hooks in collection and inference (`hooks:` of the configuration): events of start, end, save and discard, a check before the start, values in the record | Mock only | [recording.md](references/recording.md#episode-hooks-mock-only) |
 | Checking a policy and its hooks on a recorded episode (`roboloom check-policy`) | Mock only | [policy.md](references/policy.md#checking-on-a-recording) |
 | LeRobot checkpoints (`roboloom.policy.lerobot:load`), `lerobot-train` | Mock only (PiPER + Pika) | [policy.md](references/policy.md) |
 | Background episode saving in the dora dataflow (`background_save`, `max_pending_saves`) | Mock only | [recording.md](references/recording.md#background-saving) |

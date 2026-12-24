@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from .config import BoundHook, record_column
-from .events import BARRIERS, EpisodeEnded, Event
+from .events import BARRIERS, EPISODE_EVENTS, EpisodeEnded, Event
 from .types import Requirements, Scalar, StepContext
 
 log = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ class HookStats:
     notes: dict[str, Scalar] = field(default_factory=dict)
     last_error: str = ""
 
-    def count_error(self, error: Exception) -> None:
+    def count_error(self, error: BaseException) -> None:
         """Every error of a hook, of a step or an event, goes through here."""
         self.errors += 1
         self.last_error = _error_text(error)
@@ -55,7 +55,18 @@ class HookStats:
         }
 
 
-def _error_text(error: Exception) -> str:
+def _refusal(answer: object) -> str:
+    """What `check_start` returned, as text; empty when the episode may start."""
+    if answer is None:
+        return ""
+    if not isinstance(answer, str) or not answer.strip():
+        raise TypeError(
+            f"check_start must return None (start) or a reason (text), not {answer!r}"
+        )
+    return " ".join(answer.split())
+
+
+def _error_text(error: BaseException) -> str:
     try:
         text = str(error)
     except Exception:  # noqa: BLE001 - a broken __str__ must not end the hook's thread
@@ -84,6 +95,8 @@ class _Delivery:
     event: Event
     stats: HookStats  # of the episode the event belongs to: it may be handled later
     settle: Callable[[], None] | None = None
+    ask: bool = False  # call check_start instead, and keep its answer
+    refusal: str = ""  # why the hook says no; empty: it does not
     done: threading.Event = field(default_factory=threading.Event)
 
 
@@ -95,12 +108,45 @@ class _Entry:
         self.pending: Exception | None = None
         self.traced: set[str] = set()  # step errors this episode logged in full
         self.queue: Queue[_Delivery | None] = Queue()
+        self.put_count = self.done_count = 0  # events; each has one writing thread
         self.thread: threading.Thread | None = None
-        if callable(getattr(bound.hook, "on_event", None)):
+        if any(
+            callable(getattr(bound.hook, name, None))
+            for name in ("on_event", "check_start")
+        ):
             self.thread = threading.Thread(
                 target=self._work, daemon=True, name=f"hook-{bound.name}"
             )
             self.thread.start()
+
+    def put(
+        self,
+        event: Event,
+        *,
+        settle: Callable[[], None] | None = None,
+        ask: bool = False,
+    ) -> _Delivery:
+        delivery = _Delivery(event, self.stats, settle, ask)
+        self.put_count += 1
+        self.queue.put(delivery)
+        return delivery
+
+    @property
+    def queued(self) -> int:
+        """The events not handled yet, with the one being handled."""
+        return self.put_count - self.done_count
+
+    def _handle(self, delivery: _Delivery) -> None:
+        event = delivery.event
+        hook: Any = self.bound.hook
+        if self.bound.link is not None and event.kind in EPISODE_EVENTS:
+            self.bound.link.episode = getattr(event, "episode_id", None)
+        if delivery.ask:
+            delivery.refusal = _refusal(hook.check_start(event))
+            return
+        handler = getattr(hook, "on_event", None)
+        if callable(handler):
+            handler(event)
 
     def _close(self) -> None:
         close = getattr(self.bound.hook, "close", None)
@@ -117,15 +163,16 @@ class _Entry:
                     if delivery.settle is not None:
                         delivery.settle()
                     with self.lock:
-                        handler = getattr(self.bound.hook, "on_event", None)
-                        if callable(handler):
-                            handler(delivery.event)
-                except Exception as exc:  # counted, never raised
+                        self._handle(delivery)
+                except BaseException as exc:  # counted, never raised: also what is
+                    # no Exception, like asyncio.CancelledError or SystemExit
                     delivery.stats.count_error(exc)
+                    delivery.refusal = delivery.stats.last_error
                     log.exception(
                         "hook %s event %s raised", self.bound.name, delivery.event.kind
                     )
                 finally:
+                    self.done_count += 1
                     delivery.done.set()
         finally:
             with self.lock:
@@ -292,12 +339,9 @@ class HookChain:
         deliveries: list[tuple[_Entry, _Delivery]] = []
         for entry in self.entries:
             if entry.thread is not None:
-                delivery = _Delivery(
-                    event,
-                    entry.stats,
-                    settle if isinstance(event, EpisodeEnded) else None,
+                delivery = entry.put(
+                    event, settle=settle if isinstance(event, EpisodeEnded) else None
                 )
-                entry.queue.put(delivery)
                 deliveries.append((entry, delivery))
         deadline = time.monotonic() + self.start_timeout_s
         for entry, delivery in deliveries:

@@ -405,7 +405,9 @@ class RemoteEvents(Hook):
 
     def on_event(self, event: Event) -> None:
         if event.kind in self.policy.events:
-            self.policy._call("event", {"type": event.kind, **asdict(event)})
+            fields = asdict(event)
+            fields.pop("episode_id", None)  # a server from before it refuses the event
+            self.policy._call("event", {"type": event.kind, **fields})
 
 
 def connect(

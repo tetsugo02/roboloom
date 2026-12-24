@@ -57,7 +57,7 @@ cfg = load_config(
 | Where the episodes go (`output`, `repo_id`) | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
 | A setting of a node (except followers) | `experiment={"nodes": {"<role>.<node>": {...}}}` |
 | Options, mock or hardware, sensors, observations, video codec | `options`, `mock`, `sensors`, `observe`, `video_codec` |
-| `dataset_fps`; the settings of the recorder, the viewer, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
+| `dataset_fps`; the settings of the recorder, the viewer, the episode hooks, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
 
 - `load_config` checks an `experiment` mapping like an [experiment file](../configuration/index.md#experiments), as `Session.launch` does: an unknown key is refused, and a relative `dataset.root` is taken from the directory where the command runs. Its `robot` and `options` are not applied: name the robot as the first argument and pass `options=`.
 - Compared are the fields of `RobotConfig`, the YAML of each node, and the attributes of a built-in node class named like its keys. Not compared are the attributes a node works out from its keys (e.g. `deadline_ms`), the `hold` of a policy controller (the policy's `options()` replace it), and the attributes of a node class of your own. Such a class keeps the values it works out in attributes and does not write into `self.cfg`: written after loading, they count as a change, and the next `launch` of the same `RobotConfig` is refused.

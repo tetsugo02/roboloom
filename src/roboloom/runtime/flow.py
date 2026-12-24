@@ -22,6 +22,11 @@ STATE_PREFIX = "state_"  # a controller's input carrying one follower's state
 
 INTENT_PREFIX = "intent_"  # a policy node's inputs from its teleop controllers' inputs
 DERIVE_PREFIX = "derive_"  # a sensor's inputs from the nodes it is computed from
+HOOKS = "hooks"  # the node of the episode hooks
+SESSION_EVENTS = "events"  # the session's output to it, its input `event`
+HOOK_REQUEST = "hook_request"  # what a node's hooks ask of the session (hooks.link)
+REQUEST_PREFIX = "request_"  # ... and the session's input for it, by node
+HOOK_QUEUE = 100  # messages; each must arrive
 
 
 def command_output(follower: str) -> str:
@@ -295,6 +300,17 @@ def _robot_flow(cfg: RobotConfig) -> dict:
                 cfg.viewer["rate_hz"],
             )
         )
+    session_outputs = ["control"]
+    requests: dict[str, dict] = {}
+    if cfg.hooks:
+        session_outputs.append(SESSION_EVENTS)
+        events = {"source": f"session/{SESSION_EVENTS}", "queue_size": HOOK_QUEUE}
+        # no `session` input: it ends after the last events, which come after `quit`
+        nodes.append(node(HOOKS, {"event": events}, [HOOK_REQUEST, "status"]))
+        requests[f"{REQUEST_PREFIX}{HOOKS}"] = {
+            "source": f"{HOOKS}/{HOOK_REQUEST}",
+            "queue_size": HOOK_QUEUE,
+        }
     statuses = {
         f"{name}{STATUS_SUFFIX}": {
             "source": f"{name}/status",
@@ -304,7 +320,11 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         for name in [n["id"] for n in nodes]
     }
     nodes.append(
-        node("session", {"report": "recorder/report", **statuses}, ["control"])
+        node(
+            "session",
+            {"report": "recorder/report", **statuses, **requests},
+            session_outputs,
+        )
     )
     return {"nodes": nodes}
 

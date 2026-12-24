@@ -344,3 +344,5 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 | `hook_over` <span class="status status--mock">Mock only</span> | count | Hook calls exceeding their measured budget |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | Periods changed by the chain this episode (policy and teleop) |
 | `hooks` <span class="status status--mock">Mock only</span> | — | Per hook, by name: `changed` (periods), `errors`, `over`, `max_ms`, `last_error` and `notes` (the last value of each `ctx.note`). In the node's details, not in its one-line summary |
+
+The `hooks` node of [episode hooks](../data/episode-hooks.md) has [fields of its own](configuration/hooks.md#status).

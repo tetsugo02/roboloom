@@ -175,7 +175,7 @@ deviceを開かず，設定とdataflowを検証します．有効なoption，dat
 | 調べるもの | 調べ方 |
 | --- | --- |
 | 設定とdataflow | 選んだoptionか実験で，起動するときと同じように読み込む．それらで使わないnodeは調べない |
-| 方策と各hookの `factory` | 別のprocessで，方策のnodeと同じ場所からimportし，呼び出せるものかを調べる．`backend: server` では方策の `factory` を除く（serverの環境にあればよい） |
+| 方策と各hook（[episodeのhook](configuration/hooks.md) も）の `factory` | 別のprocessで，方策のnodeと同じ場所からimportし，呼び出せるものかを調べる．`backend: server` では方策の `factory` を除く（serverの環境にあればよい） |
 
 factoryは呼び出しません．`kwargs` の誤りやcheckpointがないことは，方策のnodeが読み込むときに分かります．importするとmoduleのtop levelのcodeが動き，PyTorchなどを読み込むと数秒かかります．実機が動いている間は `validate` を実行しません．
 

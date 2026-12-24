@@ -48,6 +48,23 @@ policy 自身の hook と async `infer` が共有する state は hook worker �
 
 [`record`](../policy/hooks.md#record) の column は，`action.filtered` と同じく YAML だけで決まります．recorder は hook を import しません．policy node は，宣言された note を，その step から作った command の sequence number と一緒に，command の後に専用の output で送ります．recorder は行ごとに，記録する command の note を探します．そのため，action の間の補間中でも，command が捨てられたときでも，行にはその行の command の note が入ります．recorder に間に合わなかった note の行は `valid` が 0 になり，別の step の値を使うことはありません．command と follower の動作は変わりません．
 
+## episodeのhook { #episode-hooks }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+flowchart LR
+    CLI[operator screen or Session] -- commands --> SES[session node]
+    SES -- control --> R[robot, policy, recorder]
+    R -- reports, status --> SES
+    SES -- "events, start?" --> H[hooks node: one thread per hook]
+    H -- "answer, record, notify" --> SES
+```
+
+[設定](../data/episode-hooks.md) に書くhookは，制御loopの中にはありません．session nodeは，どのcontrollerが動かしていても，すべてのcommandとrecorderの返事を知っているので，eventはここで作ります．policy nodeは，保存の結果も，収集のことも知りません．自作のcodeをsession nodeの中で動かさないのは，このnodeがESTOPを中継するからです．
+
+`check_start` の答えを待つ開始は，session nodeが持っています．その間もcommandを受け付けます．`save` 以外の新しいcommandが来たとき，操作者のprocessがなくなったとき，hooks nodeが答えないときは，待っていた開始を捨てます．答えが届いたら，すべてのnodeが準備できているかをもう一度確かめます．最後のepisodeは `quit` のあとに保存されるので，hooks nodeは `quit` では終わりません．保存に間に合わなかった値は，recorderが保存を知らせてから，session nodeが別のthreadで追記します．
+
 ## Lifecycle and failure { #lifecycle }
 
 [`teleop_sync`](../policy/intervention.md#teleop-sync) では同期を始める時点で `ControlChanged(takeover)` を送ります．teleop の step hook は pickup から再開します．<span class="status status--mock">Mock only</span>

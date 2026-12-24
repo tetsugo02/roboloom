@@ -182,6 +182,51 @@ uv run lerobot-train \
 `--dataset.repo_id` = the configuration's `repo_id` (with option suffixes);
 `--dataset.root` = its `output` seen from the project root. See [policy.md](policy.md).
 
+## Episode hooks (mock only)
+
+For a signal, a notification, conditions in the record or a check before the start, in
+collection and inference alike: a class named in `nodes/hooks.yaml`
+([configuration.md](configuration.md#episode-hooks-mock-only)). It runs in its own process and
+gets no images, observations or commands.
+
+```python
+# .roboloom/<robot>/bench.py
+from pathlib import Path
+
+from roboloom.hooks import EpisodeSaved, EpisodeStarting, Hook
+
+
+class Bench(Hook):
+    def __init__(self, notice: str):
+        self.notice = Path(notice)
+
+    # called only with `check_start: true` in the YAML
+    def check_start(self, event: EpisodeStarting) -> str | None:
+        if self.notice.exists():
+            return "the bench is blocked"  # the start is refused with this reason
+        self.link.record(bench="free")  # into `fields` of the episode's record
+        return None
+
+    def on_episode_saved(self, event: EpisodeSaved) -> None:
+        self.link.notify(f"episode {event.episode_index}: {event.frames} rows")
+```
+
+- Order: `episode_started`, `episode_ended`, then exactly one of `episode_saved`
+  (`episode_index`, `frames`, `label`, `metrics`, `warnings`), `episode_save_failed`
+  (`error`, `kept`), `episode_discarded` (`reason`, `node`, `error`). With background saving
+  `episode_saved` can come after the next start: compare `episode_id`.
+- `reason`: the `ended` of a run that ended early (`estop`, `fault`, `policy`, `controller`,
+  `node`, `interrupt`), else `discarded` or `shutdown`.
+- `check_start` that raises or takes longer than `timeout_s` refuses the start. `event.status`
+  has every node's status fields. A newer command cancels a start that waits.
+- The dataset keeps a copy of `nodes/hooks.yaml`: read tokens and webhook URLs from
+  environment variables, not from `kwargs`.
+- `link.record(name=value)` belongs to the episode of the event being handled. Values given
+  with the save win over the same names. 2048 bytes per episode; a discarded episode has none.
+- Handler errors never stop an episode: `hooks.log`, and `errors`/`last_error` in the node's
+  status. The hooks have 10 s after the last episode.
+- `InProcessSession` refuses a configuration with `hooks:`.
+
 ## Hook changes (mock only)
 
 `action.filtered`: float32 [1], present only when a policy's YAML hooks list includes
