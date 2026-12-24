@@ -72,7 +72,7 @@ command_deadline_ms: 300
 ```bash
 uv run roboloom run piper-mock --with policy
 uv run roboloom infer piper-mock --seconds 20 \
-  --policy roboloom.policy.lerobot:load --policy-kwargs '{"path": "<checkpoint>"}'
+  --policy roboloom.policy.lerobot:load --policy-kwargs "{\"path\": \"$PWD/outputs/act/pretrained_model\"}"
 ```
 
 - 観測と行動は14要素（腕6＋6，gripper 1＋1）で，単位はradです（[観測と行動](index.md#observation-and-action)）．

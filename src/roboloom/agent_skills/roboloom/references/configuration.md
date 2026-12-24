@@ -169,7 +169,7 @@ dataset: {root: data/roboloom/drawer, repo_id: local/rakuda2-drawer}  # optional
 nodes:
   controllers.policy:               # mapping: laid over the node's settings (as extends)
     factory: my_lab.policies:load
-    kwargs: {checkpoint: outputs/drawer/last.ckpt}
+    kwargs: {checkpoint: /path/to/project/outputs/drawer/last.ckpt}  # absolute
     rate_hz: 10
     action_horizon: 8
   inputs.leader: nodes/leader_fixed_head.yaml   # text: another node file of the robot
@@ -211,7 +211,7 @@ episodes. The status banner shows episode progress.
 extends: drawer.yaml                          # an experiment file in the same directory
 without: [controllers.policy.action_horizon]  # optional: keys of the base to drop
 nodes:
-  controllers.policy: {kwargs: {checkpoint: outputs/drawer/step_20000.ckpt}}
+  controllers.policy: {kwargs: {checkpoint: /path/to/project/outputs/drawer/step_20000.ckpt}}
 ```
 
 `nodes` and `dataset` merge key by key (plain lists as a whole, a node file's name replaces

@@ -3,7 +3,8 @@
     type: policy
     factory: roboloom.policy.lerobot:load
     kwargs:
-      path: outputs/train/act_piper/checkpoints/last/pretrained_model  # or a hub repo id
+      # absolute, or a hub repo id
+      path: /path/to/project/outputs/train/act_piper/checkpoints/last/pretrained_model
       device: auto          # cuda when available, else cpu
       mode: step            # step: select_action, one step per call (action_horizon: 1)
                             # chunk: predict_action_chunk, [H, n] per call

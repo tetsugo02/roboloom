@@ -52,7 +52,20 @@ uv run lerobot-train \
 ```
 
 - `--dataset.episodes` selects rows only. The normalization statistics stay those of the whole dataset (`meta/stats.json`). When the left-out episodes hold outlying values, make a dataset without them instead ([Deleting episodes](#delete-episodes)).
-- To recompute the statistics of a whole dataset, use LeRobot's `lerobot-edit-dataset --operation.type recompute_stats`. It needs `lerobot[dataset]`, which `--extra train` (`lerobot[training]`) installs. roboloom has not checked this tool; see LeRobot's documentation for its use.
+- To recompute the statistics of a whole dataset, use LeRobot's `lerobot-edit-dataset`, which the extras `record` and `train` install. It was checked on a mock dataset with LeRobot 0.7.0. <span class="status status--mock">Mock only</span>
+
+    ```bash
+    uv run lerobot-edit-dataset --repo_id local/rakuda2 \
+      --root .roboloom/rakuda2/datasets/rakuda2 \
+      --new_repo_id local/rakuda2-stats \
+      --new_root .roboloom/rakuda2/datasets/rakuda2-stats \
+      --operation.type recompute_stats
+    ```
+
+    - `--repo_id` is required even with `--root`.
+    - The result goes to `--new_root`, as a copy of the dataset. Without `--new_root` it goes under `~/.cache/huggingface/lerobot/`, not into the project.
+    - A directory that exists at `--new_root` is moved to `<name>_old`, and an earlier `<name>_old` is deleted.
+    - The images' statistics are not recomputed but copied as they are. With LeRobot 0.7.0, `--operation.skip_image_video false` does not change that.
 - The `--dataset.*` options of `lerobot-train` have no setting that selects rows by `action.valid` or the like. To select rows, read `LeRobotDataset(...).hf_dataset` and drop them yourself ([Missing data](format.md#missing-data)).
 
 ## Deleting episodes { #delete-episodes }

@@ -58,6 +58,27 @@ def test_the_installation_pages_name_every_extra(page):
     assert {e for e in extras if f"`{e}`" not in page.read_text()} == set()
 
 
+def test_paths_in_a_policys_arguments_are_absolute():
+    """The policy's node runs in a temporary directory and does not find a relative one."""
+    argument = re.compile(
+        r"""\b(checkpoint|path)\\?["']?: \\?["']?(outputs|data|datasets|\.roboloom)/"""
+    )
+    pages = [
+        *PAGES,
+        REPO / "src/roboloom/robots/rakuda2/template/README.md",
+        # docstrings: the Python API page of the policies shows them
+        *sorted((REPO / "src/roboloom/policy").glob("*.py")),
+        *sorted((REPO / "examples/policies").glob("*.py")),
+    ]
+    wrong = [
+        f"{page.relative_to(REPO)}:{number}: {line.strip()}"
+        for page in pages
+        for number, line in enumerate(page.read_text().splitlines(), 1)
+        if argument.search(line)
+    ]
+    assert not wrong, "\n".join(wrong)
+
+
 def test_session_operations_in_the_docs_exist():
     for page in PAGES:
         named = re.findall(

@@ -52,7 +52,20 @@ uv run lerobot-train \
 ```
 
 - `--dataset.episodes` は行を選ぶだけです．正規化の統計は，dataset全体の `meta/stats.json` のまま使います．除いたepisodeに外れた値がある場合は，除いたdatasetを作ります（[episodeを消す](#delete-episodes)）．
-- dataset全体の統計を計算し直すときは，LeRobotの `lerobot-edit-dataset --operation.type recompute_stats` を使います．`lerobot[dataset]` が要ります．`--extra train`（`lerobot[training]`）で入ります．roboloomではこの道具の動作を確かめていません．使い方はLeRobotの説明を参照してください．
+- dataset全体の統計を計算し直すときは，LeRobotの `lerobot-edit-dataset` を使います．`record` か `train` のextraで入ります．模擬のdatasetとLeRobot 0.7.0で確かめています． <span class="status status--mock">模擬のみ</span>
+
+    ```bash
+    uv run lerobot-edit-dataset --repo_id local/rakuda2 \
+      --root .roboloom/rakuda2/datasets/rakuda2 \
+      --new_repo_id local/rakuda2-stats \
+      --new_root .roboloom/rakuda2/datasets/rakuda2-stats \
+      --operation.type recompute_stats
+    ```
+
+    - `--repo_id` は，`--root` を書いても必須です．
+    - 結果は `--new_root` に，元のdatasetの写しとして書きます．`--new_root` を省くと，projectではなく `~/.cache/huggingface/lerobot/` の下に書きます．
+    - `--new_root` のdirectoryがすでにあると，それを `<name>_old` に移し，前の `<name>_old` は消します．
+    - 画像の統計は計算し直さず，元のまま写します．LeRobot 0.7.0では `--operation.skip_image_video false` を付けても同じです．
 - `lerobot-train` の `--dataset.*` には，`action.valid` などで行を選ぶ設定はありません．行を選ぶときは，`LeRobotDataset(...).hf_dataset` を読んで自分で除いてください（[欠損の扱い](format.md#missing-data)）．
 
 ## episodeを消す { #delete-episodes }

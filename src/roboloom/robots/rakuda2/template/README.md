@@ -222,7 +222,7 @@ is **not verified on hardware**; check every step with the arms supported. Files
 8. `uv run roboloom infer --seconds 20` (turns on the `policy` option, uses joint state
    and RealSense by default, and turns `gravity` off) first runs the
    template's `hold` policy, which keeps the arm where it is: it checks the inference path.
-   Then pass yours: `--policy my_lab.policies:load --policy-kwargs '{"checkpoint": "..."}'`
+   Then pass yours: `--policy my_lab.policies:load --policy-kwargs '{"checkpoint": "/absolute/path"}'`
    (or set `factory`/`kwargs` in `nodes/policy.yaml`). Add `--task` to record the run into
    `datasets/rakuda2-eval` (`datasets/rakuda2-digit-eval` with `--with digit`).
    Keep each run's verdict with `uv run roboloom label --with policy <episode> success`
@@ -255,7 +255,7 @@ dataset: {root: data/roboloom/drawer, repo_id: local/rakuda2-drawer}
 nodes:
   controllers.policy:               # laid over nodes/policy.yaml
     factory: my_lab.policies:load
-    kwargs: {checkpoint: outputs/drawer/last.ckpt}
+    kwargs: {checkpoint: /path/to/project/outputs/drawer/last.ckpt}  # an absolute path
     rate_hz: 10
 task: open the drawer               # with a task the runs are saved
 steps: 200                          # actions of the policy (or seconds: 40)

@@ -26,6 +26,9 @@ command_deadline_ms: 300
   `.roboloom/<robot>/` (so `.roboloom/rakuda2/my_policy.py` → `factory: my_policy:load`,
   no `PYTHONPATH`). An installed module of the same name wins. The
   project root, `src/` and the working directory are not searched.
+- Write paths in `kwargs` as absolute paths (`$PWD/...` in a shell): the dataflow runs in a
+  temporary directory, so a relative path is not found. Only a policy with `backend: server`
+  sees them from the directory its server was started in.
 - In the Rakuda2 template the option `policy` removes the leader and joint controller,
   adds `controllers.policy`, makes DIGIT optional, conflicts with `gravity`, and records to
   `-eval`. `roboloom infer` enables it; `--policy` / `--policy-kwargs` override the YAML;
@@ -229,19 +232,21 @@ def load(checkpoint: str) -> MyPolicy:
 
 ```bash
 uv run roboloom infer --seconds 30 --policy my_lab.policies:load \
-  --policy-kwargs '{"checkpoint": "outputs/act/last"}' --task "pick up the cup"
+  --policy-kwargs "{\"checkpoint\": \"$PWD/outputs/act/last\"}" --task "pick up the cup"
 # or everything in the project's configs/roboloom/cup.yaml (configuration.md):
 uv run roboloom infer --experiment cup
 ```
 
 ```python
+from pathlib import Path
+
 from roboloom import Session
 
 with Session.launch(
     "rakuda2",
     options=["policy"],
     policy="my_lab.policies:load",
-    policy_kwargs={"checkpoint": "outputs/act/last"},
+    policy_kwargs={"checkpoint": str(Path("outputs/act/last").resolve())},
 ) as s:
     s.wait_ready()
     for k in range(10):
@@ -324,7 +329,7 @@ Needs `uv add 'roboloom[policy]'` (+ `lerobot[diffusion]`, `lerobot[smolvla]`,
 ```yaml
 factory: roboloom.policy.lerobot:load
 kwargs:
-  path: outputs/train/act/checkpoints/last/pretrained_model   # or a Hub ID
+  path: /path/to/project/outputs/train/act/checkpoints/last/pretrained_model   # or a Hub ID
   device: auto      # cuda if available
   mode: step        # step (select_action; use action_horizon: 1) or chunk (ACT-like only)
   rename: {}        # {checkpoint feature: this config's feature}
@@ -345,7 +350,7 @@ uv run lerobot-train --dataset.repo_id=<repo_id> --dataset.root=<output from pro
   --trackio.enable=false --output_dir=outputs/train/act
 ```
 
-- Checkpoint: `<output_dir>/checkpoints/last/pretrained_model` → `path`; no `rename`
+- Checkpoint: `<output_dir>/checkpoints/last/pretrained_model` → `path` (absolute); no `rename`
   needed for the same configuration.
 - Path check on CPU in minutes: `--policy.device=cpu --steps=200 --batch_size=8`; offline:
   `--policy.pretrained_backbone_weights=null`.

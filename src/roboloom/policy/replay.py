@@ -2,7 +2,8 @@
 
     factory: roboloom.policy.replay:load
     kwargs:
-      path: datasets/rakuda2     # a recorded LeRobotDataset, or a .npy file [T, n]
+      # absolute: a recorded LeRobotDataset, or a .npy file [T, n]
+      path: /path/to/project/.roboloom/rakuda2/datasets/rakuda2
       episode: 0                 # which episode of the dataset
       stride: 1                  # every stride-th row: rate_hz = dataset fps / stride
     action_horizon: 8

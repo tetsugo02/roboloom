@@ -183,13 +183,15 @@ its names in `observe`. See [policy.md](references/policy.md) for state-only inp
 and migrating existing project configurations.
 
 ```python
+from pathlib import Path
+
 from roboloom import Session
 
 with Session.launch(
     "rakuda2",
     options=["policy"],
     policy="my_lab.policies:load",
-    policy_kwargs={"checkpoint": "outputs/act/last"},
+    policy_kwargs={"checkpoint": str(Path("outputs/act/last").resolve())},
 ) as s:
     s.wait_ready()
     s.record("pick up the cup (eval)", seconds=30)

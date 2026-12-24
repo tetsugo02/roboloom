@@ -72,7 +72,7 @@ command_deadline_ms: 300
 ```bash
 uv run roboloom run piper-mock --with policy
 uv run roboloom infer piper-mock --seconds 20 \
-  --policy roboloom.policy.lerobot:load --policy-kwargs '{"path": "<checkpoint>"}'
+  --policy roboloom.policy.lerobot:load --policy-kwargs "{\"path\": \"$PWD/outputs/act/pretrained_model\"}"
 ```
 
 - Observation and action have 14 elements (arms 6 + 6, grippers 1 + 1) in rad ([Observation and action](index.md#observation-and-action)).

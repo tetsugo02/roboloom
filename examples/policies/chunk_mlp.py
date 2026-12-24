@@ -9,8 +9,8 @@ the joint state only (no images), so it trains on a CPU in seconds.
         --history 4 --horizon 8 --stride 3 --exclude torso_yaw head_yaw head_pitch
 
     # run (stride 3 on a 15 fps dataset: the policy's rate is 5 Hz)
-    PYTHONPATH=examples/policies uv run roboloom infer rakuda2 --seconds 20 \
-        --policy chunk_mlp:load --policy-kwargs '{"checkpoint": "outputs/chunk_mlp.pt"}'
+    PYTHONPATH=$PWD/examples/policies uv run roboloom infer rakuda2 --seconds 20 \
+        --policy chunk_mlp:load --policy-kwargs "{\"checkpoint\": \"$PWD/outputs/chunk_mlp.pt\"}"
     # with rate_hz: 5 in nodes/policy.yaml
 
 What roboloom gives and what the policy does:
