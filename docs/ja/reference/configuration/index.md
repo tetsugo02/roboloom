@@ -266,18 +266,21 @@ uv run roboloom infer --experiment path/to/file.yaml
 | `help` | 文字列 | — | — | 説明 |
 | `robot` | 文字列 | — | — | robotの名前（`.roboloom/<名前>/`）．commandに書いた robot が優先 |
 | `options` | 文字列のリスト | — | — | 有効にする起動option．`--with`・`--without` で足し引きできる |
-| `dataset` | `{root, repo_id}` | robotの設定どおり | — | `root`（保存先のdirectory）と `repo_id`．書いた場所がそのまま保存先になり，optionの名前（`-digit-eval`）は付かない |
-| `nodes` | `{<role>.<node>: mapping or path}` | `{}` | — | nodeごとの上書き．mappingは，そのnodeの設定に [`extends`](#extends) と同じ規則で重ねる．文字列は，robot のdirectoryから見た別のnode fileに差し替える |
+| `dataset` | `{root, repo_id, fps}` | robotの設定どおり | — | `root`（保存先のdirectory）と `repo_id`．書いた場所がそのまま保存先になり，optionの名前（`-digit-eval`）は付かない．`fps`（整数，Hz）はrobotの [`dataset_fps`](#top-level-keys) を置き換え，`root` と `repo_id` も要る <span class="status status--mock">模擬のみ</span> |
+| `nodes` | `{<role>.<node>: mapping or path}` | `{}` | — | nodeごとの上書き．mappingは，そのnodeの設定に [`extends`](#extends) と同じ規則で重ねる．文字列は，robot のdirectoryから見た別のnode fileに差し替える．`recorder` には，[recorderの設定](recorder.md#recorder)に重ねるmappingを書く <span class="status status--mock">模擬のみ</span> |
 | `task` | 文字列 | — | — | `--task` の値 |
 | `seconds` | 数値 | — | s | `--seconds` の値 |
 | `episodes` | 整数 | — | — | `--episodes` の値 |
 | `home` | `true` / `false` / `<name>` | `false` | — | episode ごとに既定姿勢へ動く（`true`），移動を省く（`false`），または名前で姿勢を選ぶ（`<name>`）．[home](control.md#home) を参照 |
 | `confirm` | 真偽値 | `false` | — | `true` で `record` と `infer` の [`--confirm`](../cli.md#record) を有効にする．command lineの `--confirm` が優先 <span class="status status--mock">模擬のみ</span> |
 | `steps` | 整数 | — | 手 | `infer --steps` の値．episodeを，方策が実行した行動の数で終える．`seconds` とは同時に書けない |
+| `extends` | 文字列 | — | — | [土台](#experiment-extends)にする実験file <span class="status status--mock">模擬のみ</span> |
+| `without` | 文字列のリスト | — | — | 土台から外すkey <span class="status status--mock">模擬のみ</span> |
 
 - **名前とpath**：`--experiment drawer` は，commandを実行したdirectoryの `configs/roboloom/drawer.yaml` です．`/` を含むか `.yaml` で終わるものはpathとして読みます．
 - **相対path**：`dataset.root` はcommandを実行したdirectory（projectのroot）から，`nodes` の文字列は robot のdirectoryから見ます．
-- **`nodes` で指せるnode**：optionを適用したあとに存在するnodeだけです．`followers.*` は上書きできません（followerの範囲・速度・飛びの制限は，すべての指令を検査する最後の層です）．
+- **`nodes` で指せるnode**：optionを適用したあとに存在するnodeだけです．`followers.*` は上書きできません（followerの範囲・速度・飛びの制限は，すべての指令を検査する最後の層です）．recorderの `max_age_ms` も上書きできません（方策も，これより古いsampleで止まります）．
+- **`dataset.fps`**：各followerの `control_hz` 以下にします．違う周期で作った既存のdatasetへの追記は，`dataset_fps` を変えたときと同じく拒否します．
 - 書かなかった設定は，robot のnode fileの値のままです（方策の `max_speed`，`command_deadline_ms` など）．
 - command lineに書いた値が優先します（`--experiment drawer --seconds 10`）．`seconds` も `steps` もどちらにもなければ拒否します．
 - `steps` のepisodeは，方策が指定の手数を実行した時点で終わります．推論待ちで遅れる場合に備えて，上限時間（`steps / rate_hz × 1.5 + 5` 秒）でも終わり，そのときは何手で終わったかを表示します．
@@ -297,6 +300,35 @@ with Session.launch(experiment=experiment) as session:
     session.wait_ready(60)
     session.record(experiment["task"], 155.0, steps=experiment["steps"])
 ```
+
+### 実験fileの継承（extends） <span class="status status--mock">模擬のみ</span> { #experiment-extends }
+
+checkpointだけが違うような実験では，`extends` で土台の実験fileを指して，違うところだけを書きます．
+
+```yaml
+# configs/roboloom/drawer_20000.yaml
+extends: drawer.yaml                               # 土台．同じdirectoryの実験file
+without: [controllers.policy.action_horizon]       # 土台から外すkey．任意
+nodes:
+  controllers.policy:
+    kwargs: {checkpoint: /path/to/project/outputs/drawer/step_20000.ckpt}
+```
+
+| key | 重ね方 |
+| --- | --- |
+| `nodes` | nodeごとに重ねる．mappingは，土台のmappingにnode fileの [`extends`](#extends) と同じ規則で重ねる（`kwargs` はkeyごと，ふつうのリスト（`observe`）は全体を置き換え）．node fileの名前は，土台がそのnodeに書いた内容を置き換える |
+| `dataset` | keyごとに重ねる |
+| `seconds`，`steps` | ここに書いた方が，土台の長さを（どちらの単位でも）置き換える |
+| そのほか | 置き換える．`null` は土台の値をなくす |
+
+- **保存先**：`dataset` を書かないfileは，土台のdatasetに記録します．両方のepisodeが1つのdatasetに入ります．`roboloom validate --experiment drawer_20000` がそのことを表示します（`note: dataset ... comes from drawer.yaml`）．
+- `without` には，`<role>.<node>`，`<role>.<node>.<key>`，`recorder.<key>`，`dataset.<key>`，または `task` のようなfileのkeyを書きます．外すのは土台のfileに書いた内容で，robotのnode fileの値ではありません．土台にないkeyは拒否します．
+- 土台がnode fileを指定しているnodeに，mappingは重ねられません．そのfileを `extends` するnode fileを作って指定するか，`without: [inputs.leader]` で土台の指定を外します．
+- 中身のない `nodes:` と `dataset:` では，土台の内容がそのまま残ります．
+- 土台がさらに `extends` を持てます．土台は一部の内容だけ（`nodes` だけなど）でもかまいません．循環は拒否します．実験の名前は，commandに渡したfileの名前です．
+- `roboloom serve-policy --experiment <file>` は土台も読みます．別の計算機でserverを動かすときは，両方のfileを写します．
+- 保存したdatasetの `meta/roboloom_config/` に，土台のfile名（`experiment_extends`）が残ります．
+- 継承できるのはfileだけです．Pythonから渡すmappingに `extends` は書けません．
 
 ## logと設定の管理 { #logs }
 

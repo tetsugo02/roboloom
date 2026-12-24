@@ -180,8 +180,11 @@ confirm: true                       # --confirm (mock only)
 ```
 
 `dataset.root` is relative to the directory the command runs in; with `dataset` the
-options' names are not appended. `nodes` may name only nodes present after the options,
-never `followers.*` (their limits guard every command). Unknown keys are refused;
+options' names are not appended. `dataset.fps` (whole Hz; needs `root` and `repo_id`)
+replaces the robot's `dataset_fps`, and `nodes.recorder: {video_codec, quality,
+min_free_gb, ...}` is laid over the recorder's settings (both mock only). `nodes` may
+otherwise name only nodes present after the options, never `followers.*` (their limits
+guard every command) nor `recorder.max_age_ms`. Unknown keys are refused;
 command-line values win; `seconds` or `steps` must be in one of the two.
 `home: true | false | <name>` uses the default poses, skips homing (default), or
 selects a saved pose before each episode. `confirm` is a boolean, off by default. `confirm: true` asks whether to save or
@@ -192,6 +195,25 @@ mapping; roboloom does not depend on Hydra). A `backend: server` policy is serve
 the same file: `roboloom serve-policy --experiment <file>`. In the operator screen the
 episode count is a goal: after it, use Move home or the teleop toggle as needed and Start to run further
 episodes. The status banner shows episode progress.
+
+**Do not copy an experiment file to change one value**: extend it (mock only).
+
+```yaml
+# configs/roboloom/drawer_20000.yaml
+extends: drawer.yaml                          # an experiment file in the same directory
+without: [controllers.policy.action_horizon]  # optional: keys of the base to drop
+nodes:
+  controllers.policy: {kwargs: {checkpoint: outputs/drawer/step_20000.ckpt}}
+```
+
+`nodes` and `dataset` merge key by key (plain lists as a whole, a node file's name replaces
+the base's entry), `seconds` / `steps` replace the base's length in either unit, the other
+keys are replaced. Without a `dataset` of its own the file records into the base's
+(`validate` prints `note: dataset ... comes from drawer.yaml`): ask whether the episodes
+should mix. `without` takes `<role>.<node>[.<key>]`, `recorder.<key>`, `dataset.<key>` or a
+top-level key. A mapping over a node to which the base gives a node file is refused: use a
+node file that extends that one. Python mappings cannot have `extends`. An older roboloom
+refuses these keys.
 
 Choosing options: CLI `--with a,b` / `--without a,b` (added to / removed from the
 defaults); Python `options=[...]` is the **whole set** (not added to defaults), `None`

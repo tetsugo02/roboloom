@@ -202,8 +202,10 @@ cfg = load_config(
 
 `load_config` checks the mapping like an experiment file (an unknown key is refused; a
 relative `dataset.root` is taken from where the command runs) but does not apply its
-`robot` and `options`: name the robot and pass `options=`. `dataset_fps` and the settings of
-the recorder, the viewer, the episode hooks and the followers are changed in the YAML files
+`robot` and `options`: name the robot and pass `options=`. `dataset_fps` is
+`experiment={"dataset": {"root": ..., "repo_id": ..., "fps": 10}}`, a recorder setting
+`experiment={"nodes": {"recorder": {...}}}` (mock only). The recorder's `max_age_ms` and the
+settings of the viewer, the episode hooks and the followers are changed in the YAML files
 only.
 
 ## Errors

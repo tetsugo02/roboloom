@@ -55,9 +55,11 @@ cfg = load_config(
 | 変えるもの | 渡し方 |
 | --- | --- |
 | 保存先（`output`，`repo_id`） | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| `dataset_fps` | `experiment={"dataset": {"root": ..., "repo_id": ..., "fps": ...}}` |
 | nodeの設定（followerを除く） | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| recorderの設定（`max_age_ms` を除く） | `experiment={"nodes": {"recorder": {...}}}` |
 | option，模擬か実機か，sensor，観測，video codec | `options`，`mock`，`sensors`，`observe`，`video_codec` |
-| `dataset_fps`，recorder・viewer・episodeのhook・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
+| `max_age_ms`，viewer・episodeのhook・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
 
 - `load_config` は，`experiment` のmappingを `Session.launch` と同じく[実験file](../configuration/index.md#experiments)として検査します．未知のkeyは拒否し，相対pathの `dataset.root` はcommandを実行したdirectoryから見ます．mappingの `robot` と `options` は使わないので，最初の引数と `options=` で渡します．
 - 比べるのは，`RobotConfig` のfield，各nodeのYAML，組み込みのnode classの属性のうちkeyと同じ名前のものです．nodeがkeyから計算した属性（`deadline_ms` など），方策のcontrollerの属性 `hold`（方策の `options()` が置き換えます），自作のnode classの属性は比べません．自作のclassは，自分で求めた値を属性に持ち，`self.cfg` には書き込みません．読み込んだ後に書き込むと変更とみなされ，同じ `RobotConfig` の次の `launch` が拒否されます．

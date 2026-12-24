@@ -13,7 +13,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -175,10 +175,12 @@ def parse_options(raw: object) -> dict[str, Option]:
 EXPERIMENT_DIR = Path("configs") / "roboloom"  # in the project, next to .roboloom/
 RUN_KEYS = ("task", "seconds", "steps", "episodes", "home", "confirm")
 EXPERIMENT_KEYS = ("help", "robot", "options", "dataset", "nodes", *RUN_KEYS)
-DATASET_KEYS = ("root", "repo_id")
+DATASET_KEYS = ("root", "repo_id", "fps")
 # What an experiment may not change: the followers hold the limits every command is
 # checked against (range, speed, jump), the last guard before the motors.
 FIXED_ROLES = ("followers",)
+# Nor these keys of the recorder: a policy, too, stops on samples older than max_age_ms.
+FIXED_RECORDER = ("max_age_ms",)
 
 
 @dataclass(frozen=True)
@@ -193,15 +195,20 @@ class Experiment:
     robot: str | None = None
     options: tuple[str, ...] | None = None
     # `<role>.<node>` -> a node file of the robot's directory (replaces the node's
-    # file) or a mapping laid over the node's settings (`overlay`)
+    # file) or a mapping laid over the node's settings (`overlay`); `recorder` -> a
+    # mapping laid over the recorder's
     nodes: Mapping[str, str | Mapping[str, Any]] = field(default_factory=dict)
-    dataset: Mapping[str, str] = field(default_factory=dict)  # root (absolute), repo_id
+    # root (absolute), repo_id, fps
+    dataset: Mapping[str, Any] = field(default_factory=dict)
     task: str | None = None
     seconds: float | None = None
     episodes: int | None = None
     home: bool | str | None = None
     steps: int | None = None  # policy actions per episode, instead of seconds
     confirm: bool | None = None
+    # the files it was built on, nearest first, and the one its dataset comes from, if any
+    extends: tuple[str, ...] = ()
+    dataset_from: str = ""
 
     def settings(self) -> dict[str, Any]:
         """What the nodes of the dataflow need to load the configuration as the
@@ -212,6 +219,8 @@ class Experiment:
                 k: v if isinstance(v, str) else dict(v) for k, v in self.nodes.items()
             },
             "dataset": dict(self.dataset),
+            # a record: the values are merged already
+            **({"extends": list(self.extends)} if self.extends else {}),
         }
 
 
@@ -243,6 +252,8 @@ def load_experiment(
     """An experiment from its name or file (`experiment_path`), or from a mapping with
     the same keys (e.g. what Hydra composed). `dataset.root` is taken from `root`, the
     project's directory (default: where the command runs)."""
+    built_on: list[str] = []
+    dataset_from = ""
     if isinstance(source, Mapping):
         raw, name, where = (
             dict(source),
@@ -250,13 +261,24 @@ def load_experiment(
             "experiment",
         )
         raw.pop("name", None)
+        # a loaded one, from its `settings()` or `asdict`: a list of the files it is built on
+        kept = raw.pop(EXTENDS, None) or []
+        if "name" in source:
+            raw.pop("dataset_from", None)
+        if not isinstance(kept, list | tuple) or (kept and "name" not in source):
+            raise ConfigError(
+                f"{where}.{EXTENDS}: only an experiment file extends another; give the "
+                "file, or a mapping with everything in it"
+            )
+        built_on = [str(base) for base in kept]
+        _check_sections(raw, where)
     else:
         file = experiment_path(source, root)
-        loaded = yaml.safe_load(file.read_text()) or {}
-        if not isinstance(loaded, dict):
-            raise ConfigError(f"{file}: expected a mapping")
-        raw, name, where = loaded, file.stem, str(file)
-    unknown_keys(raw, EXPERIMENT_KEYS, where)
+        raw, name, where = read_experiment(file), file.stem, str(file)
+        built_on = [Path(base).name for base in raw.pop("__extends__", [])]
+        dataset_from = raw.pop("__dataset_from__", "")
+        if built_on:  # a value may be from any of them
+            where = f"{file} ({EXTENDS} {', '.join(built_on)})"
     robot = raw.get("robot")
     if robot is not None and not isinstance(robot, str):
         raise ConfigError(f"{where}.robot: expected the robot's name")
@@ -265,33 +287,9 @@ def load_experiment(
         not isinstance(options, list) or not all(isinstance(o, str) for o in options)
     ):
         raise ConfigError(f"{where}.options: expected a list of option names")
-    nodes = raw.get("nodes") or {}
-    if not isinstance(nodes, dict):
-        raise ConfigError(
-            f"{where}.nodes: expected mapping of <role>.<node> to settings"
-        )
-    for key, value in nodes.items():
-        role, _, node = str(key).partition(".")
-        if role not in ROLES or not node:
-            raise ConfigError(
-                f"{where}.nodes.{key}: expected <role>.<node>, role one of {ROLES}"
-            )
-        if role in FIXED_ROLES:
-            raise ConfigError(
-                f"{where}.nodes.{key}: an experiment does not change a follower (its "
-                "limits guard every command); edit the robot's node file"
-            )
-        if not isinstance(value, str | dict):
-            raise ConfigError(
-                f"{where}.nodes.{key}: expected a node file of the robot, or a mapping "
-                "of settings laid over the node's"
-            )
-    dataset = raw.get("dataset") or {}
-    if not isinstance(dataset, dict):
-        raise ConfigError(f"{where}.dataset: expected a mapping with root and repo_id")
-    unknown_keys(dataset, DATASET_KEYS, f"{where}.dataset")
-    for key, value in dataset.items():
-        if not isinstance(value, str) or not value:
+    nodes, dataset = raw.get("nodes") or {}, raw.get("dataset") or {}
+    for key in ("root", "repo_id"):
+        if key in dataset and (not isinstance(dataset[key], str) or not dataset[key]):
             raise ConfigError(f"{where}.dataset.{key}: expected text")
     placed = dict(dataset)
     if "root" in placed:
@@ -299,6 +297,16 @@ def load_experiment(
         placed["root"] = str(
             base if base.is_absolute() else (Path(root) / base).resolve()
         )
+    if "fps" in placed:
+        try:
+            placed["fps"] = whole(placed["fps"], f"{where}.dataset.fps")
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
+        if missing := [key for key in ("root", "repo_id") if key not in placed]:
+            raise ConfigError(
+                f"{where}.dataset.fps: give {', '.join(missing)} too: episodes at a rate "
+                "of their own need a dataset of their own"
+            )
     task, seconds, steps = raw.get("task"), raw.get("seconds"), raw.get("steps")
     episodes, home = raw.get("episodes"), raw.get("home")
     confirm = raw.get("confirm")
@@ -342,7 +350,113 @@ def load_experiment(
         home=home,
         steps=steps,
         confirm=confirm,
+        extends=tuple(built_on),
+        dataset_from=dataset_from,
     )
+
+
+def _check_sections(raw: dict, where: str, more: Iterable[str] = ()) -> None:
+    """Refuse what no experiment may say, whatever it is merged with: an unknown key
+    (`more`: what else this one may have), a node or a setting it cannot change."""
+    unknown_keys(raw, (*EXPERIMENT_KEYS, *more), where)
+    nodes = raw.get("nodes") or {}
+    if not isinstance(nodes, dict):
+        raise ConfigError(
+            f"{where}.nodes: expected mapping of <role>.<node> to settings"
+        )
+    for key, value in nodes.items():
+        if key == "recorder":
+            if not isinstance(value, dict):
+                raise ConfigError(
+                    f"{where}.nodes.recorder: expected a mapping of settings laid over "
+                    "the recorder's"
+                )
+            for fixed in FIXED_RECORDER:
+                if fixed in value:
+                    raise ConfigError(
+                        f"{where}.nodes.recorder.{fixed}: an experiment does not change "
+                        "it (a policy, too, stops on older samples); edit the recorder's "
+                        "node file"
+                    )
+            unknown_keys(value, RECORDER_KEYS, f"{where}.nodes.recorder")
+            continue
+        role, _, node = str(key).partition(".")
+        if role not in ROLES or not node:
+            raise ConfigError(
+                f"{where}.nodes.{key}: expected <role>.<node>, role one of {ROLES}, "
+                "or recorder"
+            )
+        if role in FIXED_ROLES:
+            raise ConfigError(
+                f"{where}.nodes.{key}: an experiment does not change a follower (its "
+                "limits guard every command); edit the robot's node file"
+            )
+        if not isinstance(value, str | dict):
+            raise ConfigError(
+                f"{where}.nodes.{key}: expected a node file of the robot, or a mapping "
+                "of settings laid over the node's"
+            )
+    dataset = raw.get("dataset") or {}
+    if not isinstance(dataset, dict):
+        raise ConfigError(f"{where}.dataset: expected a mapping with root and repo_id")
+    unknown_keys(dataset, DATASET_KEYS, f"{where}.dataset")
+
+
+def _entry(dotted: str) -> list[str]:
+    """Where an experiment's mapping has `controllers.policy.hooks`, `recorder.quality`,
+    `dataset.root` or `task`."""
+    first, *rest = dotted.split(".")
+    if first == "recorder":
+        return ["nodes", first, *rest]
+    if first in ROLES and rest:
+        return ["nodes", f"{first}.{rest[0]}", *rest[1:]]
+    return [first, *rest]
+
+
+def _over_node(entry: str | Mapping | None, value: str | Mapping, where: str) -> Any:
+    """`value` laid over what an experiment says of a node (`entry`, None: nothing)."""
+    if isinstance(entry, str) and not isinstance(value, str):
+        # `overlay` would drop that file in silence
+        raise ConfigError(
+            f"{where} is the file {entry}; give a node file that extends it instead"
+        )
+    return value if entry is None else overlay(entry, value)
+
+
+def read_experiment(file: str | Path, _seen: tuple[Path, ...] = ()) -> dict:
+    """An experiment file as a mapping. `extends: <file in the same directory>` reads
+    that experiment first and lays this one over it, after dropping the keys listed in
+    `without`: the nodes' settings and the dataset key by key, anything else replaced.
+    `__extends__` lists the files it was built on, nearest first, and `__dataset_from__`
+    is the one that gave the dataset. Its values are not checked, and no configuration of
+    a robot is read: a policy server may run where there is none."""
+    path = Path(file)
+    data = yaml.safe_load(path.read_text()) or {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: expected a mapping")
+    _check_sections(data, str(path), (EXTENDS, WITHOUT))
+    found = _base(path, data, _seen, "an experiment file", "drawer.yaml")
+    if found is None:
+        return data
+    base_file, dropped = found
+    base = read_experiment(base_file, (*_seen, path.resolve()))
+    built_on = [str(base_file), *base.pop("__extends__", [])]
+    dataset_from = base.pop("__dataset_from__", base_file.name)
+    for dotted in dropped:
+        _without(base, dotted, str(path), "controllers.policy.hooks", _entry)
+    out = {**base, **data}
+    for key, other in (("seconds", "steps"), ("steps", "seconds")):
+        if data.get(key) is not None and data.get(other) is None:
+            out.pop(other, None)  # the length is one of them
+    nodes = dict(base.get("nodes") or {})
+    for key, value in (data.get("nodes") or {}).items():
+        nodes[key] = _over_node(nodes.get(key), value, f"{path}: nodes.{key}")
+    own = data.get("dataset") or {}
+    dataset = {**(base.get("dataset") or {}), **own}
+    place = "root" if "root" in dataset else "repo_id"
+    if place in dataset and place not in own:
+        out["__dataset_from__"] = dataset_from
+    return {**out, "nodes": nodes, "dataset": dataset, "__extends__": built_on}
 
 
 def declared_options(config: str | Path, raw: object = None) -> dict[str, Option]:
@@ -580,11 +694,17 @@ def parse_change(text: str) -> tuple[str, object]:
         raise ConfigError(f"{text!r}: {exc}") from None
 
 
-def _without(data: dict, dotted: object, where: str) -> None:
+def _without(
+    data: dict,
+    dotted: object,
+    where: str,
+    example: str = "registers.kp",
+    split: Callable[[str], list[str]] = lambda dotted: dotted.split("."),
+) -> None:
     """Drop the key `a.b.c` of `data` (what the extended file says there)."""
     if not isinstance(dotted, str) or not dotted:
-        raise ConfigError(f"{where}: `{WITHOUT}` lists keys such as registers.kp")
-    *parents, last = dotted.split(".")
+        raise ConfigError(f"{where}: `{WITHOUT}` lists keys such as {example}")
+    *parents, last = split(dotted)
     at: object = data
     for part in parents:
         at = at.get(part) if isinstance(at, dict) else None
@@ -593,35 +713,51 @@ def _without(data: dict, dotted: object, where: str) -> None:
     del at[last]
 
 
+def _base(
+    file: Path, data: dict, seen: tuple[Path, ...], what: str, example: str
+) -> tuple[Path, list] | None:
+    """Take `extends` and `without` out of `data`, read from `file`: the file it extends
+    and the keys to drop there. None: it extends none. `seen`: the files that led to it."""
+    base_name, dropped = data.pop(EXTENDS, None), data.pop(WITHOUT, None)
+    if base_name is None:
+        if dropped is not None:
+            raise ConfigError(f"{file}: `{WITHOUT}` needs `{EXTENDS}`")
+        return None
+    if (
+        not isinstance(base_name, str)
+        or not base_name
+        or Path(base_name).name != base_name
+    ):
+        raise ConfigError(
+            f"{file}: `{EXTENDS}` names {what} in the same directory "
+            f"(e.g. {example}), not {base_name!r}"
+        )
+    here = file.resolve()
+    base_file = here.with_name(base_name)
+    if not base_file.is_file():
+        raise ConfigError(f"{file}: `{EXTENDS}` names {base_name}, which is not there")
+    if base_file.resolve() in (*seen, here):
+        chain = " -> ".join(p.name for p in (*seen, here, base_file))
+        raise ConfigError(f"{file}: `{EXTENDS}` goes in a circle ({chain})")
+    if dropped is not None and not isinstance(dropped, list):
+        raise ConfigError(f"{file}: `{WITHOUT}` is a list of keys")
+    return base_file, dropped or []
+
+
 def read_node(file: Path, _seen: tuple[Path, ...] = ()) -> dict:
     """A node file as a mapping. `extends: <file in the same directory>` reads that
     file first and lays this one over it (`overlay`), after dropping the keys listed in
     `without`. `__extends__` lists the files it was built on, nearest first."""
     file = file.resolve()
-    if file in _seen:
-        chain = " -> ".join(p.name for p in (*_seen, file))
-        raise ConfigError(f"{file}: `{EXTENDS}` goes in a circle ({chain})")
     data = _read(file)
-    base_name, dropped = data.pop(EXTENDS, None), data.pop(WITHOUT, None)
-    if base_name is None:
-        if dropped is not None:
-            raise ConfigError(f"{file}: `{WITHOUT}` needs `{EXTENDS}`")
+    found = _base(file, data, _seen, "a node file", "leader.yaml")
+    if found is None:
         return data
-    if not isinstance(base_name, str) or Path(base_name).name != base_name:
-        raise ConfigError(
-            f"{file}: `{EXTENDS}` names a node file in the same directory "
-            f"(e.g. leader.yaml), not {base_name!r}"
-        )
-    base_file = file.with_name(base_name)
-    if not base_file.is_file():
-        raise ConfigError(f"{file}: `{EXTENDS}` names {base_name}, which is not there")
+    base_file, dropped = found
     base = read_node(base_file, (*_seen, file))
     built_on = [str(base_file), *base.pop("__extends__", [])]
-    if dropped is not None:
-        if not isinstance(dropped, list):
-            raise ConfigError(f"{file}: `{WITHOUT}` is a list of keys")
-        for dotted in dropped:
-            _without(base, dotted, str(file))
+    for dotted in dropped:
+        _without(base, dotted, str(file))
     merged = overlay(base, data)
     assert isinstance(merged, dict)
     return {**merged, "__extends__": built_on}
@@ -639,7 +775,8 @@ def read_config(
     """Load the configuration YAML and every referenced node file into one tree.
 
     `experiment`: an Experiment or its `settings()`: its `nodes` replace node files or
-    are laid over the nodes' settings, its `dataset` says where the episodes go.
+    are laid over the nodes' settings, its `dataset` says where the episodes go and at
+    what rate they are recorded.
 
     `options`: the launch options to enable, with what they require (None: those with
     `default: true`). Their node changes are applied and their `dataset` names appended to `repo_id` and `output`.
@@ -670,7 +807,11 @@ def read_config(
         experiment.settings() if isinstance(experiment, Experiment) else experiment
     )
     laid_over: dict[tuple[str, str], Mapping[str, Any]] = {}
-    for key, value in ((chosen_experiment or {}).get("nodes") or {}).items():
+    changes = dict((chosen_experiment or {}).get("nodes") or {})
+    recorder = changes.pop("recorder", None) or {}
+    if fixed := [key for key in FIXED_RECORDER if key in recorder]:
+        raise ConfigError(f"experiment: nodes.recorder.{fixed[0]} is not changed")
+    for key, value in changes.items():
         role, _, name = str(key).partition(".")
         group = dict(raw.get(role) or {})
         if role in FIXED_ROLES:
@@ -717,6 +858,8 @@ def read_config(
             raw[key] = placed[given]
         elif suffix and isinstance(raw.get(key), str) and raw[key]:
             raw[key] += suffix
+    if "fps" in placed:
+        raw["dataset_fps"] = placed["fps"]
     if mock is not None:
         raw["mode"] = "mock" if mock else "hardware"
     if isinstance(raw.get("output"), str) and raw["output"]:
@@ -775,6 +918,7 @@ def read_config(
                 controller["observe"] = observed
     for service in SERVICES:
         tree[service] = node(raw.pop(service, None), service)
+    tree["recorder"] = overlay(tree["recorder"], dict(recorder))
     for service in OPTIONAL_SERVICES:
         given = raw.pop(service, None)
         tree[service] = node(given, service) if given is not None else None

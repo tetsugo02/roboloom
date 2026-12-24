@@ -108,20 +108,19 @@ def served(path: str) -> tuple[str, dict, dict[str, Any]]:
 def served_by_experiment(path: str) -> tuple[str, dict, dict[str, Any]]:
     """What the policy server of the experiment file `path` loads and where it
     listens: `factory`, `kwargs` and `server:` of the policy its `nodes` give
-    (`serve-policy --experiment`). Only this file is read: the server may run in an
-    environment and a directory without the robot's configuration."""
+    (`serve-policy --experiment`). Only this file and those it `extends` are read: the
+    server may run in an environment and a directory without the robot's configuration."""
     from pathlib import Path
 
-    import yaml
+    from ..config import read_experiment
 
     try:
-        raw = yaml.safe_load(Path(path).expanduser().read_text())
+        raw = read_experiment(Path(path).expanduser())
     except OSError as exc:
         raise ConfigError(f"{path}: {exc}") from None
-    nodes = raw.get("nodes") if isinstance(raw, dict) else None
     policies = [
         node
-        for key, node in (nodes or {}).items()
+        for key, node in (raw.get("nodes") or {}).items()
         if str(key).startswith("controllers.")
         and isinstance(node, dict)
         and isinstance(node.get("factory"), str)

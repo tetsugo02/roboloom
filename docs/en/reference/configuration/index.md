@@ -266,18 +266,21 @@ uv run roboloom infer --experiment path/to/file.yaml
 | `help` | text | — | — | Description |
 | `robot` | text | — | — | The robot's name (`.roboloom/<name>/`); a robot on the command line wins |
 | `options` | list of text | — | — | Launch options to enable; `--with` and `--without` add to and remove from them |
-| `dataset` | `{root, repo_id}` | as the robot's configuration says | — | `root` (the dataset's directory) and `repo_id`. The episodes go exactly there; the options' names (`-digit-eval`) are not appended |
-| `nodes` | `{<role>.<node>: mapping or path}` | `{}` | — | Changes by node. A mapping is laid over the node's settings by the rules of [`extends`](#extends); text names another node file, seen from the robot's directory |
+| `dataset` | `{root, repo_id, fps}` | as the robot's configuration says | — | `root` (the dataset's directory) and `repo_id`. The episodes go exactly there; the options' names (`-digit-eval`) are not appended. `fps` (integer, Hz) replaces the robot's [`dataset_fps`](#top-level-keys) and needs `root` and `repo_id` <span class="status status--mock">Mock only</span> |
+| `nodes` | `{<role>.<node>: mapping or path}` | `{}` | — | Changes by node. A mapping is laid over the node's settings by the rules of [`extends`](#extends); text names another node file, seen from the robot's directory. `recorder` takes a mapping laid over the [recorder's settings](recorder.md#recorder) <span class="status status--mock">Mock only</span> |
 | `task` | text | — | — | The value of `--task` |
 | `seconds` | number | — | s | The value of `--seconds` |
 | `episodes` | integer | — | — | The value of `--episodes` |
 | `home` | `true` / `false` / `<name>` | `false` | — | Move to the configured defaults (`true`), skip the move (`false`), or select a named pose (`<name>`) before every episode. See [home](control.md#home) |
 | `confirm` | boolean | `false` | — | `true` enables [`--confirm`](../cli.md#record) for `record` and `infer`. An explicit `--confirm` takes precedence. <span class="status status--mock">Mock only</span> |
 | `steps` | integer | — | actions | The value of `infer --steps`: the episode ends after this many actions of the policy. Not together with `seconds` |
+| `extends` | text | — | — | The experiment file this one is [built on](#experiment-extends) <span class="status status--mock">Mock only</span> |
+| `without` | list of text | — | — | Keys of that file to drop <span class="status status--mock">Mock only</span> |
 
 - **Name or path**: `--experiment drawer` is `configs/roboloom/drawer.yaml` under the directory the command runs in. A word with `/` or ending in `.yaml` is read as a path.
 - **Relative paths**: `dataset.root` is seen from the directory the command runs in (the project's root), text under `nodes` from the robot's directory.
-- **Nodes that can be named**: those present after the options are applied. `followers.*` cannot be changed (a follower's range, speed and jump limits are the last check of every command).
+- **Nodes that can be named**: those present after the options are applied. `followers.*` cannot be changed (a follower's range, speed and jump limits are the last check of every command), nor can the recorder's `max_age_ms` (a policy, too, stops on samples older than that).
+- **`dataset.fps`**: at most each follower's `control_hz`. A dataset that exists already with another rate is refused, as after a change of `dataset_fps`.
 - What the file does not say stays as the robot's node files say (the policy's `max_speed`, `command_deadline_ms`, ...).
 - Values on the command line win (`--experiment drawer --seconds 10`). The command is refused when neither has `seconds` or `steps`.
 - An episode given in `steps` ends as soon as the policy has executed that many actions. In case inference keeps it waiting, it also ends after a time limit (`steps / rate_hz × 1.5 + 5` seconds) and says at how many steps.
@@ -297,6 +300,35 @@ with Session.launch(experiment=experiment) as session:
     session.wait_ready(60)
     session.record(experiment["task"], 155.0, steps=experiment["steps"])
 ```
+
+### Experiment files built on another (extends) <span class="status status--mock">Mock only</span> { #experiment-extends }
+
+For an experiment that differs in one checkpoint only, `extends` names the experiment file to build on, and the file says only what differs.
+
+```yaml
+# configs/roboloom/drawer_20000.yaml
+extends: drawer.yaml                               # the base: an experiment file in the same directory
+without: [controllers.policy.action_horizon]       # keys of the base to drop; optional
+nodes:
+  controllers.policy:
+    kwargs: {checkpoint: /path/to/project/outputs/drawer/step_20000.ckpt}
+```
+
+| Key | How it is laid over the base |
+| --- | --- |
+| `nodes` | Node by node. A mapping is laid over the base's mapping by the rules of [`extends`](#extends) for node files: `kwargs` key by key, a plain list (`observe`) as a whole. The name of a node file replaces what the base says of the node |
+| `dataset` | Key by key |
+| `seconds`, `steps` | The one given here replaces the base's length, in either unit |
+| The others | Replaced. `null` takes the base's value away |
+
+- **Dataset**: a file that does not name a `dataset` of its own records into the base's, so the episodes of both mix. `roboloom validate --experiment drawer_20000` says so (`note: dataset ... comes from drawer.yaml`).
+- `without` names keys as `<role>.<node>`, `<role>.<node>.<key>`, `recorder.<key>`, `dataset.<key>` or a key of the file such as `task`. It drops what the base file says, not what the robot's node file says. A key the base does not have is refused.
+- A mapping for a node to which the base gives a node file is refused. Give a node file that `extends` that one, or drop the base's with `without: [inputs.leader]`.
+- An empty `nodes:` or `dataset:` keeps the base's.
+- A base may extend another file, and may be partial (only `nodes`, for example). A circle is refused. The name of the experiment is that of the file given to the command.
+- `roboloom serve-policy --experiment <file>` reads the base as well: on another machine, copy both files.
+- `meta/roboloom_config/` of a saved dataset keeps the names of the base files (`experiment_extends`).
+- Only files extend one another: a mapping passed from Python cannot have `extends`.
 
 ## Managing logs and configuration { #logs }
 

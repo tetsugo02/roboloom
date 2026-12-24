@@ -168,15 +168,12 @@ _ARGUMENTS = {  # what `load_config` takes for a setting
     "options": "options=[...]",
     "repo_id": "experiment={'dataset': {'repo_id': ...}}",
     "output": "experiment={'dataset': {'root': ...}}",
+    "dataset_fps": "experiment={'dataset': {'root': ..., 'repo_id': ..., 'fps': ...}}",
     "recorder.video_codec": "video_codec=...",
 }
 _IN_CONFIG = "write it in the configuration file"
-_IN_RECORDER = "write it in the recorder's node file"
 _IN_FILES = {  # the settings no argument changes
-    "dataset_fps": _IN_CONFIG,
-    "max_age_ms": _IN_RECORDER,
-    "quality": _IN_RECORDER,
-    "recorder": _IN_RECORDER,
+    "max_age_ms": "write it in the recorder's node file",
     "viewer": "write it in the viewer's node file",
     "hooks": "write it in the node file of the hooks",
 }
@@ -193,6 +190,10 @@ def _instead(cfg: RobotConfig, name: str) -> str:
         return "experiment=..."
     if head in _IN_FILES:
         return _IN_FILES[head]
+    if head in ("recorder", "quality"):
+        settings = "{" + (f"'{rest[0]}': ..." if rest else "...") + "}"
+        settings = settings if head == "recorder" else f"{{'quality': {settings}}}"
+        return f"experiment={{'nodes': {{'recorder': {settings}}}}}"
     if len(rest) < 2:  # a node added, removed or replaced
         return "sensors=[...]" if head == "sensors" else _IN_CONFIG
     node, key, *inner = rest

@@ -1001,6 +1001,12 @@ def _dispatch(args: argparse.Namespace) -> None:
             + (f"; video codec: {codec}" if codec else "")
             + ")"
         )
+        experiment = _experiment(args)
+        if experiment is not None and experiment.dataset_from:  # episodes of both
+            print(
+                f"note: dataset {cfg.repo_id} ({cfg.output}) comes from "
+                f"{experiment.dataset_from}"
+            )
         for controller in cfg.controllers.values():
             for note in getattr(controller, "notes", list)():
                 print(f"note: {note}")
@@ -1080,6 +1086,8 @@ def _launcher_plan(
         changes.update(sensors=None, observe=None, policy_before_infer=None)
         chosen = select_options(options) if given is None else given
         changes["options"] = _experiment_options(args, path, chosen)
+    if run is not None and "video_codec" in (run.nodes.get("recorder") or ()):
+        changes["video_codec"] = None  # the last launch's would win over the file's
     for key in ("sensors", "observe", "video_codec"):
         if (value := getattr(args, key, None)) is not None:
             changes[key] = value

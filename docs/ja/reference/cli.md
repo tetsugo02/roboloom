@@ -122,7 +122,7 @@ launcherの初期値：<span class="status status--mock">模擬のみ</span>
 | --- | --- |
 | なし | 前回の起動で選んだ内容．なければ設定の既定 |
 | `--with`・`--without` | 設定の既定のoptionにこの変更を加えたもの．前回のoption・sensor・観測の選択は使わない．前回が `infer` で，このoptionに `policy` が入らないときは，操作を `run` にする |
-| `--experiment` | 実験fileのoption（決め方は上と同じ）と，fileに書かれた task・長さ・回数・home・保存確認．書かれていないものは前回のまま．操作は，optionで `policy` が有効になれば `infer`，ならずに `seconds` があれば `record`．`infer` は `policy` を自動で有効にするので，`infer` 用のfileは `policy` を省ける．`steps` があるか，`policy` を有効にしたときだけあるnodeを `nodes` に書いたfileでは，`--without policy` か `policy` と競合するoptionを付けない限り，`policy` を有効にして `infer` で開く．fileに robot があれば，robotの一覧を出さない．選んだ内容は次回の初期値に残さない |
+| `--experiment` | 実験fileのoption（決め方は上と同じ）と，fileに書かれた task・長さ・回数・home・保存確認・動画の codec．書かれていないものは前回のまま．操作は，optionで `policy` が有効になれば `infer`，ならずに `seconds` があれば `record`．`infer` は `policy` を自動で有効にするので，`infer` 用のfileは `policy` を省ける．`steps` があるか，`policy` を有効にしたときだけあるnodeを `nodes` に書いたfileでは，`--without policy` か `policy` と競合するoptionを付けない限り，`policy` を有効にして `infer` で開く．fileに robot があれば，robotの一覧を出さない．選んだ内容は次回の初期値に残さない |
 | `--sensors`・`--observe`・`--video-codec`・`--mock` | 上の内容に，この指定を重ねる |
 
 ```bash

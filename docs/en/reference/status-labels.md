@@ -17,6 +17,7 @@
 
 | Item | Status |
 | --- | --- |
+| [Experiment files built on another (`extends`)](configuration/index.md#experiment-extends), an experiment's [`dataset.fps` and recorder settings](configuration/index.md#experiments) | <span class="status status--mock">Mock only</span> |
 | Local hooks, policy teleop hooks, lifecycle events and `action.filtered` | <span class="status status--mock">Mock only</span> |
 | [Episode hooks](../data/episode-hooks.md) (`hooks:` of the configuration), `check_start` and `HookLink` | <span class="status status--mock">Mock only</span> |
 | [What each hook did, in the status and the episode's record, and its notes as dataset columns (`hooks[].record`)](../policy/hooks.md#record) | <span class="status status--mock">Mock only</span> |

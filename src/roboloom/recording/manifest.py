@@ -100,6 +100,11 @@ def snapshot(cfg: RobotConfig) -> dict[str, Any] | None:
         "config": path.name,
         "options": list(cfg.options),
         **({"experiment": cfg.experiment["name"]} if cfg.experiment else {}),
+        **(
+            {"experiment_extends": built_on}
+            if (built_on := (cfg.experiment or {}).get("extends"))
+            else {}
+        ),
         "settings": settings,
         **{role: {n: node(v) for n, v in tree[role].items()} for role in ROLES},
         **{service: node(tree[service]) for service in SERVICES},
