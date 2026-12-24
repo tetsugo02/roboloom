@@ -285,9 +285,18 @@ def home_short(fields: dict) -> str:
 
 
 def home_warning(
-    cfg: RobotConfig, latest: dict[str, dict], now_ns: int, pose: str = ""
+    cfg: RobotConfig,
+    latest: dict[str, dict],
+    now_ns: int,
+    pose: str = "",
+    *,
+    stopped: bool = False,
 ) -> str | None:
-    """Why `home` may not run now (the robot would move during an episode), or None."""
+    """Why `home` may not run now (the robot would move during an episode), or None.
+
+    `stopped`: the followers were told to stop following, and not to follow again. They
+    take that command before this `home`, so an `armed` status is only older than it (a
+    follower reports four times a second); each still refuses a move while it follows."""
     if warning := latched_follower_warning(cfg, latest):
         return warning
     if not any(c.homes for c in cfg.controllers.values()):
@@ -305,7 +314,7 @@ def home_warning(
         return "stop the episode before moving home"
     for name in cfg.followers:
         fields = latest.get(name, {}).get("fields", {})
-        if fields.get("armed"):
+        if fields.get("armed") and not stopped:
             return (
                 f"{name} is following; stop it (stop, or stop_teleop) before moving "
                 "home"
@@ -322,7 +331,11 @@ def _follower_home_warning(cfg: RobotConfig, latest: dict[str, dict]) -> str | N
 
 
 def _operator_teleop_warning(
-    cfg: RobotConfig, command: str, latest: dict[str, dict], now_ns: int
+    cfg: RobotConfig,
+    command: str,
+    latest: dict[str, dict],
+    now_ns: int,
+    stopped: bool,
 ) -> str | None:
     """Check operator teleop commands. Outside an episode, `stop_teleop` is idempotent
     and accepted regardless of the last reported armed state."""
@@ -333,7 +346,9 @@ def _operator_teleop_warning(
         return "during an episode use stop" if recording else None
     if recording:
         return "an episode is running: the input already drives"
-    if any(latest.get(f, {}).get("fields", {}).get("armed") for f in cfg.followers):
+    if not stopped and any(
+        latest.get(f, {}).get("fields", {}).get("armed") for f in cfg.followers
+    ):
         return "already teleoperating"
     return _follower_home_warning(cfg, latest) or controller_warning(
         cfg, latest, now_ns, retry="teleop"
@@ -341,9 +356,15 @@ def _operator_teleop_warning(
 
 
 def teleop_warning(
-    cfg: RobotConfig, command: str, latest: dict[str, dict], now_ns: int
+    cfg: RobotConfig,
+    command: str,
+    latest: dict[str, dict],
+    now_ns: int,
+    *,
+    stopped: bool = False,
 ) -> str | None:
-    """Why `teleop`, `policy` or `stop_teleop` may not run now, or None."""
+    """Why `teleop`, `policy` or `stop_teleop` may not run now, or None. `stopped`: as
+    for `home_warning`."""
     if command != "stop_teleop" and (warning := latched_follower_warning(cfg, latest)):
         return warning
     mode = teleop_mode(cfg.controllers)
@@ -353,7 +374,7 @@ def teleop_warning(
             "controllers that follow an operator input)"
         )
     if mode.policy is None:
-        return _operator_teleop_warning(cfg, command, latest, now_ns)
+        return _operator_teleop_warning(cfg, command, latest, now_ns, stopped)
     recording = latest.get("recorder", {}).get("fields", {}).get("state") == "recording"
     control = latest.get(mode.policy, {}).get("fields", {}).get("control")
     if command == "policy":
@@ -544,7 +565,9 @@ def _session(node, cfg: RobotConfig):
                     warning = (
                         start_warning(cfg, latest, now)
                         if cmd == "start"
-                        else home_warning(cfg, latest, now, _home_pose_arg(request))
+                        else home_warning(
+                            cfg, latest, now, _home_pose_arg(request), stopped=stopped
+                        )
                     )
                     if warning is not None:
                         report({**request, "warning": warning})
@@ -556,7 +579,8 @@ def _session(node, cfg: RobotConfig):
                 if cmd == "start" and index is not None:
                     request["episode_index"] = index
                 if cmd in ("teleop", "policy", "stop_teleop"):
-                    warning = teleop_warning(cfg, cmd, latest, time.monotonic_ns())
+                    now = time.monotonic_ns()
+                    warning = teleop_warning(cfg, cmd, latest, now, stopped=stopped)
                     if warning is not None:
                         report({**request, "warning": warning})
                         continue
@@ -619,6 +643,10 @@ def _session(node, cfg: RobotConfig):
                 elif cmd == "stop_teleop" and not episode:
                     stopped = True
                 _send(node, "control", p.make("session", request))
+                if cmd in ("start", "teleop"):
+                    stopped = False
+                elif cmd in ("stop", "discard", "stop_teleop"):
+                    stopped = True
                 # progress shows in the robot, leader and policy status
                 if cmd in ("home", "teleop", "policy", "stop_teleop", "load_policy"):
                     report({**request, "ok": True})
