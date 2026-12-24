@@ -1,0 +1,64 @@
+"""The documentation and the Agent Skill against the code: tables whose rows fit their
+header, and examples that load as they are written."""
+
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from roboloom import agent_skills, init_project, load_config
+from roboloom.config import load_experiment
+
+REPO = Path(__file__).resolve().parents[1]
+SKILL = Path(agent_skills.path())
+PAGES = sorted([*(REPO / "docs").rglob("*.md"), *SKILL.rglob("*.md")])
+CONFIGURATION = [
+    REPO / "docs/ja/reference/configuration/index.md",
+    REPO / "docs/en/reference/configuration/index.md",
+    SKILL / "references/configuration.md",
+]
+
+
+def _cells(row: str) -> int:
+    return len(re.findall(r"(?<!\\)\|", row.strip())) - 1
+
+
+def test_table_rows_have_the_cells_of_their_header():
+    wrong = []
+    for page in PAGES:
+        fence, table = False, []
+        for number, line in enumerate(page.read_text().splitlines(), 1):
+            fence ^= line.lstrip().startswith("```")
+            if fence or not line.lstrip().startswith("|"):
+                table = []
+                continue
+            table.append(line)
+            # a second separator: another table without a blank line before it
+            glued = len(table) > 2 and re.fullmatch(r"[\s|:-]+", line)
+            if glued or _cells(line) != _cells(table[0]):
+                wrong.append(f"{page.relative_to(REPO)}:{number}: {line[:60]}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("page", CONFIGURATION, ids=["ja", "en", "skill"])
+def test_the_experiment_files_of_the_docs_load(page, tmp_path):
+    init_project("rakuda2", root=tmp_path)
+    robot = tmp_path / "rakuda2"
+    leader = robot / "nodes" / "leader_fixed_head.yaml"  # named by the example
+    leader.write_text("extends: leader.yaml\n")
+    blocks = re.findall(
+        r"^```yaml\n(.*?)^```", page.read_text(), re.DOTALL | re.MULTILINE
+    )
+    base = next(b for b in blocks if yaml.safe_load(b).get("task"))
+    child = next(b for b in blocks if yaml.safe_load(b).get("extends") == "drawer.yaml")
+    for name, text in (("drawer", base), ("drawer_20000", child)):
+        (tmp_path / f"{name}.yaml").write_text(text)
+        experiment = load_experiment(tmp_path / f"{name}.yaml")
+        cfg = load_config(
+            robot / "config.yaml",
+            options=experiment.options,
+            mock=True,
+            experiment=experiment,
+        )
+        assert cfg.repo_id == "local/rakuda2-drawer"

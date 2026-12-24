@@ -164,18 +164,19 @@ is a path).
 ```yaml
 help: evaluation of the drawer policy
 robot: rakuda2                      # .roboloom/rakuda2; a robot on the command line wins
-options: [policy, digit]            # launch options
+options: [policy_teleop, digit]     # launch options; `policy` alone has no inputs.leader
 dataset: {root: data/roboloom/drawer, repo_id: local/rakuda2-drawer}  # optional
 nodes:
   controllers.policy:               # mapping: laid over the node's settings (as extends)
     factory: my_lab.policies:load
     kwargs: {checkpoint: outputs/drawer/last.ckpt}
     rate_hz: 10
+    action_horizon: 8
   inputs.leader: nodes/leader_fixed_head.yaml   # text: another node file of the robot
 task: open the drawer               # --task
 steps: 200                          # --steps (infer; or seconds: 40)
 episodes: 10                        # --episodes
-home: true                          # --home; use a name for --home NAME
+home: true                          # --home; needs `home:` in the policy's settings; a name for --home NAME
 confirm: true                       # --confirm (mock only)
 fields: {object: cup}               # in the record of every episode (mock only)
 field_choices: {cause: [slip, drop]}  # asked for at each save (mock only)

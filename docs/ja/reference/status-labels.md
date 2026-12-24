@@ -63,6 +63,7 @@
 | PiPER，Pika（Gripper，Sense，手首camera），Web camera，音声 | <span class="status status--dev">In development</span> |
 | 力の逆送（`feedback`），推定器（`estimators`） | <span class="status status--mock">Mock only</span>（中断中） |
 | bilateral制御の設計の段階 6 以降 | <span class="status status--design">Design only</span>（中断中） |
+
 | Detail | 説明 |
 | --- | --- |
 | — | 上の表にない実装済みの機能は，<span class="status status--mock">Mock only</span> として扱います． |

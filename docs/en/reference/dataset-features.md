@@ -24,6 +24,7 @@
 | `observation.effort_ext.valid` <span class="status status--mock">Mock only</span> | float32 | (number of estimators,) | an estimator with `record: true` | 1 when that estimator's estimate is valid |
 | `observation.contact` <span class="status status--mock">Mock only</span> | float32 | (number of estimators,) | an estimator with `record: true` | 1 when it detects contact |
 | `task` | string (LeRobot turns it into `task_index`) | — | always | The episode's task |
+
 | Detail | Description |
 | --- | --- |
 | — | A row without a usable sample repeats that node's last valid value (zeros before its first sample), and `observation.meta.<source>.valid` is 0 ([Missing data](../data/format.md#missing-data)). |
@@ -75,6 +76,7 @@
 | `action.meta.<follower>.clamped` | float32 | (1,) | per follower | 1 when a limit cut that command down |
 | `action.meta.<follower>.seq` | int64 | (1,) | per follower | The command's sequence number; −1 without one |
 | `action.meta.<follower>.sent_ns` | int64 | (1,) | per follower | When the command was sent; 0 without one |
+
 | Detail | Description |
 | --- | --- |
 | — | LeRobot adds its own columns too. |

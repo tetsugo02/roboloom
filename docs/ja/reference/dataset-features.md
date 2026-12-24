@@ -24,6 +24,7 @@
 | `observation.effort_ext.valid` <span class="status status--mock">模擬のみ</span> | float32 | (estimator の数,) | estimator の `record: true` | その estimator の推定が有効なら1 |
 | `observation.contact` <span class="status status--mock">模擬のみ</span> | float32 | (estimator の数,) | estimator の `record: true` | 接触を判定したら1 |
 | `task` | 文字列（LeRobot が `task_index` に変える） | — | 常に | episodeの task |
+
 | Detail | 説明 |
 | --- | --- |
 | — | 使える標本がない行は，そのnodeの最後の有効な値をくり返します（最初の標本より前は0）．このとき `observation.meta.<source>.valid` が0です（[欠損の扱い](../data/format.md#missing-data)）． |
@@ -75,6 +76,7 @@
 | `action.meta.<follower>.clamped` | float32 | (1,) | followerごと | その指令が制限で切り詰められたら1 |
 | `action.meta.<follower>.seq` | int64 | (1,) | followerごと | 指令の通し番号．なければ −1 |
 | `action.meta.<follower>.sent_ns` | int64 | (1,) | followerごと | 指令を送った時刻．なければ0 |
+
 | Detail | 説明 |
 | --- | --- |
 | — | LeRobot が足す列もあります． |

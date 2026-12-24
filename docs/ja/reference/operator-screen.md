@@ -24,6 +24,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Devices | 「mock devices (no hardware)」でmock deviceを使う．「Video codec (storage: video)」で動画の codec（`YAML / dataset`・`AV1`・`H.264`）を選ぶ．`YAML / dataset` は recorder の YAML の指定（追記では保存済みの動画の codec，どちらもなければ H.264．[Video codec](configuration/recorder.md#video-codec)） |
 | 要約 | 操作，`mock` か `HARDWARE` か（チェックを入れなくても YAML が `mode: mock` なら `mock (mode: mock in config.yaml)`），有効なoption，dataset名，動画の codec，置き換わるnode file（削除は `(removed)`）．`--experiment` では，その名前も出し，dataset名は実験fileのものになる．[`--set`](cli.md#set) では，変えた値を1行ずつ出す．`infer --steps` や実験fileで長さをstep数で指定した場合は，その行も出す．秒数を入力すると，そちらを使う <span class="status status--mock">模擬のみ</span>．方策controllerまたは `policy` optionがある場合は `Policy drives the robot when an episode starts` を表示し，factoryやserverのaddressを解決できる場合は同じ行に表示する．指定された `--policy` も反映する．<span class="status status--mock">Mock only</span> Launch の前に `load_config` で選択を検証する．無効な設定（例として `infer` が未知の node を観測する場合）は理由を表示し，Launch を無効にする |
 | sensorと方策の観測 | sensor起動と方策の観測の独立したチェック欄．方策の観測の欄は，推論への切り替えなどで起動optionを変更すると，選択された policy YAML の既定値に更新される．観測を明示的に選択した後は，空の選択も含め，modeやoptionを変更しても保持する（[sensor選択](cli.md#sensor-selection)） |
+
 | Detail | 説明 |
 | --- | --- |
 | — | 2つ目の画面は，左の操作panel（Operation・Devices），右のoption panel，下の要約panelに分かれます．幅が90桁未満の端末ではpanelを縦に並べます． |
@@ -63,6 +64,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Logs tab | tabを選ぶまで隠す．独立してscrollでき，非表示中の新着も保持する．過去の行を読んでいる間は新着で位置を戻さない．画面は最大10,000行を保持し，doraの全logは設定の隣の `logs/` に残る |
 | Operations | どの tab でも下部に残る．状態に応じて大型の操作ボタンを切り替える．状態遷移時は主ボタンに focus を移す（command 入力中や dialog 表示中を除く）．拒否時はボタンの上にすぐ理由を表示し，ボタンを点滅させる |
 | 境界 | 一覧と詳細の間の縦の境界で左右の幅，上段とOperationsの間の横の境界で上下の高さを変える（Logsや80×24でも上下の調整ができる）．境界のdouble-clickで，その方向を既定サイズへ戻す．最小サイズを設け，paneと入力欄が操作できなくなるまで縮めることを防ぐ |
+
 | Detail | 説明 |
 | --- | --- |
 | — | resizeしても選択tab・node・入力内容を保持します．幅・高さの比率はsession内で保持し，tab切り替えや端末のresize後も引き継ぎます．fileには保存しません． |
@@ -100,6 +102,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Ctrl-O | Logsを開いて末尾へ移動 |
 | 矢印key（境界にfocus） | 対応方向のサイズ調整 |
 | Ctrl-R / Home（境界にfocus） | その境界を既定へ戻す |
+
 | Detail | 説明 |
 | --- | --- |
 | — | 入力欄・確認以外では，次の文字keyで操作を要求できます．入力中と dialog 中は文字 key の shortcut を抑制します（Move home と [項目](#field-choices) の dialog では，`e` は ESTOP）．Space と `e` のほかは [変更](#key-map) できます． |
@@ -123,6 +126,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | F6 / Shift-F6 | pane移動 |
 | F12 | 非常停止 |
 | Ctrl-End | log末尾 |
+
 | Detail | 説明 |
 | --- | --- |
 | — | 画面下の案内は主要なCtrl系の組み合わせを表示します． |
@@ -277,6 +281,7 @@ keys:
 | followerの保持 | 保持できるfollowerがある（ない場合は「脱力せずに終了」） | followerを保持したまま終了する |
 | 脱力して終了 | torqueのあるfollowerがある | 支持を確認してから脱力して終了する |
 | Quit and choose options again (followers hold) | CLIから起動した対話端末 | followerを保持したまま終了し，launcherへ戻ってoptionを選び直す |
+
 | Detail | 説明 |
 | --- | --- |
 | — | followerを保持しても，通電している入力機器は終了時に脱力します． |
@@ -300,6 +305,7 @@ keys:
 | 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由と，方策のlog fileのpathをlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
 | episode番号 | `episode 3/10 (dataset episode 42)` は，今回の実行の3回目で，保存すればdatasetの42番になることを示す．前の番号は起動のたびに1から始まる．後ろの番号は0から始まり，前の実行のepisodeから続く．`roboloom label` に渡すのは後ろの番号．保存待ちのepisodeは，保存できたものとして数える．その保存が失敗すると番号は1つ減るので，確定した番号は `saved dataset episode N` の行で確かめる．記録中は，進捗と task の横に入る幅がなければ後ろの番号を省く（25文字の task なら，およそ110桁より狭いとき）．何も保存しない実行では出ない <span class="status status--mock">模擬のみ</span> |
+
 | Detail | 説明 |
 | --- | --- |
 | — | episode 中は状態 banner の2行目に進捗が出ます． |
@@ -321,6 +327,7 @@ keys:
 | `j` / `k` | 次または前の関節を選ぶ | — |
 | `r` | 支持後に通常のSTOPPEDから再開する | — |
 | Ctrl-G | 次の制御処理で脱力してESTOPをlatchする．再起動までresumeでも再通電できない | — |
+
 | Detail | 説明 |
 | --- | --- |
 | — | 文字keyは入力欄・確認以外で使えます．機器open・通電・読み出し・値の変更・closeは，設定周期で動く1本の制御threadが担当します．file保存は値のsnapshotを別threadへ渡し，保存中の変更は未保存として残します．終了はCancel・Save and quit・Discard and quitから選び，初期選択はCancelです．実機での準備と値の読み方は [重力調整](../explanation/gravity-compensation.md) を参照してください． |
@@ -333,6 +340,7 @@ keys:
 | `record --plain`・`infer --plain` | episode を自動で開始する．stdin が TTY なら，`--home [NAME]` は初回の移動前，`--confirm` は保存前に確認する <span class="status status--mock">Mock only</span> |
 | 非TTY | 自動でこれらの経路を選ぶ |
 | `tune-gravity`（非TTY） | deviceを開く前に拒否する |
+
 | Detail | 説明 |
 | --- | --- |
 | — | `Session.launch(..., screen="auto")` は約10 HzのRich状態表示を維持します．stdinを読まないので，`print()`・`input()` と既存の操作者向け終了確認を引き続き使えます．`screen=False` で表示，`operator=None` で操作者への確認を無効にします．CLIのTextual Backendは両方を指定し，画面内で確認します．[Session](python-api/session.md) も参照してください． |

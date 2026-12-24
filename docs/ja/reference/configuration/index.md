@@ -238,7 +238,7 @@ options:
 # configs/roboloom/drawer.yaml
 help: 引き出しを開ける方策の評価
 robot: rakuda2                       # .roboloom/rakuda2 を使う．commandの robot が優先
-options: [policy, digit]             # 有効にする起動option
+options: [policy_teleop, digit]      # 有効にする起動option．policy_teleop は policy も有効にする
 dataset:                             # 保存先．省略すると robot の設定どおり
   root: data/roboloom/drawer
   repo_id: local/rakuda2-drawer
@@ -248,11 +248,11 @@ nodes:                               # nodeの設定への上書き
     kwargs: {checkpoint: /path/to/project/outputs/drawer/last.ckpt}
     rate_hz: 10
     action_horizon: 8
-  inputs.leader: nodes/leader_fixed_head.yaml   # 文字列：robot のdirectoryの別のnode fileにする
+  inputs.leader: nodes/leader_fixed_head.yaml   # 文字列：robot のdirectoryの別のnode fileにする（自分で用意したfile）
 task: open the drawer
 steps: 200                           # または seconds: 40
 episodes: 10
-home: true
+home: true                           # 方策の設定に home: が要る
 confirm: true
 fields: {object: cup}                # すべてのepisodeの記録に入る
 field_choices: {cause: [slip, drop]} # 保存のときに尋ねる
@@ -283,7 +283,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 
 - **名前とpath**：`--experiment drawer` は，commandを実行したdirectoryの `configs/roboloom/drawer.yaml` です．`/` を含むか `.yaml` で終わるものはpathとして読みます．
 - **相対path**：`dataset.root` はcommandを実行したdirectory（projectのroot）から，`nodes` の文字列は robot のdirectoryから見ます．
-- **`nodes` で指せるnode**：optionを適用したあとに存在するnodeだけです．`followers.*` は上書きできません（followerの範囲・速度・飛びの制限は，すべての指令を検査する最後の層です）．recorderの `max_age_ms` も上書きできません（方策も，これより古いsampleで止まります）．
+- **`nodes` で指せるnode**：optionを適用したあとに存在するnodeだけです．Rakuda2のtemplateでは，`policy` だけを有効にするとleaderのnodeがなく，`inputs.leader` を拒否します．`policy_teleop` はleaderを戻します．`followers.*` は上書きできません（followerの範囲・速度・飛びの制限は，すべての指令を検査する最後の層です）．recorderの `max_age_ms` も上書きできません（方策も，これより古いsampleで止まります）．
 - **`dataset.fps`**：各followerの `control_hz` 以下にします．違う周期で作った既存のdatasetへの追記は，`dataset_fps` を変えたときと同じく拒否します．
 - 書かなかった設定は，robot のnode fileの値のままです（方策の `max_speed`，`command_deadline_ms` など）．
 - command lineに書いた値が優先します（`--experiment drawer --seconds 10`）．`seconds` も `steps` もどちらにもなければ拒否します．

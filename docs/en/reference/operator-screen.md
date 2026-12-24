@@ -24,6 +24,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | Devices | "mock devices (no hardware)" uses mock devices. "Video codec (storage: video)" chooses the video codec (`YAML / dataset`, `AV1`, `H.264`); `YAML / dataset` keeps the recorder YAML's choice (when appending, the saved videos' codec; H.264 when neither says; [Video codec](configuration/recorder.md#video-codec)) |
 | Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). With `--experiment`, also its name, and the dataset is the experiment's. With [`--set`](cli.md#set), a line for each value. A length in steps, from `infer --steps` or the experiment, is a line of its own; typing seconds replaces it <span class="status status--mock">Mock only</span>. With a policy controller or the `policy` option, the line `Policy drives the robot when an episode starts` also shows the factory or server address when known, including a `--policy` override. <span class="status status--mock">Mock only</span> Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
 | Sensors and policy observations | Separate checkboxes for the sensors to start and the policy's observations. The observation checkboxes follow the selected policy YAML when launch options change, including when switching to inference. Once observations are explicitly selected (including an empty selection), later mode or option changes preserve them ([sensor selection](cli.md#sensor-selection)) |
+
 | Detail | Description |
 | --- | --- |
 | — | The second screen is split into the operation pane on the left (Operation, Devices), the options pane on the right, and the summary pane at the bottom. Below 90 columns the panes stack vertically. |
@@ -63,6 +64,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Logs tab | Hidden until its tab is selected. Scrolls independently; messages arriving while it is hidden are retained, and new entries preserve your position while reading older logs. Retains up to 10,000 lines; the full dora log stays in `logs/` beside the configuration |
 | Operations | Stays below every tab. Large action buttons change with the state. Focus moves to the primary button when the state changes, except during command input or a dialog. Refusals immediately show the reason above the buttons and flash a button |
 | Dividers | The vertical divider between the node list and details changes their widths; the horizontal divider above Operations changes the heights (also in Logs and at 80×24). Double-click a divider to reset that direction. Minimum sizes keep the panes and command input usable |
+
 | Detail | Description |
 | --- | --- |
 | — | Resizing preserves the active tab, node selection, and command text. Width and height proportions last for the session and survive terminal resizing and tab changes. They are not saved to disk. |
@@ -100,6 +102,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Ctrl-O | Open Logs at the latest entry |
 | Arrow keys (divider focused) | Resize along the divider's direction |
 | Ctrl-R / Home (divider focused) | Reset that divider |
+
 | Detail | Description |
 | --- | --- |
 | — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog and the one for a [field](#field-choices) also accept `e` for ESTOP. All but Space and `e` can be [changed](#key-map). |
@@ -123,6 +126,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | F6 / Shift-F6 | Pane movement |
 | F12 | Emergency stop |
 | Ctrl-End | Latest log entry |
+
 | Detail | Description |
 | --- | --- |
 | — | The footer displays the primary Ctrl combinations. |
@@ -277,6 +281,7 @@ With `field_choices` in the [experiment file](configuration/index.md#experiments
 | Follower hold | some follower holds (otherwise "Quit without releasing") | Quit with the followers holding |
 | Release and quit | some follower has torque | Confirm support, release, and quit |
 | Quit and choose options again (followers hold) | an interactive terminal started from the CLI | Quit with the followers holding and return to the launcher to choose options again |
+
 | Detail | Description |
 | --- | --- |
 | — | Actuated inputs release on exit even when followers hold. |
@@ -300,6 +305,7 @@ With `field_choices` in the [experiment file](configuration/index.md#experiments
 | Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason and the path of the policy's log file, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
 | Episode number | `episode 3/10 (dataset episode 42)`: the third episode of this run, and the index it gets in the dataset if it is saved. The first starts at 1 in every run; the second counts from 0 over all runs, and `roboloom label` takes it. It counts the saves still queued as done. When one of them fails, the index is one lower; the `saved dataset episode N` line is what holds. During an episode it is left out where the terminal has no room for it beside the progress and the task (below about 110 columns with a task of 25 characters). Not shown when the run saves nothing <span class="status status--mock">Mock only</span> |
+
 | Detail | Description |
 | --- | --- |
 | — | During an episode the second line of the status banner shows progress. |
@@ -321,6 +327,7 @@ With `field_choices` in the [experiment file](configuration/index.md#experiments
 | `j` / `k` | Select the next or previous joint | — |
 | `r` | Resume a recoverable STOPPED state after support | — |
 | Ctrl-G | Release torque at the next control step and latch ESTOP; resume cannot energize the device again until restart | — |
+
 | Detail | Description |
 | --- | --- |
 | — | The character keys work outside input and dialogs. Opening, energizing, reading, changing values, and closing belong to one control thread at the configured period. File saving uses a detached snapshot on another thread. Changes made during saving stay unsaved. Exit offers Cancel, Save and quit, and Discard and quit; Cancel is initially selected. See [Gravity tuning](../explanation/gravity-compensation.md) for physical commissioning and interpretation. |
@@ -333,6 +340,7 @@ With `field_choices` in the [experiment file](configuration/index.md#experiments
 | `record --plain`, `infer --plain` | Start episodes automatically. With stdin on a TTY, `--home [NAME]` prompts before the first move and `--confirm` prompts before saving <span class="status status--mock">Mock only</span> |
 | Non-TTY | Selects these paths automatically |
 | `tune-gravity` (non-TTY) | Rejected before opening any device |
+
 | Detail | Description |
 | --- | --- |
 | — | `Session.launch(..., screen="auto")` continues to use a Rich status display at approximately 10 Hz. It reads no stdin, so `print()`, `input()`, and the existing operator exit prompts continue to work. `screen=False` disables that display; `operator=None` disables operator prompts. The CLI Textual backend launches with both settings and performs its own confirmations. See [Session](python-api/session.md). |
