@@ -19,7 +19,8 @@ class MyArm(Follower):
     # the keys of its YAML this class reads; any other key is refused on loading
     keys = (*FOLLOWER_KEYS, "address")
     # what the joints do without torque, and when nothing commands them any more
-    safety_traits = SafetyTraits(torque_off="falls", unattended="holds")
+    # `unattended` is unknown until `roboloom check-hold` measures it on the hardware
+    safety_traits = SafetyTraits(torque_off="falls", unattended="unknown")
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg, JOINTS, "rad")

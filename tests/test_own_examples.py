@@ -23,7 +23,7 @@ from roboloom.project import init_project
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO / "examples"
-MODULES = ("my_force", "my_filter", "my_devices")
+MODULES = ("my_force", "my_filter", "my_devices", "my_arm")
 MS = 1_000_000
 
 
@@ -71,13 +71,18 @@ def test_the_sensor_gives_what_it_declares():
 # -- the controller --------------------------------------------------------------------
 
 
-def _follow(controller: JointController, leader: list[float]) -> list[float | None]:
+def _follow(
+    controller: JointController, leader: list[float], gap: tuple[int, int] = (0, 0)
+) -> list[float | None]:
     """The shoulder targets commanded while the leader reads these shoulder angles, one
-    every 20 ms, by a follower that reaches each target at once."""
+    every 20 ms, by a follower that reaches each target at once. `gap` (index, ms): from
+    this reading on, the samples come this much later."""
     controller.reset()
     held, sent, start = [0.0, 0.0], [], controller.last_seq + 1
     for k, angle in enumerate(leader, start):
         now = 1000 * MS + k * 20 * MS  # before the present, also just after a boot
+        if k - start >= gap[0]:
+            now += gap[1] * MS
         intent = Envelope(
             "joint_intent", "leader", "b", k, now, now, {"positions": [angle, 0.0]}
         )
@@ -88,9 +93,9 @@ def _follow(controller: JointController, leader: list[float]) -> list[float | No
     return sent
 
 
-def test_the_controller_filters_and_keeps_what_the_joint_controller_checks():
-    cfg = _load("own_controller")
-    filtered = cfg.controllers["teleop"]
+def _filtered_and_plain() -> tuple[JointController, JointController]:
+    """The example's controller, and a `joint` controller with the same settings."""
+    filtered = _load("own_controller").controllers["teleop"]
     assert isinstance(filtered, JointController) and filtered.source is not None
     plain = JointController(
         "plain",
@@ -98,6 +103,11 @@ def test_the_controller_filters_and_keeps_what_the_joint_controller_checks():
         filtered.source,
         filtered.followers,
     )
+    return filtered, plain
+
+
+def test_the_controller_filters_and_keeps_what_the_joint_controller_checks():
+    filtered, plain = _filtered_and_plain()
     # it starts on the leader itself, then a step of the leader arrives smoothed
     step = [0.0] * 5 + [0.03] * 60
     raw, smooth = _follow(plain, step), _follow(filtered, step)
@@ -116,6 +126,23 @@ def test_the_controller_filters_and_keeps_what_the_joint_controller_checks():
     # the filter keeps no memory of where the leader was then
     back = _follow(filtered, [0.5] * 5 + [0.2] * 2)[5:]
     assert back == pytest.approx([0, 0.03], abs=1e-5)
+
+
+@pytest.mark.parametrize(("filter_s", "leader"), [(0.1, 0.4), (1.0, 1.5)])
+def test_the_controller_aligns_again_when_the_input_was_away(filter_s, leader):
+    """Longer than `input_timeout_ms` (150) without a sample: the leader itself, not its
+    filtered value, must be within `alignment_tolerance` (0.3) of the follower."""
+    filtered, plain = _filtered_and_plain()
+    filtered.filter_s = filter_s
+    moved = [0.0] * 20 + [leader] * 50
+    for controller in (plain, filtered):
+        sent = _follow(controller, moved, gap=(20, 200))
+        assert sent == [0.0] * 20 + [None] * 50, controller.name
+        assert controller.status()["state"] == "aligning"
+        # back within the tolerance it starts again; a shorter gap interrupts nothing
+        near = _follow(controller, [0.0] * 20 + [0.2] * 5, gap=(20, 200))
+        assert near[20] == pytest.approx(0, abs=1e-5) and near[21] > 0
+        assert None not in _follow(controller, moved, gap=(20, 100))
 
 
 # -- both, in a dataflow ---------------------------------------------------------------
@@ -166,6 +193,20 @@ def test_the_controller_drives_the_follower(tmp_path):
     for moved in (action, state):
         assert np.ptp(moved) > 0.3 and np.corrcoef(leader, moved)[0, 1] > 0.9
     assert np.abs(action - leader).max() < 0.15
+
+
+# -- the arm, also the one of `examples/own_robot` -------------------------------------
+
+
+@pytest.mark.parametrize("example", ["own_robot", "own_controller"])
+def test_the_arm_does_not_claim_to_hold_before_it_is_measured(tmp_path, example):
+    assert _load(example).followers["arm"].traits().unattended == "unknown"
+    # so what `roboloom check-hold` measures can be written in its YAML
+    project = _project(tmp_path, example)
+    with (project / "nodes" / "follower.yaml").open("a") as node:
+        node.write("unattended: torque_off\n")
+    arm = load_config(project / "config.yaml", mock=True).followers["arm"]
+    assert arm.traits().unattended == "torque_off"
 
 
 # -- the pages show this code ----------------------------------------------------------

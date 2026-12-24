@@ -219,6 +219,7 @@ uv run roboloom check-dataset lab_teleop --mock
 
 ```python
 # examples/own_controller/my_filter.py
+import time
 from dataclasses import replace
 
 from roboloom.controllers.joint import JointController
@@ -236,7 +237,14 @@ class FilteredJoint(JointController):
 
     def update(self, intent, views, now_ns=None):
         leader = intent.payload["positions"]
-        if self.state != "following":  # aligned on the leader itself; start from there
+        now = time.monotonic_ns() if now_ns is None else now_ns
+        # The base class aligns before the first command, and again after a gap in the
+        # samples: give it the leader itself then, and start the filter from there.
+        if (
+            self.state != "following"
+            or self.last_intent_ns is None
+            or now - self.last_intent_ns > self.cfg["input_timeout_ms"] * 1e6
+        ):
             self.filtered = leader
         else:
             dt = (intent.t_capture_ns - self.filtered_ns) / 1e9
@@ -247,7 +255,7 @@ class FilteredJoint(JointController):
             ]
         self.filtered_ns = intent.t_capture_ns
         smooth = replace(intent, payload={**intent.payload, "positions": self.filtered})
-        return super().update(smooth, views, now_ns)
+        return super().update(smooth, views, now)
 ```
 
 ```yaml
@@ -274,5 +282,5 @@ input_timeout_ms: 150
 | `unknown keys type, fps; it reads port` | `keys` of the class: every key of the YAML (`(*Source.keys, "port")`) |
 | `<class> does not set` `` `kind` `` | `kind` of the class |
 | `max_age_ms.<name>: expected positive finite number` | A line for `<name>` under `max_age_ms` in `nodes/recorder.yaml` |
-| `the episode could not be saved, so it was not started: ... is float64 (1,), features() says float32 (1,)` | `frame()` of the class: the columns, dtypes and shapes of `features()` |
+| `the episode could not be saved, so it was not recorded: ... is float64 (1,), features() says float32 (1,)` | `frame()` of the class: the columns, dtypes and shapes of `features()` |
 | `<controller>: controller is None; wait until ready` | `status()` of the class: return a `state` |

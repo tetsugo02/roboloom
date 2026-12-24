@@ -196,6 +196,7 @@ the follower holds, or `None`: step from here), `velocities` (or `None`) and `mo
 
 ```python
 # examples/own_controller/my_filter.py -> .roboloom/<robot>/my_filter.py
+import time
 from dataclasses import replace
 
 from roboloom.controllers.joint import JointController
@@ -213,7 +214,14 @@ class FilteredJoint(JointController):
 
     def update(self, intent, views, now_ns=None):
         leader = intent.payload["positions"]
-        if self.state != "following":  # aligned on the leader itself; start from there
+        now = time.monotonic_ns() if now_ns is None else now_ns
+        # The base class aligns before the first command, and again after a gap in the
+        # samples: give it the leader itself then, and start the filter from there.
+        if (
+            self.state != "following"
+            or self.last_intent_ns is None
+            or now - self.last_intent_ns > self.cfg["input_timeout_ms"] * 1e6
+        ):
             self.filtered = leader
         else:
             dt = (intent.t_capture_ns - self.filtered_ns) / 1e9
@@ -224,7 +232,7 @@ class FilteredJoint(JointController):
             ]
         self.filtered_ns = intent.t_capture_ns
         smooth = replace(intent, payload={**intent.payload, "positions": self.filtered})
-        return super().update(smooth, views, now_ns)
+        return super().update(smooth, views, now)
 ```
 
 In the node file of the `joint` controller, write `type: my_filter:FilteredJoint` and

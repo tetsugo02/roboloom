@@ -29,7 +29,8 @@ flowchart LR
 class MyArm(Follower):
     model = "my_arm"
     keys = (*FOLLOWER_KEYS, "address")
-    safety_traits = SafetyTraits(torque_off="falls", unattended="holds")
+    # `unattended` is unknown until `roboloom check-hold` measures it on the hardware
+    safety_traits = SafetyTraits(torque_off="falls", unattended="unknown")
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg, JOINTS, "rad")

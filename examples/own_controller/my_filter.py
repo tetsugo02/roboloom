@@ -9,6 +9,7 @@ subclass of `Controller` itself would have to do all three.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 
@@ -44,7 +45,14 @@ class FilteredJoint(JointController):
     ) -> dict[str, Envelope]:
         """The next command per follower. Called for every sample of the leader."""
         leader = intent.payload["positions"]
-        if self.state != "following":  # aligned on the leader itself; start from there
+        now = time.monotonic_ns() if now_ns is None else now_ns
+        # The base class aligns before the first command, and again after a gap in the
+        # samples: give it the leader itself then, and start the filter from there.
+        if (
+            self.state != "following"
+            or self.last_intent_ns is None
+            or now - self.last_intent_ns > self.cfg["input_timeout_ms"] * 1e6
+        ):
             self.filtered = leader
         else:
             dt = (intent.t_capture_ns - self.filtered_ns) / 1e9
@@ -55,4 +63,4 @@ class FilteredJoint(JointController):
             ]
         self.filtered_ns = intent.t_capture_ns
         smooth = replace(intent, payload={**intent.payload, "positions": self.filtered})
-        return super().update(smooth, views, now_ns)
+        return super().update(smooth, views, now)
