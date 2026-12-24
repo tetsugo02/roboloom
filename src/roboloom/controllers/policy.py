@@ -761,6 +761,7 @@ class PolicyController(Controller):
         if any(v.mode in ("FAULT", "ESTOP") for v in views.values()):
             return {}
         self._period_observation = None
+        self.hooks.recorded.clear()
         out: dict[str, Envelope] = {}
         for c in self.teleop.values():
             if c.source is None or c.source.name != input_name:
@@ -793,6 +794,20 @@ class PolicyController(Controller):
                 )
             self.executed = np.concatenate(parts)
         return out
+
+    @property
+    def records_notes(self) -> bool:
+        """Whether the YAML declares notes of a hook as dataset columns."""
+        return any(entry.record for entry in self.hook_entries)
+
+    def hook_values(self, sent: Mapping[str, Envelope]) -> dict[str, Any] | None:
+        """For the recorder: the notes the commands `sent` were made with, or None."""
+        if not sent or not self.hooks.recorded:
+            return None
+        return {
+            "command_seqs": [msg.seq for msg in sent.values()],
+            "values": dict(self.hooks.recorded),
+        }
 
     def _teleop_context(self, ctx: StepContext) -> StepContext | None:
         if not self.running:
@@ -1581,6 +1596,7 @@ class PolicyController(Controller):
                 return {}
             chosen = self.queue.popleft().copy()
             chosen[self.hold_index] = held[self.hold_index]
+            self.hooks.recorded.clear()  # until the next action
             try:
                 filtered = self.hooks.run(
                     chosen,

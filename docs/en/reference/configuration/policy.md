@@ -90,7 +90,8 @@
 | `hooks[].sources` | list[text] | `requirements.sources` | — | Subset of declared policy/teleop; may only narrow; teleop requires teleop: |
 | `hooks[].on_error` | text | `requirements or fail/pass` | — | fail: fail episode; hold: writable entries use held; pass: unchanged. Writing defaults fail, observe-only defaults pass |
 | `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | Positive finite; measured only, overruns warn/count; teleop uses input period |
-| `hooks[].name` | text | `Class:index` | — | Nonempty log/stats name |
+| `hooks[].name` | text | `Class:index` | — | Nonempty log/stats name; required with record |
+| `hooks[].record` <span class="status status--mock">Mock only</span> | mapping | `{}` | — | Note name → `float32` or `int64`, at most 16; each is a dataset column `hook.<name>.<note>`, plus `hook.<name>.valid` ([Record what a hook noted](../../policy/hooks.md#record)) |
 
 ## Load rules { #load-rules }
 
@@ -100,7 +101,7 @@
 | `--policy / --policy-kwargs` | Override factory/kwargs only with process backend |
 | `stale observation` | No pop or step; hold followers until fresh, then reset and PolicyRestarted(stale_recovered) |
 | `from: policy` | Writing hooks require the slot and writes limit; absent observe-only contributions go first |
-| `backend: server` | from: policy + nonempty writes is refused; step hooks stay local |
+| `backend: server` | from: policy + nonempty writes or record is refused; step hooks stay local |
 | `overlap` | Allowed, logged at load; later hook wins |
 | `API` | HOOKS_API = 1; newer requirements refused |
 

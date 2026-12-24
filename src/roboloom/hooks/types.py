@@ -97,7 +97,9 @@ class StepContext:
 
     ``previous`` is the last command sent, ``held`` the follower's current target,
     and ``state`` its measured position. Arrays and observations are read-only.
-    ``note`` accepts up to 16 small scalar fields, retained in this hook's stats.
+    ``note`` accepts up to 16 small scalar fields, retained in this hook's stats: the
+    status and the episode's record have the last value of each. Those the YAML declares
+    (``hooks[].record``) are recorded in every row, too.
     """
 
     source: Source
@@ -116,6 +118,7 @@ class StepContext:
     _hold: tuple[str, ...] = field(default=(), repr=False)
     _writes: tuple[str, ...] = field(default=(), repr=False)
     _notes: dict[str, Scalar] = field(default_factory=dict, repr=False)
+    _noted: dict[str, Scalar] = field(default_factory=dict, repr=False)  # in this step
 
     def index(self, name: str) -> int:
         return self.names.index(name)
@@ -154,15 +157,20 @@ class StepContext:
         ):
             raise ValueError("hook notes must be at most 16 small finite scalar fields")
         self._notes.update(fields)
+        self._noted.update(fields)
 
     def for_hook(
-        self, requirements: Requirements, notes: dict[str, Scalar]
+        self,
+        requirements: Requirements,
+        notes: dict[str, Scalar],
+        noted: dict[str, Scalar] | None = None,
     ) -> StepContext:
         return replace(
             self,
             _observe=requirements.observe,
             _writes=requirements.writes,
             _notes=notes,
+            _noted={} if noted is None else noted,
         )
 
 

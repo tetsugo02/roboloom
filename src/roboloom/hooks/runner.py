@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from queue import Queue
+from typing import Any
 
 import numpy as np
 
-from .config import BoundHook
+from .config import BoundHook, record_column
 from .events import BARRIERS, EpisodeEnded, Event
 from .types import Requirements, Scalar, StepContext
 
@@ -19,6 +20,7 @@ log = logging.getLogger(__name__)
 START_TIMEOUT_S = 60.0
 DRAIN_TIMEOUT_S = 60.0
 MAX_ERROR_CHARS = 256  # of an error's text in the status
+MAX_FLOAT32 = float(np.finfo(np.float32).max)
 MAX_TRACEBACKS = 10  # distinct step errors logged with one, per hook and episode
 
 
@@ -41,6 +43,17 @@ class HookStats:
         self.errors += 1
         self.last_error = _error_text(error)
 
+    def summary(self) -> dict[str, Any]:
+        """What the status, an episode's record and `check_policy` say of the hook."""
+        return {
+            "changed": self.changed,
+            "errors": self.errors,
+            "over": self.over,
+            "max_ms": round(self.max_ms, 3),
+            "last_error": self.last_error,
+            "notes": dict(self.notes),
+        }
+
 
 def _error_text(error: Exception) -> str:
     try:
@@ -54,6 +67,16 @@ def _budget_ms(requirements: Requirements, rate_hz: float) -> float:
     """The hook's `budget_ms`; by default half an action period."""
     budget = requirements.budget_ms
     return 500.0 / rate_hz if budget is None else budget
+
+
+def _recorded(value: Scalar, dtype: str) -> float | int | None:
+    """A note as its column takes it; None when it does not fit."""
+    if dtype == "int64":
+        whole = isinstance(value, int) and -(2**63) <= value < 2**63
+        return int(value) if whole else None  # type: ignore[arg-type]
+    if not isinstance(value, (int, float)) or abs(value) > MAX_FLOAT32:
+        return None
+    return float(value)
 
 
 @dataclass
@@ -134,6 +157,8 @@ class HookChain:
         self.start_timeout_s = start_timeout_s
         self.filtered = 0
         self.ms = self.max_ms = 0.0
+        # dataset column -> value: the declared notes since the caller cleared it
+        self.recorded: dict[str, float | int] = {}
         self.closed = False
         owners: dict[str, str] = {}
         for h in hooks:
@@ -156,6 +181,7 @@ class HookChain:
     def reset_stats(self) -> None:
         self.filtered = 0
         self.ms = self.max_ms = 0.0
+        self.recorded.clear()
         for entry in self.entries:
             entry.stats = HookStats()
             entry.pending = None
@@ -174,6 +200,22 @@ class HookChain:
             output[ctx.writable_mask] = ctx.held[ctx.writable_mask]
         return output
 
+    def _keep(self, entry: _Entry, noted: Mapping[str, Scalar]) -> None:
+        """Keep what a step noted for its columns. A value that does not fit counts as an
+        error of the hook, but the hook has decided: the action stays."""
+        for note, dtype in entry.bound.record.items():
+            value = noted.get(note)
+            if value is None:
+                continue
+            kept = _recorded(value, dtype)
+            if kept is None:
+                error = ValueError(f"record.{note}: expected {dtype}, not {value!r}")
+                entry.stats.count_error(error)
+                if entry.new_error(error):
+                    log.warning("hook %s: %s", entry.bound.name, error)
+            else:
+                self.recorded[record_column(entry.bound.name, note)] = kept
+
     def run(self, action: np.ndarray, ctx: StepContext) -> np.ndarray:
         """One period. Each hook sees the preceding output and only its observation."""
         chosen = np.asarray(action, dtype=np.float64)
@@ -186,7 +228,8 @@ class HookChain:
             step = getattr(bound.hook, "step", None)
             if not callable(step) or ctx.source not in bound.requirements.sources:
                 continue
-            context = ctx.for_hook(bound.requirements, entry.stats.notes)
+            noted: dict[str, Scalar] = {}
+            context = ctx.for_hook(bound.requirements, entry.stats.notes, noted)
             before = out.copy()
             t0 = time.perf_counter()
             acquired = False
@@ -232,6 +275,7 @@ class HookChain:
                         "hook %s over budget: %.3f ms > %.3f ms", bound.name, ms, budget
                     )
             entry.stats.changed += int(bool(np.any(out != before)))
+            self._keep(entry, noted)
         self.ms = total
         self.max_ms = max(total, self.max_ms)
         self.filtered += int(bool(np.any(out != chosen)))
@@ -279,7 +323,17 @@ class HookChain:
                 if entry.bound.requirements.on_error == "fail":
                     raise HookError(f"hook {entry.bound.name}: {error}")
 
-    def status(self) -> dict[str, float | int | str]:
+    def summaries(self) -> dict[str, dict[str, Any]]:
+        """Per hook, by name in the order they run; a name used again gets its index."""
+        out: dict[str, dict[str, Any]] = {}
+        for i, entry in enumerate(self.entries):
+            name = entry.bound.name
+            while name in out:
+                name += f":{i}"
+            out[name] = entry.stats.summary()
+        return out
+
+    def status(self) -> dict[str, Any]:
         return {
             "hook_ms": round(self.ms, 3),
             "hook_max_ms": round(self.max_ms, 3),
@@ -291,6 +345,7 @@ class HookChain:
             ),
             "hook_over": sum(e.stats.over for e in self.entries),
             "filtered": self.filtered,
+            "hooks": self.summaries(),
         }
 
     def log_stats(self) -> None:

@@ -14,6 +14,7 @@ from ..control.interpolation import whole_hz
 from ..controllers.policy import PolicyController
 from ..errors import ConfigError
 from ..recording import ACTION, action_stream
+from ..recording.hook_values import HOOK_VALUES, hook_columns, hook_values_stream
 
 STATUS_SUFFIX = "_status"  # session input ids; runtime.node reads the same suffix
 STATE_PREFIX = "state_"  # a controller's input carrying one follower's state
@@ -175,6 +176,7 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         for name, source in cfg.inputs.items()
     ]
 
+    noting = hook_columns(cfg)  # the controllers whose hooks record notes
     for name, c in cfg.controllers.items():
         inputs: dict[str, object] = {
             **{f"{STATE_PREFIX}{f}": f"{f}/state" for f in c.followers},
@@ -191,6 +193,8 @@ def _robot_flow(cfg: RobotConfig) -> dict:
             inputs["estimate"] = latest(f"{c.feedback.estimator_name}/estimate")
             outputs.append("feedback")
         outputs.extend(sync_outputs.get(name, {}).values())
+        if name in noting:
+            outputs.append(HOOK_VALUES)
         # a policy runs at its command rate (rate_hz * interpolation_multiplier)
         nodes.append(node(name, inputs, outputs, c.command_hz))
         if c.command_hz is not None and not isinstance(c, PolicyController):
@@ -265,6 +269,10 @@ def _robot_flow(cfg: RobotConfig) -> dict:
     }
     for name, follower in cfg.followers.items():
         recorded[action_stream(name)] = bounded(f"{name}/{ACTION}", follower.control_hz)
+    for name in noting:  # one message per command: of the policy or, meanwhile, teleop
+        c = cfg.controllers[name]
+        hz = [c.command_hz or fps, *(rate(n, cfg.inputs[n]) for n in c.intent_inputs())]
+        recorded[hook_values_stream(name)] = bounded(f"{name}/{HOOK_VALUES}", max(hz))
     nodes.append(node("recorder", {**recorded, **session}, ["report", "status"]))
     if cfg.viewer is not None:
         # the same streams the recorder records, each only its newest sample: the

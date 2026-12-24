@@ -160,6 +160,7 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `metrics` | recorderの指標（欠損率，有効な行動の割合，制御周期の分布） |
 | `controllers` | `save` を指示したときの各controllerの状態．方策では `infer_ms`・`infer_max_ms`（推論時間），`dropped`（非同期の推論で遅れて捨てた手数），`error`（そのとき [方策server](../policy/remote.md#restart) が切れていた場合も入る），`hook_errors` と `hook_error`（hook），`log`（error の後，その node の log file）など |
 | `controllers.<controller>.policy` | 読み込んだ方策のfactory，kwargs，fileのmetadata，または方策serverの接続設定．任意の `describe` の結果か `describe_error` も入る．[記録される方策のmetadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
+| `controllers.<controller>.hooks` | その episode で各 hook がしたこと．hook の名前ごとに `changed`（action を変えた周期数），`errors`，`over`，`max_ms`，`last_error`，`notes`（`ctx.note` の値ごとの最後のもの）．policy node が episode の終わりに送る最後の status の値で，それより先に `save` した場合（推論の途中など）や，途中で打ち切った場合は，最後の約 250 ms の分が入らないことがある．`on_episode_ended` の error も入らないことがある．[行ごとに残す値](../policy/hooks.md#record)は YAML で宣言する <span class="status status--mock">Mock only</span> |
 | `label`，`note` | 評価の成否（`success`・`failure`．付けなければ `null`）とメモ |
 | `fields` | episodeに付けた名前と値．例：`{"object": "cup", "cause": "slip"}`（[条件と失敗の種類](../policy/evaluation.md#fields)）．付けなければ，このkeyはない <span class="status status--mock">模擬のみ</span> |
 

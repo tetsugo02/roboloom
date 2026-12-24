@@ -90,7 +90,8 @@
 | `hooks[].sources` | list[text] | `requirements.sources` | — | declared policy/teleop の subset．狭めることだけ可．teleop は teleop: が必要 |
 | `hooks[].on_error` | text | `requirements or fail/pass` | — | fail は episode failure，hold は writable entry を held にする，pass は変更なし．writing の default は fail，observe-only は pass |
 | `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | 正の有限値．測定だけで，超過を warning/count．teleop は input period |
-| `hooks[].name` | text | `Class:index` | — | 空でない log/stats 用の name |
+| `hooks[].name` | text | `Class:index` | — | 空でない log/stats 用の name．record があれば必須 |
+| `hooks[].record` <span class="status status--mock">Mock only</span> | mapping | `{}` | — | note の名前 → `float32` か `int64`，最大 16 個．それぞれが dataset の column `hook.<name>.<note>` になり，`hook.<name>.valid` も加わる（[Record what a hook noted](../../policy/hooks.md#record)） |
 
 ## Load rules { #load-rules }
 
@@ -100,7 +101,7 @@
 | `--policy / --policy-kwargs` | factory/kwargs の置換は process backend のみ |
 | `stale observation` | pop/step を止め follower を hold．回復後 reset と PolicyRestarted(stale_recovered) |
 | `from: policy` | writing hook に slot と writes limit が必須．slot がない observe-only contribution は先頭 |
-| `backend: server` | `from: policy` と空でない writes は拒否．step hook は local |
+| `backend: server` | `from: policy` と空でない writes または record は拒否．step hook は local |
 | `overlap` | 許可し，load 時に log．後の hook が優先 |
 | `API` | HOOKS_API = 1．より新しい requirements は拒否 |
 

@@ -24,7 +24,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -489,10 +489,8 @@ def check_policy(
             controller.stop("interrupted")  # nothing when the episode has ended
             retire(controller.policy, controller.hooks)
     # after `retire`: a hook handles its last events on a thread of its own
-    for entry in controller.hooks.entries:
-        stats = asdict(entry.stats)
-        del stats["ms"]
-        result.hooks.append({"name": entry.bound.name, **stats})
+    for name, stats in controller.hooks.summaries().items():
+        result.hooks.append({"name": name, **stats})
     return result
 
 

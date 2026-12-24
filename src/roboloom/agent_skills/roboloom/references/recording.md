@@ -127,7 +127,7 @@ streaming_encoding: false
 - After a dataset commit the recorder attempts to append one JSON line to
   `meta/roboloom_episodes.jsonl`: `episode`,
   `saved`, `task`, `frames`, `metrics`, `controllers` (each controller's status when
-  `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`), `label` (`success` /
+  `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`, `hooks`), `label` (`success` /
   `failure` / null), `note` and `fields`. Set the verdict when saving (`save(label=...)`,
   `record(..., label=...)`, typed `save success`) or afterwards with
   `roboloom label [robot] <episode|last> success|failure` (appends a line; later lines win;
@@ -195,9 +195,18 @@ claims means no column. Preserve dataset schema compatibility; choose another ou
 and repo_id for a different feature layout rather than silently appending.
 Controller status adds hook_ms, hook_max_ms, hook_errors (step errors, barrier failures and
 event handler exceptions), hook_error (last text per hook), hook_over, filtered, and log (the
-node's log file) after an error; per-hook ms/max_ms/errors/last_error/over/changed/notes are
+node's log file) after an error; `hooks` has changed/errors/over/max_ms/last_error/notes per
+hook name, and is in the episode's record (`controllers.<policy>.hooks`; from the last
+status, so the final 250 ms or so of a run can be missing when `save` comes before the
+policy node has reported the end). The same is
 logged at end in `<policy controller>.log`. EpisodeEnded.filtered_steps counts
 periods changed by the chain. See [policy](policy.md#local-hooks-mock-only).
+
+`hook.<name>.<note>` (float32 or int64) and `hook.<name>.valid` (float32), each [1], exist
+only for notes declared in the YAML (`hooks[].record`). A row has what the hook noted in the
+step whose command the row records as `action`. `valid` is 0 when that step did not note
+every declared value; the values then repeat the episode's last ones (0 before the first).
+Filter on `valid` before using them.
 
 ## Live view (Rerun)
 

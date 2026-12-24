@@ -241,4 +241,6 @@ a sequence after bind. See [policy](policy.md#local-hooks-mock-only).
 
 StepContext has source, step, t_ns, rate_hz, task, episode_index, names, index(name),
 held, previous (last command sent), state, hold_mask, writable_mask, chunk (None during
-teleop), observation, note(**small_scalar_fields). Context arrays are read-only.
+teleop), observation, note(**small_scalar_fields) (kept per hook in the status and the
+episode's record; per row only when the YAML declares it, see
+[policy](policy.md#local-hooks-mock-only)). Context arrays are read-only.

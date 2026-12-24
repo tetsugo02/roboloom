@@ -235,6 +235,7 @@ def controller(f: dict) -> tuple[str, Text]:
                     "slow_inference",
                     "stale_drops",
                     "hook_error",
+                    "hooks",
                     "log",
                     "policy_load",
                     "reconnected",

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 from ..core.checks import positive, unknown_keys
 from ..core.registry import load_reference
@@ -26,7 +27,13 @@ KEYS = (
     "on_error",
     "budget_ms",
     "name",
+    "record",
 )
+RECORD_DTYPES = ("float32", "int64")
+MAX_RECORDED = 16  # as many as `StepContext.note` takes
+VALID = "valid"  # the column next to a hook's declared ones
+NOTE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+RECORD_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def _names(raw: object, where: str, allowed: set[str] | None = None) -> tuple[str, ...]:
@@ -51,6 +58,36 @@ def _budget(raw: object, where: str) -> float:
         raise ConfigError(str(exc)) from exc
 
 
+def record_column(hook: str, note: str) -> str:
+    """The dataset column of a note declared in `hooks[].record`."""
+    return f"hook.{hook}.{note}"
+
+
+def _record(raw: object, name: str | None, where: str) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise ConfigError(
+            f"{where}.record: expected a mapping of a note's name to its dtype"
+        )
+    for note, dtype in raw.items():
+        if not isinstance(note, str) or not NOTE.fullmatch(note) or note == VALID:
+            raise ConfigError(
+                f"{where}.record: {note!r}: expected letters, digits and _ (no digit "
+                f"first), at most 64, and not {VALID}, which roboloom adds"
+            )
+        if dtype not in RECORD_DTYPES:
+            raise ConfigError(
+                f"{where}.record.{note}: expected {' or '.join(RECORD_DTYPES)}"
+            )
+    if len(raw) > MAX_RECORDED:
+        raise ConfigError(f"{where}.record: at most {MAX_RECORDED} notes")
+    if raw and (name is None or not RECORD_NAME.fullmatch(name)):
+        raise ConfigError(
+            f"{where}.record needs a name: for the hook, of letters, digits, _ and -: "
+            f"its columns are {record_column('<name>', '<note>')}"
+        )
+    return dict(raw)
+
+
 @dataclass(frozen=True)
 class HookEntry:
     factory: str | None = None
@@ -60,6 +97,7 @@ class HookEntry:
     on_error: str | None = None
     budget_ms: float | None = None
     name: str | None = None
+    record: Mapping[str, str] = field(default_factory=dict)  # note -> dtype
 
 
 def parse_hooks(
@@ -70,6 +108,7 @@ def parse_hooks(
         raise ConfigError("hooks: expected a list")
     out: list[HookEntry] = []
     policy_seen = False
+    recording: dict[str, int] = {}
     for i, entry in enumerate(raw):
         where = f"hooks[{i}]"
         if not isinstance(entry, dict):
@@ -110,6 +149,19 @@ def parse_hooks(
         name = entry.get("name")
         if name is not None and (not isinstance(name, str) or not name):
             raise ConfigError(f"{where}.name: expected nonempty text")
+        record = _record(entry.get("record", {}), name, where)
+        if record:
+            assert name is not None  # checked by _record
+            if factory is None and backend == "server":
+                raise ConfigError(
+                    f"{where}: from: policy with record requires backend: process"
+                )
+            if name in recording:
+                raise ConfigError(
+                    f"{where}.name: {name!r} is the name of hooks[{recording[name]}] "
+                    "too, and both record notes; their columns need names of their own"
+                )
+            recording[name] = i
         out.append(
             HookEntry(
                 factory,
@@ -119,6 +171,7 @@ def parse_hooks(
                 entry.get("on_error"),
                 budget,
                 name,
+                record,
             )
         )
     return tuple(out)
@@ -129,6 +182,11 @@ class BoundHook:
     hook: object
     name: str
     requirements: Requirements
+    record: Mapping[str, str] = field(default_factory=dict)  # note -> dtype
+
+
+def _steps(hook: object) -> bool:
+    return callable(getattr(hook, "step", None))
 
 
 def build_hooks(
@@ -154,6 +212,13 @@ def build_hooks(
                 pending.append((hook, yaml_entry))
         if len({id(h) for h, _ in pending}) != len(pending):
             raise ConfigError("each hook instance may occur only once in the chain")
+        for yaml_entry in entries:
+            count = sum(e is yaml_entry and _steps(h) for h, e in pending)
+            if yaml_entry.record and count != 1:
+                raise ConfigError(
+                    f"hook {yaml_entry.name}: record needs one hook with a step, not "
+                    f"{count}: a step notes the values"
+                )
         declarations: list[Requirements] = []
         for hook, _ in pending:
             read = getattr(hook, "requirements", None)
@@ -221,7 +286,8 @@ def build_hooks(
             bind = getattr(hook, "bind", None)
             if callable(bind):
                 bind(spec)
-            result.append(BoundHook(hook, name, req))
+            record = entry.record if entry and _steps(hook) else {}
+            result.append(BoundHook(hook, name, req, record))
     except BaseException:
         for hook in owned.values():
             close = getattr(hook, "close", None)

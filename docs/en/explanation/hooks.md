@@ -16,6 +16,8 @@ flowchart TD
     M --> CMD[command: filtered flag]
     CMD --> S[FollowerSafety]
     S --> R[recorder: action.filtered OR per row]
+    C -. declared notes .-> R
+    C2 -. declared notes .-> R
 ```
 
 ## Placement and safety { #placement }
@@ -39,6 +41,12 @@ Each event-capable hook owns one worker and ordered queue. Its step, event and c
 EpisodeEnded is queued without blocking control. Its worker first waits for the episode’s orphaned inferences (SETTLE_S, 10 s cap). The next start barrier queues behind that end event. At shutdown a running episode gets reason shutdown; workers drain for at most 60 s and then close. A worker still draining closes its hook when it finishes; close never races a handler. Event handler exceptions are logged with their traceback and counted in `hook_errors` of the episode the event belongs to; they never go through on_error and do not fail the episode.
 
 A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `500 / rate_hz` ms (teleop: actual input period); exceeding it increments counters and warns, without interrupting Python.
+
+## Recorded notes { #record }
+
+<span class="status status--mock">Mock only</span>
+
+The columns of [`record`](../policy/hooks.md#record) depend on the YAML alone, like `action.filtered`: the recorder never imports a hook. The policy node sends the declared notes on an output of its own, after the commands, together with the sequence numbers of the commands made from that step. The recorder looks up the command each row records, so a row has the notes of its own command, also between two actions (interpolation) and when a command was dropped. Notes that do not reach the recorder in time leave `valid` at 0; they are never taken from another step. Commands and followers do not change.
 
 ## Lifecycle and failure { #lifecycle }
 

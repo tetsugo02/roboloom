@@ -343,3 +343,4 @@ keys:
 | `log` <span class="status status--mock">Mock only</span> | path | traceback が入っている，その node の log file．方策の失敗，開始や teleop への切り替えの拒否，hook の error の後に出る |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | measured budget を超えた hook call の数 |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | この episode で chain が変更した周期数（policy と teleop） |
+| `hooks` <span class="status status--mock">Mock only</span> | — | hook の名前ごとの `changed`（周期数），`errors`，`over`，`max_ms`，`last_error`，`notes`（`ctx.note` の値ごとの最後のもの）．node の詳細に出て，1 行の要約には出ない |

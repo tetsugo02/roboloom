@@ -16,6 +16,8 @@ flowchart TD
     M --> CMD[command: filtered flag]
     CMD --> S[FollowerSafety]
     S --> R[recorder: action.filtered OR per row]
+    C -. declared notes .-> R
+    C2 -. declared notes .-> R
 ```
 
 ## Placement and safety { #placement }
@@ -39,6 +41,12 @@ event 対応 hook ごとに worker と ordered queue を持ちます．同じ ho
 EpisodeEnded は control を待たせず queue に入れます．worker は先にその episode の orphaned inference を待ちます（SETTLE_S，最大 10 s）．次の start barrier は同じ queue の end event の後に入ります．shutdown では running episode を reason shutdown で終え，worker を最大 60 s drain して close します．drain 中の worker は終了後に close し，handler と close を同時実行しません．event handler の例外は traceback を log に記録し，その event が属する episode の `hook_errors` に数えます．on_error には渡さず，episode を失敗させません．
 
 policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `500 / rate_hz` ms（teleop は実際の input period）です．超過は count と warning だけで，Python を中断しません．
+
+## Recorded notes { #record }
+
+<span class="status status--mock">Mock only</span>
+
+[`record`](../policy/hooks.md#record) の column は，`action.filtered` と同じく YAML だけで決まります．recorder は hook を import しません．policy node は，宣言された note を，その step から作った command の sequence number と一緒に，command の後に専用の output で送ります．recorder は行ごとに，記録する command の note を探します．そのため，action の間の補間中でも，command が捨てられたときでも，行にはその行の command の note が入ります．recorder に間に合わなかった note の行は `valid` が 0 になり，別の step の値を使うことはありません．command と follower の動作は変わりません．
 
 ## Lifecycle and failure { #lifecycle }
 

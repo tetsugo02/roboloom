@@ -343,3 +343,4 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 | `log` <span class="status status--mock">Mock only</span> | path | The node's log file, with the tracebacks. Present after a policy failure, a refused start or takeover, or a hook error |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | Hook calls exceeding their measured budget |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | Periods changed by the chain this episode (policy and teleop) |
+| `hooks` <span class="status status--mock">Mock only</span> | — | Per hook, by name: `changed` (periods), `errors`, `over`, `max_ms`, `last_error` and `notes` (the last value of each `ctx.note`). In the node's details, not in its one-line summary |

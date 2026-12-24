@@ -18,6 +18,7 @@
 | 対象 | 状態 |
 | --- | --- |
 | Local hooks、policy teleop hooks、lifecycle events、`action.filtered` | <span class="status status--mock">Mock only</span> |
+| [status と episode の記録に残る hook ごとの結果と，note を dataset の column にする `hooks[].record`](../policy/hooks.md#record) | <span class="status status--mock">Mock only</span> |
 | [`teleop_hold`](../policy/intervention.md#teleop-hold) | <span class="status status--mock">Mock only</span> |
 | [`pickup_blend_s`](configuration/controllers.md#joint) | <span class="status status--mock">Mock only</span> |
 | [`teleop_sync`](../policy/intervention.md#teleop-sync) | <span class="status status--mock">Mock only</span> |

@@ -149,6 +149,22 @@ def gate(joint: str) -> Gate:
     return Gate(joint)
 
 
+class NotingGate(Gate):
+    """Moves the joint by one count per action, and notes where to."""
+
+    def step(self, action, ctx):
+        i = ctx.index(self.joint)
+        if ctx.step == 0:
+            self.first = float(ctx.held[i])
+        action[i] = self.first + ctx.step + 1
+        ctx.note(target=float(action[i]), step=ctx.step, phase="closing")
+        return action
+
+
+def noting_gate(joint: str) -> NotingGate:
+    return NotingGate(joint)
+
+
 class Slow:
     """Sleeps 0.2 s per inference to exercise asynchronous policy execution."""
 

@@ -388,7 +388,7 @@ class SessionHook(Hook):
 - `Requirements.sources` defaults to `(policy,)`; include teleop to support takeover.
   YAML `sources` may only narrow it; teleop requires the policy's `teleop:` controllers.
 - Factory entry keys: `factory`, `kwargs`, `writes`, `sources`, `on_error`, `budget_ms`,
-  `name`. Exactly one of `factory` and `from`; at most one `from: policy` slot.
+  `name`, `record`. Exactly one of `factory` and `from`; at most one `from: policy` slot.
   All declared writes must fit inside the YAML limit; overlapping claims run in order.
 - Hold substitution precedes hooks. Claimed held joints may be written; remove old
   gripper-not-in-hold guards and NaN embedding from adapters. Keep shape/finite and
@@ -417,5 +417,15 @@ class SessionHook(Hook):
   backend: process. Older servers have no events. from: policy + writes + server is
   refused at config load.
 - Record `action.filtered` only for YAML writing claims; see [recording](recording.md).
+- `ctx.note(score=0.8)` keeps up to 16 scalars; the last value of each is in the status and
+  the episode's record, per hook (`controllers.<policy>.hooks`). To have a note in every
+  row, declare it: `name: gate` and `record: {score: float32, open: int64}` add the columns
+  `hook.gate.score`, `hook.gate.open` and `hook.gate.valid`. Declare only what the user
+  wants kept: it changes the dataset's features, so the episodes need a new dataset. Note
+  every declared value in every step (`valid` is 1 only then). `float32` takes numbers and
+  booleans, `int64` whole numbers and booleans; anything else counts in `hook_errors` and
+  leaves the action alone. Refused: `record` without `name`, a name used by two recording
+  hooks, `from: policy` when the policy brings no hook or several with a `step`, or with
+  `backend: server`.
   Report hooks as mock only, never hardware-verified. Effort feedback paths remain
   available for future extensions; do not resume paused bilateral work.

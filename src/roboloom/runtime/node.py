@@ -44,6 +44,7 @@ from roboloom.recording.episodes import (
     check_label,
     parse_save,
 )
+from roboloom.recording.hook_values import HOOK_VALUES
 from roboloom.recording.saver import BackgroundSaver
 from roboloom.robots.base import Follower
 from roboloom.robots.safety import FollowerSafety
@@ -1236,6 +1237,7 @@ def _policy(node, controller: PolicyController):
     `ROBOLOOM_POLICY` ("module:callable") and `ROBOLOOM_POLICY_KWARGS` (JSON) override the
     configured policy, so `roboloom infer --policy` needs no edited YAML."""
     status = StatusReporter(Publisher(controller.name), "controller")
+    notes = Publisher(controller.name)  # not the commands' sequence numbers
     kwargs = os.environ.get("ROBOLOOM_POLICY_KWARGS")
     warm_sent: dict[str, int] = {}
     warmed: set[str] = set()
@@ -1256,6 +1258,10 @@ def _policy(node, controller: PolicyController):
                 # loop (130-500 ms measured in mock). Send it now, while the follower is
                 # not armed and ignores commands, and wait until a fresh state confirms
                 # the follower finished stalling before reporting ready.
+                if controller.records_notes and not warm_sent:
+                    # the recorder must not stall in the first rows of an episode
+                    nothing: dict = {"command_seqs": [], "values": {}}
+                    _send(node, HOOK_VALUES, notes.make(HOOK_VALUES, nothing))
                 warm_sent[follower] = now
                 _send(
                     node,
@@ -1337,6 +1343,8 @@ def _policy(node, controller: PolicyController):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+                if noted := controller.hook_values(sent):
+                    _send(node, HOOK_VALUES, notes.make(HOOK_VALUES, noted))
                 for leader, release in controller.take_sync_releases().items():
                     _send(node, sync_outputs[leader], release)
             elif event_id == "session" and msg is not None:
@@ -1345,6 +1353,8 @@ def _policy(node, controller: PolicyController):
                     stopped = ""
                 if command in ("start", "load_policy"):
                     status.last_ns = None  # publish the new episode or refusal promptly
+                if command in ("stop", "discard", "estop", "release"):
+                    status.last_ns = None  # what the whole episode did, for its record
                 if command in ("save", "discard", "load_policy"):
                     # the last episode's record has its policy by now, or there is none
                     controller.episode_policy = {}
@@ -1445,6 +1455,8 @@ def _policy(node, controller: PolicyController):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+                if noted := controller.hook_values(sent):  # after the commands
+                    _send(node, HOOK_VALUES, notes.make(HOOK_VALUES, noted))
         # after the commands: an episode ended just now is not reported `ready` first
         if controller.poll_link():
             status.last_ns = None
@@ -1636,7 +1648,9 @@ def _recorder(node, cfg: RobotConfig):
                     "warn" if any(writer.missing.values()) and writer.active else "ok"
                 )
                 _send(node, "status", status.make(fields, level, now))
-            if event_id in writer.samples and msg is not None:
+            if event_id in writer.hook_values and msg is not None:
+                writer.ingest(event_id, msg)
+            elif event_id in writer.samples and msg is not None:
                 writer.ingest(event_id, msg)
                 if event_id in cfg.followers and msg.payload.get(
                     "mode"

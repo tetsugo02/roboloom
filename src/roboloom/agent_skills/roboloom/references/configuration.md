@@ -294,7 +294,8 @@ Only policy controllers accept `hooks:` (list, default []). See
 [policy](policy.md#local-hooks-mock-only) for code and write claims. Entries have exactly
 one of factory/module:callable or from/policy, plus kwargs (factories only), writes
 (unique follower.joint limit), sources (may narrow policy/teleop), on_error
-(fail/hold/pass), budget_ms (positive finite, ms), name. Policy slots occur at most once.
+(fail/hold/pass), budget_ms (positive finite, ms), name, record (note -> float32/int64, at
+most 16, needs name; adds dataset columns). Policy slots occur at most once.
 Factory/policy-declared writes must fit the YAML claim. Writing policy hooks without a
 slot refuse load with the exact two YAML lines to add. sources: [teleop] requires teleop:.
 from: policy with writes + backend: server is refused before connecting.

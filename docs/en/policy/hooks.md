@@ -93,12 +93,40 @@ hooks:
     writes: [follower.r_arm_grip, follower.l_arm_grip]
 ```
 
-## 4. Check the mock run { #verify }
+## 4. Record what a hook noted { #record }
+
+<span class="status status--mock">Mock only</span>
+
+`ctx.note(score=0.8)` keeps up to 16 small values (numbers, booleans, text). The last value of each is in the [status](../reference/operator-screen.md#hooks) and, with the counts of each hook, in the [episode's record](../data/recording.md#episode-records). Nothing has to be declared for that.
+
+To have a value in every row of the dataset, declare its name and dtype (`float32` or `int64`) under `record`:
+
+```yaml
+hooks:
+  - factory: release_gate:make
+    # kwargs, writes and the rest as above
+    name: release_gate
+    record: {allow_release: int64}
+```
+
+| Column | Content |
+| --- | --- |
+| `hook.release_gate.allow_release` | What the hook noted in the step whose command the row records as `action` |
+| `hook.release_gate.valid` | 1 when that step noted every declared value, else 0. A value it did not note repeats the last one of the episode (0 before the first) |
+
+- Note every declared value in every step, also while nothing is wrong. During a takeover, only hooks with `teleop` in their `sources` step.
+- `float32` takes numbers and booleans, `int64` whole numbers and booleans. Another value (text, for example) leaves the row not valid and counts in `hook_errors`; the action the hook chose is sent all the same.
+- `name` is required, with letters, digits, `_` and `-`. Two hooks that record need different names.
+- With `from: policy`, the policy must bring exactly one hook with a `step`. `backend: server` is refused.
+- The columns belong to the dataset's layout. A dataset recorded without them cannot be continued: give the episodes another dataset (`dataset:` of the [experiment file](../reference/configuration/index.md#experiments) or of the option).
+- A policy trained on the dataset does not get these columns as input.
+
+## 5. Check the mock run { #verify }
 
 1. Validate the configuration with `roboloom validate <robot> --with policy --with policy_teleop --mock`.
 2. Launch a mock policy episode and try takeover and handback. Steps run only during an episode; plain joint teleop/record nodes keep hooks disabled.
-3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
-4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`.
+3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen, and `hooks` (each hook's counts and notes) in the details of the policy node. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
+4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`. Check the columns of `record`, too.
 
 To see in which rows a hook changes the action, give it a recorded episode with [`roboloom check-policy`](evaluation.md#check-policy). It needs no robot and no dataflow.
 
