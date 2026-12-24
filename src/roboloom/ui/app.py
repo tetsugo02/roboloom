@@ -505,6 +505,8 @@ class OperatorApp(App[str]):
             self._ring(notice.kind)
         else:
             self.snapshot = notice
+            if not self.query("#tuning-menu"):
+                return  # it came while the screen is taken down at the end
             gravity_changed = (
                 self.query_one("#tuning-menu").display != notice.capabilities.gravity
             )

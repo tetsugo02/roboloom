@@ -344,6 +344,18 @@ async def test_release_requires_confirmation_and_tuning_exit_choices():
 
 
 @pytest.mark.asyncio
+async def test_a_status_that_comes_while_the_screen_closes_is_ignored():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await app.screen.remove_children()  # as at the end; the backend still reports
+        last = replace(app.snapshot, phase="closing")
+        backend.publish(last)
+        await pilot.pause()
+        assert app.snapshot == last
+
+
+@pytest.mark.asyncio
 async def test_log_scroll_is_preserved_and_latest_is_explicit():
     backend = FakeBackend()
     app = OperatorApp(backend)
