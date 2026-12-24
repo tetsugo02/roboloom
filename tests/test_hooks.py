@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from dataclasses import asdict
 
 import numpy as np
@@ -19,8 +20,10 @@ from roboloom.hooks import (
     HookChain,
     HookError,
     HookSpec,
+    PolicyRestarted,
     Requirements,
     StepContext,
+    runner,
 )
 from roboloom.hooks.config import build_hooks, parse_hooks
 
@@ -217,7 +220,7 @@ def test_narrowed_sources_and_budget(caplog):
     assert c.run(np.ones(2), context("teleop")).tolist() == [1.0, 3.0]
     assert c.entries[0].stats.over == 1 and "over budget" in caplog.text
     c.close()
-    # A fast hook must not count as over budget by default (0.5 / rate_hz s).
+    # A fast hook must not count as over budget by default (500 / rate_hz ms).
     caplog.clear()
     default_c = chain(
         [Change(Requirements(writes=("b.grip",), sources=("teleop",)))],
@@ -299,6 +302,52 @@ def test_no_concurrent_methods_and_barrier_timeout_uses_on_error():
     assert c.run(np.ones(2), context()).tolist() == [1.0, 20.0]
     assert c.entries[0].stats.errors == 1
     h.block.set()
+    c.close()
+
+
+@pytest.mark.parametrize("rate_hz", [5, 10, 15, 30])
+@pytest.mark.parametrize("budget_ms", [None, 3.0])
+def test_event_barriers_wait_for_ten_budgets(monkeypatch, rate_hz, budget_ms):
+    waited = []
+
+    class Done(threading.Event):
+        def wait(self, timeout=None):
+            waited.append(timeout)
+            return super().wait(2)
+
+    class Both(Hook):
+        def requirements(self):
+            return Requirements(budget_ms=budget_ms)
+
+        def step(self, action, ctx):
+            return None
+
+    delivery = runner._Delivery
+    monkeypatch.setattr(runner, "_Delivery", lambda *args: delivery(*args, done=Done()))
+    c = chain([Both()], [])
+    c.emit(ControlChanged("policy", "teleop", "takeover"), rate_hz=rate_hz)
+    c.emit(PolicyRestarted("handback"), rate_hz=rate_hz)
+    c.close()
+    # by default half an action period, 500 / rate_hz ms
+    expected = 5 / rate_hz if budget_ms is None else 0.03
+    assert waited == pytest.approx([expected] * 2)
+
+
+def test_a_handler_shorter_than_the_default_wait_does_not_fail_the_episode():
+    class Busy(Hook):
+        def requirements(self):
+            return Requirements(writes=("b.grip",))  # on_error: fail
+
+        def on_control_changed(self, event):
+            time.sleep(0.02)
+
+        def step(self, action, ctx):
+            return None
+
+    c = chain([Busy()])
+    c.emit(ControlChanged("policy", "teleop", "takeover"), rate_hz=10)
+    assert c.entries[0].stats.errors == 0
+    assert c.run(np.ones(2), context()).tolist() == [1.0, 1.0]
     c.close()
 
 

@@ -13,7 +13,7 @@ import numpy as np
 
 from .config import BoundHook
 from .events import BARRIERS, EpisodeEnded, Event
-from .types import Scalar, StepContext
+from .types import Requirements, Scalar, StepContext
 
 log = logging.getLogger(__name__)
 START_TIMEOUT_S = 60.0
@@ -48,6 +48,12 @@ def _error_text(error: Exception) -> str:
     except Exception:  # noqa: BLE001 - a broken __str__ must not end the hook's thread
         text = "(no text)"
     return f"{type(error).__name__}: {text}".splitlines()[0][:MAX_ERROR_CHARS]
+
+
+def _budget_ms(requirements: Requirements, rate_hz: float) -> float:
+    """The hook's `budget_ms`; by default half an action period."""
+    budget = requirements.budget_ms
+    return 500.0 / rate_hz if budget is None else budget
 
 
 @dataclass
@@ -219,9 +225,7 @@ class HookChain:
                 self.max_ms = max(total, self.max_ms)
                 entry.stats.ms = ms
                 entry.stats.max_ms = max(ms, entry.stats.max_ms)
-                budget = bound.requirements.budget_ms
-                # default: half an action period, in milliseconds
-                budget = 500.0 / ctx.rate_hz if budget is None else budget
+                budget = _budget_ms(bound.requirements, ctx.rate_hz)
                 if ms > budget:
                     entry.stats.over += 1
                     log.warning(
@@ -257,12 +261,10 @@ class HookChain:
                 getattr(entry.bound.hook, "step", None)
             ):
                 continue
-            budget = entry.bound.requirements.budget_ms
-            seconds = ((0.5 / rate_hz if budget is None else budget) * 10) / 1000
             timeout = (
                 max(0.0, deadline - time.monotonic())
                 if event.kind == "episode_started"
-                else seconds
+                else 10 * _budget_ms(entry.bound.requirements, rate_hz) / 1000
             )
             if not delivery.done.wait(timeout):
                 error = TimeoutError(

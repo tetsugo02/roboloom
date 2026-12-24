@@ -1215,11 +1215,18 @@ class PolicyController(Controller):
         self._use_hooks(*self._build_hooks(offered, self.spec()))
 
     def _event(self, event: Event) -> None:
+        began = time.monotonic_ns()
         try:
             self.hooks.emit(event, rate_hz=self.rate_hz)
         except HookError as exc:
             self.fail(str(exc))
             raise
+        # As during a sync inference, newer samples wait in the queue meanwhile. Taken
+        # for stale, the old ones would start the policy over, which waits here again.
+        ended = time.monotonic_ns()
+        for name in self.max_age_ms:  # one block for the events of one handover
+            first, _ = self._sync_blocks.get(name, (began, ended))
+            self._sync_blocks[name] = (first, ended)
 
     def spec(self) -> PolicySpec:
         """The observation's features and the action's names this policy is given."""
@@ -1540,7 +1547,7 @@ class PolicyController(Controller):
                 if observation is None:
                     self.state = "waiting_observation"
                     return {}
-                if wanted and self.inference == "sync":
+                if wanted and (self.inference == "sync" or self._sync_blocks):
                     checked_at = time.monotonic_ns() if now_ns is None else now
                     if self._stale_sources(checked_at):
                         # Never extend the allowance by starting a new inference on

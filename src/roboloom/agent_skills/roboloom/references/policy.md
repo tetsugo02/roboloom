@@ -399,13 +399,13 @@ class SessionHook(Hook):
 - Observations are lazy, declared keys only, read-only arrays. Undeclared keys raise
   KeyError mentioning observe. No full image frame is built just because a hook exists.
 - Error policies: fail (writing default), hold (only written entries), pass (observe-only
-  default). Budget defaults to `0.5 / rate_hz` ms, using the input period for teleop;
+  default). Budget defaults to `500 / rate_hz` ms, using the input period for teleop;
   overruns count/warn only. V1 has no fallback or on_overrun. API = 1; newer refused.
 - Each hook has one ordered event worker; its methods never overlap. Start barrier
-  waits 60 s, ControlChanged/PolicyRestarted barriers budget_ms * 10, for step hooks
-  only. EpisodeEnded is async, after orphaned inference waits (10 s cap). Next start
-  queues behind it; a 60 s timeout refuses start. Event errors are logged and counted
-  in `hook_errors`, not fatal.
+  waits 60 s, ControlChanged/PolicyRestarted barriers budget_ms * 10 (by default
+  5000 / rate_hz ms: 500 ms at 10 Hz), for step hooks only. EpisodeEnded is async, after
+  orphaned inference waits (10 s cap). Next start queues behind it; a 60 s timeout
+  refuses start. Event errors are logged and counted in `hook_errors`, not fatal.
   Shutdown drains 60 s then workers close when finished. Protect state shared with async
   infer using the policy's own lock (the hook lock does not serialize infer).
 - Events: EpisodeStarted, EpisodeEnded (stopped/discarded/failed/estop/released/

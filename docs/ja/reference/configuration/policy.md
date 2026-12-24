@@ -89,7 +89,7 @@
 | `hooks[].writes` | list[text] | `[]` | — | 有効で重複のない follower.joint name．全 declared write を含む limit．空でなければ action.filtered を追加 |
 | `hooks[].sources` | list[text] | `requirements.sources` | — | declared policy/teleop の subset．狭めることだけ可．teleop は teleop: が必要 |
 | `hooks[].on_error` | text | `requirements or fail/pass` | — | fail は episode failure，hold は writable entry を held にする，pass は変更なし．writing の default は fail，observe-only は pass |
-| `hooks[].budget_ms` | number | `requirements or 0.5 / rate_hz` | ms | 正の有限値．測定だけで，超過を warning/count．teleop は input period |
+| `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | 正の有限値．測定だけで，超過を warning/count．teleop は input period |
 | `hooks[].name` | text | `Class:index` | — | 空でない log/stats 用の name |
 
 ## Load rules { #load-rules }

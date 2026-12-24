@@ -89,7 +89,7 @@
 | `hooks[].writes` | list[text] | `[]` | — | Unique valid follower.joint names; limit containing all declared writes; nonempty enables action.filtered |
 | `hooks[].sources` | list[text] | `requirements.sources` | — | Subset of declared policy/teleop; may only narrow; teleop requires teleop: |
 | `hooks[].on_error` | text | `requirements or fail/pass` | — | fail: fail episode; hold: writable entries use held; pass: unchanged. Writing defaults fail, observe-only defaults pass |
-| `hooks[].budget_ms` | number | `requirements or 0.5 / rate_hz` | ms | Positive finite; measured only, overruns warn/count; teleop uses input period |
+| `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | Positive finite; measured only, overruns warn/count; teleop uses input period |
 | `hooks[].name` | text | `Class:index` | — | Nonempty log/stats name |
 
 ## Load rules { #load-rules }

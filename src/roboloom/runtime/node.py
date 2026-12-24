@@ -1354,6 +1354,7 @@ def _policy(node, controller: PolicyController):
                     # what the last episode failed with, or a refused teleop/policy,
                     # shows until the next attempt
                     controller.error = ""
+                began_command = time.monotonic_ns()
                 try:
                     if command in ("stop", "discard", "estop", "release"):
                         # also ends a failed episode: ready again
@@ -1407,6 +1408,11 @@ def _policy(node, controller: PolicyController):
                 except Exception as exc:  # e.g. the policy's reset() raised
                     log.exception("%s failed", command)
                     controller.fail(f"{command}: {type(exc).__name__}: {exc}")
+                done_command = time.monotonic_ns()
+                if done_command - began_command > SLOW_TICK_NS:
+                    # a hook's handler (or the policy's reset) held this loop, and
+                    # with it the followers' states
+                    tick_done_ns = done_command
             elif event_id == "tick":
                 now = time.monotonic_ns()
                 silent = [

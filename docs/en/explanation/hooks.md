@@ -34,11 +34,11 @@ At bind, each declared observation key is mapped to the source features or joine
 
 ## Threading and barriers { #threading }
 
-Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait `budget_ms * 10`. Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
+Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait `budget_ms * 10`, by default 5000 / rate_hz ms (500 ms at 10 Hz). The followers hold meanwhile. Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
 
 EpisodeEnded is queued without blocking control. Its worker first waits for the episode’s orphaned inferences (SETTLE_S, 10 s cap). The next start barrier queues behind that end event. At shutdown a running episode gets reason shutdown; workers drain for at most 60 s and then close. A worker still draining closes its hook when it finishes; close never races a handler. Event handler exceptions are logged with their traceback and counted in `hook_errors` of the episode the event belongs to; they never go through on_error and do not fail the episode.
 
-A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `0.5 / rate_hz` ms (teleop: actual input period); exceeding it increments counters and warns, without interrupting Python.
+A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `500 / rate_hz` ms (teleop: actual input period); exceeding it increments counters and warns, without interrupting Python.
 
 ## Lifecycle and failure { #lifecycle }
 

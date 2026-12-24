@@ -34,11 +34,11 @@ bind 時に declare した observation key を，対応する source の feature
 
 ## Threading and barriers { #threading }
 
-event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は `budget_ms * 10` 待ちます．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
+event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は `budget_ms * 10`，default では 5000 / rate_hz ms（10 Hz で 500 ms）待ちます．その間 follower は hold します．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
 
 EpisodeEnded は control を待たせず queue に入れます．worker は先にその episode の orphaned inference を待ちます（SETTLE_S，最大 10 s）．次の start barrier は同じ queue の end event の後に入ります．shutdown では running episode を reason shutdown で終え，worker を最大 60 s drain して close します．drain 中の worker は終了後に close し，handler と close を同時実行しません．event handler の例外は traceback を log に記録し，その event が属する episode の `hook_errors` に数えます．on_error には渡さず，episode を失敗させません．
 
-policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `0.5 / rate_hz` ms（teleop は実際の input period）です．超過は count と warning だけで，Python を中断しません．
+policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `500 / rate_hz` ms（teleop は実際の input period）です．超過は count と warning だけで，Python を中断しません．
 
 ## Lifecycle and failure { #lifecycle }
 
