@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
+
+from ..recording.episodes import Field, field_text
 
 type Value = str | int | float | bool | None | list["Value"] | dict[str, "Value"]
 Confirmation = Literal["discard", "release", "quit", "tuning-quit"]
@@ -23,6 +26,11 @@ OperatorState = Literal[
 # said when a run starts whose episodes are discarded (`infer` without a task)
 NOT_SAVED = (
     "episodes are not saved: give --task (or task: in the experiment) to keep them"
+)
+# said when a run starts that saves its episodes by itself, with the names of the fields
+NOT_ASKED = (
+    "field_choices: episodes are saved without asking for {}; give --confirm to be "
+    "asked before each save"
 )
 
 
@@ -131,7 +139,23 @@ class Signal:
     kind: SignalKind
 
 
-Notice = Snapshot | LogEvent | Closed | Signal
+@dataclass(frozen=True)
+class FieldQuestion:
+    """A save waits until the operator has chosen the value of a field (`field_choices` of
+    the experiment). The answer is the save again with that field, so nothing waits for
+    it: unanswered, the episode stays stopped."""
+
+    command: str  # the save as it was asked for
+    name: str
+    values: tuple[Field, ...]
+
+    def answer(self, value: Field | None) -> str:
+        """The command to submit for `value`; None: no value."""
+        text = "" if value is None else field_text(value)
+        return f"{self.command} {shlex.quote(f'{self.name}={text}')}"
+
+
+Notice = Snapshot | LogEvent | Closed | Signal | FieldQuestion
 Publish = Callable[[Notice], None]
 
 

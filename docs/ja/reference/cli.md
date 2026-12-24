@@ -256,7 +256,7 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--seconds N` | float | 必須（実験fileの `seconds:` でも可） | 1 episodeの長さ（秒） |
 | `--episodes N` | int | 1 | episodeの数 |
 | `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに controller の既定姿勢または指定した姿勢へ動かす．操作画面では [Move home](operator-screen.md#move-home) で初回の移動を確定または省略する．plain mode で stdin が TTY なら，準備ができてから姿勢を表示し，取得できた場合は推定値（最大移動の関節・移動量・推定時間）も表示する．Enter で移動し，`skip` で現在の姿勢から始める．以降の移動は自動で行う <span class="status status--mock">Mock only</span> |
-| `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．`save failure cause=slip` のように [項目](../policy/evaluation.md#fields) も付けられる．破棄すると同じepisode番号でやり直す．EOF は episode を破棄して session を閉じる．Ctrl-C は先に ESTOP を送り，episode を破棄して follower を保持したまま終了する． <span class="status status--mock">Mock only</span> |
+| `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．`save failure cause=slip` のように [項目](../policy/evaluation.md#fields) も付けられる．promptは，実験の `field_choices` の値を表示する．破棄すると同じepisode番号でやり直す．EOF は episode を破棄して session を閉じる．Ctrl-C は先に ESTOP を送り，episode を破棄して follower を保持したまま終了する． <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 | `--set PATH=VALUE` | 文字列，複数回可 | — | nodeの値を1つ変える（[詳細](#set)） <span class="status status--mock">模擬のみ</span> |

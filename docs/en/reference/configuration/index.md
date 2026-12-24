@@ -254,6 +254,8 @@ steps: 200                           # or seconds: 40
 episodes: 10
 home: true
 confirm: true
+fields: {object: cup}                # in the record of every episode
+field_choices: {cause: [slip, drop]} # asked for when an episode is saved
 ```
 
 ```bash
@@ -273,6 +275,8 @@ uv run roboloom infer --experiment path/to/file.yaml
 | `episodes` | integer | — | — | The value of `--episodes` |
 | `home` | `true` / `false` / `<name>` | `false` | — | Move to the configured defaults (`true`), skip the move (`false`), or select a named pose (`<name>`) before every episode. See [home](control.md#home) |
 | `confirm` | boolean | `false` | — | `true` enables [`--confirm`](../cli.md#record) for `record` and `infer`. An explicit `--confirm` takes precedence. <span class="status status--mock">Mock only</span> |
+| `fields` | `{<name>: value}` | `{}` | — | Named values (text, number or boolean) for the record of every episode, and of every run that ended early ([Conditions and causes](../../policy/evaluation.md#fields)). What the save gives wins <span class="status status--mock">Mock only</span> |
+| `field_choices` | `{<name>: list of values}` | `{}` | — | Fields the operator screen asks for at a save, with the values to choose from ([Fields asked for when saving](../operator-screen.md#field-choices)). In `record` and `infer`, use it with `confirm` <span class="status status--mock">Mock only</span> |
 | `steps` | integer | — | actions | The value of `infer --steps`: the episode ends after this many actions of the policy. Not together with `seconds` |
 | `extends` | text | — | — | The experiment file this one is [built on](#experiment-extends) <span class="status status--mock">Mock only</span> |
 | `without` | list of text | — | — | Keys of that file to drop <span class="status status--mock">Mock only</span> |
@@ -319,13 +323,14 @@ nodes:
 | --- | --- |
 | `nodes` | Node by node. A mapping is laid over the base's mapping by the rules of [`extends`](#extends) for node files: `kwargs` key by key, a plain list (`observe`) as a whole. The name of a node file replaces what the base says of the node |
 | `dataset` | Key by key |
+| `fields`, `field_choices` | By the field's name. `null` for a field takes it away; a list of values replaces the base's |
 | `seconds`, `steps` | The one given here replaces the base's length, in either unit |
 | The others | Replaced. `null` takes the base's value away |
 
 - **Dataset**: a file that does not name a `dataset` of its own records into the base's, so the episodes of both mix. `roboloom validate --experiment drawer_20000` says so (`note: dataset ... comes from drawer.yaml`).
-- `without` names keys as `<role>.<node>`, `<role>.<node>.<key>`, `recorder.<key>`, `dataset.<key>` or a key of the file such as `task`. It drops what the base file says, not what the robot's node file says. A key the base does not have is refused.
+- `without` names keys as `<role>.<node>`, `<role>.<node>.<key>`, `recorder.<key>`, `dataset.<key>`, `fields.<name>` or a key of the file such as `task`. It drops what the base file says, not what the robot's node file says. A key the base does not have is refused.
 - A mapping for a node to which the base gives a node file is refused. Give a node file that `extends` that one, or drop the base's with `without: [inputs.leader]`.
-- An empty `nodes:` or `dataset:` keeps the base's.
+- An empty `nodes:`, `dataset:`, `fields:` or `field_choices:` keeps the base's.
 - A base may extend another file, and may be partial (only `nodes`, for example). A circle is refused. The name of the experiment is that of the file given to the command.
 - `roboloom serve-policy --experiment <file>` reads the base as well: on another machine, copy both files.
 - `meta/roboloom_config/` of a saved dataset keeps the names of the base files (`experiment_extends`).

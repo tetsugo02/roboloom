@@ -57,6 +57,7 @@
 | [Reading the newest samples from a script (`Session.latest`) and ending an episode from `on_tick`](python-api/session.md#latest) | <span class="status status--mock">Mock only</span> |
 | [Quality warnings before saving](operator-screen.md#operations) | <span class="status status--mock">Mock only</span> |
 | [Keys for the verdict, `finish`](operator-screen.md#operations), and the [key map](operator-screen.md#key-map) | <span class="status status--mock">Mock only</span> |
+| [Fields that an experiment gives its episodes or has the operator choose](operator-screen.md#field-choices) (`fields`, `field_choices`) | <span class="status status--mock">Mock only</span> |
 | [Bell of the operator screen](operator-screen.md#bell) | <span class="status status--mock">Mock only</span> |
 | [Live view in Rerun](../reference/configuration/viewer.md) (`viewer` node, `viz` extra) | <span class="status status--mock">Mock only</span> |
 | PiPER, Pika (Gripper, Sense, wrist cameras), web camera, audio | <span class="status status--dev">In development</span> |

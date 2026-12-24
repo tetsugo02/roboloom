@@ -22,7 +22,15 @@ from rich.text import Text
 
 from ..controllers.teleop import teleop_mode
 from ..errors import Cancelled
-from ..recording.episodes import LABELS, describe_fields, parse_save
+from ..recording.episodes import (
+    LABELS,
+    Field,
+    as_chosen,
+    describe_fields,
+    field_text,
+    merge_fields,
+    parse_save,
+)
 from ..runtime.node import next_episode_index, start_warning
 from ..runtime.session import (
     EpisodeResult,
@@ -33,7 +41,7 @@ from ..runtime.session import (
 )
 from .home import home_details
 from .live import KeyReader
-from .models import NOT_SAVED
+from .models import NOT_ASKED, NOT_SAVED
 from .render import command_line
 
 KEYS = ("Enter: start", "h: home", "q: discard and quit", "e: emergency stop")
@@ -76,6 +84,9 @@ def record(
     plain = session.screen is None or not sys.stdin.isatty()
     if not saves:
         print(NOT_SAVED, flush=True) if plain else session.note(NOT_SAVED, "warn")
+    elif not confirm and (asked := session.cfg.field_choices):
+        text = NOT_ASKED.format(", ".join(asked))
+        print(text, flush=True) if plain else session.note(text, "warn")
     if plain:
         return _plain(
             session, task, seconds, episodes, keep, home, steps, confirm, saves
@@ -251,7 +262,8 @@ def _plain(
     k = 0
     dataset: int | None = None  # the index of episode k in the dataset, once saved
     verdict: str | None = None
-    fields: dict[str, str | None] = {}
+    fields: dict[str, Field | None] = {}
+    choices = session.cfg.field_choices
 
     def decide(stopped: EpisodeResult) -> bool:
         nonlocal verdict, fields
@@ -261,6 +273,8 @@ def _plain(
             print(describe_stopped(stopped), flush=True)
             for warning in stopped.warnings:
                 print(f"  quality: {warning}", flush=True)
+            for name, values in choices.items():
+                print(f"  {name}: {', '.join(map(field_text, values))}", flush=True)
             prompt = (
                 f"{episode_number(k, episodes, dataset)}: "
                 "save [success|failure] [name=value ...] or discard? "
@@ -275,7 +289,10 @@ def _plain(
                 if word.lower() in LABELS:  # the values keep their case
                     rest = f"{word.lower()} {others}"
                 try:
-                    verdict, fields = parse_save(rest)
+                    verdict, given = parse_save(rest)
+                    fields = as_chosen(given, choices)
+                    # too long with the experiment's: refused later, it would be lost
+                    merge_fields(session.cfg.episode_fields, fields)
                     return True
                 except ValueError as exc:
                     print(f"  {exc}", flush=True)

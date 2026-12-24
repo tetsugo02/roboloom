@@ -102,7 +102,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Ctrl-R / Home (divider focused) | Reset that divider |
 | Detail | Description |
 | --- | --- |
-| — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog also accepts `e` for ESTOP. All but Space and `e` can be [changed](#key-map). |
+| — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog and the one for a [field](#field-choices) also accept `e` for ESTOP. All but Space and `e` can be [changed](#key-map). |
 
 | Key | Operation |
 | --- | --- |
@@ -199,7 +199,7 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 | --- | --- |
 | `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose. In `record` and `infer`, Start uses the task given at launch, and a task typed after `start` in the command input is that of this one episode; the next one, also after a Discard, has the launch task again. In an `infer` run without a task, a typed one goes to the policy only: the log says that nothing is saved <span class="status status--mock">Mock only</span> |
 | `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
-| `finish [success\|failure]` | During an episode: stop, then save with the verdict, without the choice in between. Quality warnings are not shown before the save; they are in the log and, as those of the last episode, in the state banner. When the save fails, the episode stays stopped for another Save or a Discard. Refused outside an episode and in a run that saves nothing. A mistyped verdict or field is refused too, and the episode goes on. For keys, see [Key map](#key-map) <span class="status status--mock">Mock only</span> |
+| `finish [success\|failure]` | During an episode: stop, then save with the verdict, without the choice in between. Quality warnings are not shown before the save; they are in the log and, as those of the last episode, in the state banner. When the save fails, the episode stays stopped for another Save or a Discard. An experiment with `field_choices` [asks](#field-choices) after the stop, before the save. Refused outside an episode and in a run that saves nothing. A mistyped verdict or field is refused too, and the episode goes on. For keys, see [Key map](#key-map) <span class="status status--mock">Mock only</span> |
 | `save` | While stopped, choose Save, `Save success` (`y`), or `Save failure` (`n`). The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
 | `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
@@ -214,6 +214,21 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 | `saved dataset episode N 'task' (F frames)` | The background write completed. `N` is the episode's index in the dataset. Quality metrics can follow on the same line <span class="status status--mock">Mock only</span> |
 | `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | A background write failed. External saves show `episode 'task'` and startup retries show `an episode left from an earlier run ('task')`. The notification includes the retry instruction when the report has a spool path <span class="status status--mock">Mock only</span> |
 | `the episode was not saved (<cause>); dropped` | A synchronous write failed and the recorder dropped the episode <span class="status status--mock">Mock only</span> |
+
+### Fields asked for when saving { #field-choices }
+
+<span class="status status--mock">Mock only</span>
+
+With `field_choices` in the [experiment file](configuration/index.md#experiments), a save opens a list for each of its fields in turn. The episode is saved after the last answer.
+
+| Item | Behavior |
+| --- | --- |
+| Asked at | Save, `Save success`, `Save failure`, their keys, `finish`, and a typed `save` or `finish`. `finish` stops the episode first |
+| Not asked for | A field that the command gives. `save failure cause=slip` is not asked for `cause`; a typed value need not be in the list |
+| List | Cancel (selected first), `(no value)`, then the values. `(no value)` leaves the field out, also when the experiment's `fields` has it |
+| Cancel, Esc | Nothing is saved. The episode stays stopped for another save or a Discard |
+| ESTOP | `e`, Ctrl-G and F12 send it. The list stays open, and the episode can still be saved |
+| Episodes saved without asking | Those that `record` and `infer` save by themselves, without `--confirm` (the log says so at the start), and saves typed in `run --plain`, sent from another terminal or from Python. At the `--confirm` prompt of `--plain`, which prints the values, type the fields |
 
 ### After a node failure { #node-failure }
 

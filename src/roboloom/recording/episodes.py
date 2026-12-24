@@ -22,7 +22,7 @@ import os
 import shlex
 import time
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +114,51 @@ def lay_over(
         else:
             out[name], size = value, new
     return out, left_out
+
+
+def merge_fields(*layers: Mapping[str, Field | None] | None) -> dict[str, Field]:
+    """The fields of one episode, given in several places; a later one wins: what the
+    experiment says of every episode, then what the save command gives. A value of None
+    takes away what the ones before say. Raises ValueError as `check_fields`."""
+    merged: dict[str, Field | None] = {}
+    for layer in layers:
+        check_fields(layer)
+        merged.update(layer or {})
+    return check_fields(merged)
+
+
+def check_field_choices(
+    choices: Mapping[str, Sequence[Field] | None] | None,
+) -> dict[str, list[Field]]:
+    """An experiment's `field_choices`: the values to choose from, by the field's name. A
+    field with None is not asked for. Raises ValueError for what cannot be chosen."""
+    checked: dict[str, list[Field]] = {}
+    for name, values in (choices or {}).items():
+        if values is None:
+            continue
+        where = f"field_choices.{name}"
+        if not isinstance(values, list | tuple) or not values:
+            raise ValueError(f"{where}: expected a list of values, not {values!r}")
+        texts: set[str] = set()
+        for value in values:
+            check_fields({name: value})
+            if value is None or value == "":
+                raise ValueError(f"{where}: an empty value; no value is always offered")
+            if field_text(value) in texts:
+                raise ValueError(f"{where}: {field_text(value)!r} is there twice")
+            texts.add(field_text(value))
+        checked[name] = list(values)
+    return checked
+
+
+def as_chosen(
+    fields: Mapping[str, Field | None], choices: Mapping[str, Sequence[Field]]
+) -> dict[str, Field | None]:
+    """Typed `fields` with the values of `choices` that they name: 5, not "5"."""
+    return {
+        name: next((v for v in choices.get(name, ()) if field_text(v) == value), value)
+        for name, value in fields.items()
+    }
 
 
 def field_text(value: Field) -> str:

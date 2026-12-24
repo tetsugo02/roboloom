@@ -54,8 +54,8 @@ from ..recording.episodes import (
     ENDED,
     Field,
     check_aborted,
-    check_fields,
     check_label,
+    merge_fields,
     plain_fields,
 )
 from ..recording.metrics import assess
@@ -1302,11 +1302,13 @@ class Session:
         episode. They go into the dataset's `meta/roboloom_episodes.jsonl` with the
         task, the metrics and what the controllers reported; `roboloom label` sets
         the verdict afterwards. `fields` are named values kept with them, such as
-        `{"object": "cup", "cause": "slip"}`: text, finite numbers or booleans."""
+        `{"object": "cup", "cause": "slip"}`: text, finite numbers or booleans. They win
+        over the `fields` of the experiment, which every episode has; None as a value takes
+        one of them away."""
         task = self._episode or ""
         extra: dict[str, object] = {}
         verdict = check_label(label)  # a mistyped one: before anything is sent
-        check_fields(fields)
+        merge_fields(self.cfg.episode_fields, fields)
         if verdict:
             extra["label"] = verdict
         if note:
@@ -1426,7 +1428,7 @@ class Session:
         if aborted:
             try:
                 extra["aborted"] = check_aborted(aborted)
-                check_fields(fields)
+                merge_fields(self.cfg.episode_fields, fields)
             except Exception:
                 self.discard()  # the robot must stop all the same
                 raise
@@ -1793,7 +1795,7 @@ class Session:
         if not callable(label):
             check_label(label)  # a mistyped verdict: before the robot moves
         if not callable(fields):
-            check_fields(fields)
+            merge_fields(self.cfg.episode_fields, fields)
         name = task(self.next_info()) if callable(task) else task
         if home:
             self.home(pose=home if isinstance(home, str) else None)
@@ -1841,7 +1843,7 @@ class Session:
                 discard_on_error = True
             verdict = check_label(label(stopped) if callable(label) else label)
             named = fields(stopped) if callable(fields) else fields
-            check_fields(named)
+            merge_fields(self.cfg.episode_fields, named)
             discard_on_error = False
             if named:
                 return self.save(label=verdict, note=note, fields=named)

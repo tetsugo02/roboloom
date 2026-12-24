@@ -57,6 +57,7 @@
 | [最新のsampleをscriptから読む（`Session.latest`），`on_tick` でepisodeを終える](python-api/session.md#latest) | <span class="status status--mock">Mock only</span> |
 | [保存前の品質の警告](operator-screen.md#operations) | <span class="status status--mock">Mock only</span> |
 | [成否を付ける key と `finish`](operator-screen.md#operations)，[key の割り当て](operator-screen.md#key-map) | <span class="status status--mock">Mock only</span> |
+| [実験の episode に付ける項目と，保存のときに尋ねる項目](operator-screen.md#field-choices)（`fields`・`field_choices`） | <span class="status status--mock">Mock only</span> |
 | [操作画面の bell](operator-screen.md#bell) | <span class="status status--mock">Mock only</span> |
 | [Rerun での live 表示](../reference/configuration/viewer.md)（`viewer` node，`viz` extra） | <span class="status status--mock">Mock only</span> |
 | PiPER，Pika（Gripper，Sense，手首camera），Web camera，音声 | <span class="status status--dev">In development</span> |

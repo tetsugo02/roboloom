@@ -24,7 +24,13 @@ from ..hooks.config import check_timeout_s
 from ..hooks.events import EpisodeDiscarded, EpisodeSaved, EpisodeSaveFailed, Event
 from ..hooks.link import COMMANDS
 from ..recording import episodes
-from ..recording.episodes import FIELDS_BYTES, Field, check_fields, lay_over
+from ..recording.episodes import (
+    FIELDS_BYTES,
+    Field,
+    check_fields,
+    lay_over,
+    merge_fields,
+)
 from .episode_events import EpisodeEvents, Why
 from .flow import HOOKS, REQUEST_PREFIX, SESSION_EVENTS
 from .hook_requests import recorded, told
@@ -100,6 +106,7 @@ class SessionHooks:
         self._send, self._report = send, report
         self._publisher = Publisher("session")
         self._root = Path(cfg.output)
+        self._constants = cfg.episode_fields  # of the experiment, for every episode
         self._events = EpisodeEvents(cfg)
         self._records: dict[int, _Record] = {}
         self._timeout_s = check_timeout_s(cfg.hooks)
@@ -257,16 +264,17 @@ class SessionHooks:
             self._write(record)
 
     def fields(self, given: Mapping[str, Field | None] | None) -> dict[str, Field]:
-        """The fields a `save` (or a discarded run that counts) sent now carries: what
-        hooks recorded, under those `given` with it. Hooks never make a save fail."""
-        named = check_fields(given)
+        """The fields a `save` (or a discarded run that counts) sent now carries: the
+        experiment's, over them what hooks recorded, and those `given` with it over both.
+        Hooks never make a save fail."""
+        named = merge_fields(self._constants, given)
         ident = self._events.current
         record = self._records.get(ident) if ident is not None else None
         if record is None:
             return named
         record.given = frozenset(given or ())
         try:
-            values = {**record.values, **(given or {})}
+            values = {**self._constants, **record.values, **(given or {})}
             named = check_fields({n: v for n, v in values.items() if v is not None})
         except ValueError as exc:
             note = f"what the hooks recorded is left out: {exc}"

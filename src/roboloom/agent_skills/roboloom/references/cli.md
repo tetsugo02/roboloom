@@ -143,6 +143,9 @@ Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
 - `finish [success|failure]` typed during an episode stops and saves it at once, without
   the review of its quality warnings. It is an operation of the screen only, not of
   `roboloom session` or `--plain`. No key has it by default (Mock only).
+- With `field_choices` in the experiment file, a save on the screen (after `finish`, too)
+  first opens a list per field. Cancel or Esc saves nothing and leaves the episode
+  stopped (Mock only).
 - `keys:` in `nodes/session.yaml` gives operations other keys, e.g. for a foot pedal
   ([configuration.md](configuration.md#operator-screen-keys)).
 - `bell: true` in the same file rings the terminal's bell: once when an episode starts or

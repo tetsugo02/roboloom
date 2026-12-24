@@ -254,6 +254,8 @@ steps: 200                           # または seconds: 40
 episodes: 10
 home: true
 confirm: true
+fields: {object: cup}                # すべてのepisodeの記録に入る
+field_choices: {cause: [slip, drop]} # 保存のときに尋ねる
 ```
 
 ```bash
@@ -273,6 +275,8 @@ uv run roboloom infer --experiment path/to/file.yaml
 | `episodes` | 整数 | — | — | `--episodes` の値 |
 | `home` | `true` / `false` / `<name>` | `false` | — | episode ごとに既定姿勢へ動く（`true`），移動を省く（`false`），または名前で姿勢を選ぶ（`<name>`）．[home](control.md#home) を参照 |
 | `confirm` | 真偽値 | `false` | — | `true` で `record` と `infer` の [`--confirm`](../cli.md#record) を有効にする．command lineの `--confirm` が優先 <span class="status status--mock">模擬のみ</span> |
+| `fields` | `{<name>: value}` | `{}` | — | すべてのepisodeの記録に入れる名前と値（文字列，数，真偽値）．途中で終わった回の記録にも入る（[条件と失敗の種類](../../policy/evaluation.md#fields)）．保存のときに付けた値が優先 <span class="status status--mock">模擬のみ</span> |
+| `field_choices` | `{<name>: list of values}` | `{}` | — | 保存のときに操作画面が尋ねる項目と，選べる値（[保存のときに尋ねる項目](../operator-screen.md#field-choices)）．`record` と `infer` では `confirm` と一緒に使う <span class="status status--mock">模擬のみ</span> |
 | `steps` | 整数 | — | 手 | `infer --steps` の値．episodeを，方策が実行した行動の数で終える．`seconds` とは同時に書けない |
 | `extends` | 文字列 | — | — | [土台](#experiment-extends)にする実験file <span class="status status--mock">模擬のみ</span> |
 | `without` | 文字列のリスト | — | — | 土台から外すkey <span class="status status--mock">模擬のみ</span> |
@@ -319,13 +323,14 @@ nodes:
 | --- | --- |
 | `nodes` | nodeごとに重ねる．mappingは，土台のmappingにnode fileの [`extends`](#extends) と同じ規則で重ねる（`kwargs` はkeyごと，ふつうのリスト（`observe`）は全体を置き換え）．node fileの名前は，土台がそのnodeに書いた内容を置き換える |
 | `dataset` | keyごとに重ねる |
+| `fields`，`field_choices` | 項目の名前ごとに重ねる．項目に `null` を書くと，土台のその項目をなくす．値のリストは全体を置き換える |
 | `seconds`，`steps` | ここに書いた方が，土台の長さを（どちらの単位でも）置き換える |
 | そのほか | 置き換える．`null` は土台の値をなくす |
 
 - **保存先**：`dataset` を書かないfileは，土台のdatasetに記録します．両方のepisodeが1つのdatasetに入ります．`roboloom validate --experiment drawer_20000` がそのことを表示します（`note: dataset ... comes from drawer.yaml`）．
-- `without` には，`<role>.<node>`，`<role>.<node>.<key>`，`recorder.<key>`，`dataset.<key>`，または `task` のようなfileのkeyを書きます．外すのは土台のfileに書いた内容で，robotのnode fileの値ではありません．土台にないkeyは拒否します．
+- `without` には，`<role>.<node>`，`<role>.<node>.<key>`，`recorder.<key>`，`dataset.<key>`，`fields.<name>`，または `task` のようなfileのkeyを書きます．外すのは土台のfileに書いた内容で，robotのnode fileの値ではありません．土台にないkeyは拒否します．
 - 土台がnode fileを指定しているnodeに，mappingは重ねられません．そのfileを `extends` するnode fileを作って指定するか，`without: [inputs.leader]` で土台の指定を外します．
-- 中身のない `nodes:` と `dataset:` では，土台の内容がそのまま残ります．
+- 中身のない `nodes:`，`dataset:`，`fields:`，`field_choices:` では，土台の内容がそのまま残ります．
 - 土台がさらに `extends` を持てます．土台は一部の内容だけ（`nodes` だけなど）でもかまいません．循環は拒否します．実験の名前は，commandに渡したfileの名前です．
 - `roboloom serve-policy --experiment <file>` は土台も読みます．別の計算機でserverを動かすときは，両方のfileを写します．
 - 保存したdatasetの `meta/roboloom_config/` に，土台のfile名（`experiment_extends`）が残ります．

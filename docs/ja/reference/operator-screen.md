@@ -102,7 +102,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Ctrl-R / Home（境界にfocus） | その境界を既定へ戻す |
 | Detail | 説明 |
 | --- | --- |
-| — | 入力欄・確認以外では，次の文字keyで操作を要求できます．入力中と dialog 中は文字 key の shortcut を抑制します（Move home 内の `e` は ESTOP）．Space と `e` のほかは [変更](#key-map) できます． |
+| — | 入力欄・確認以外では，次の文字keyで操作を要求できます．入力中と dialog 中は文字 key の shortcut を抑制します（Move home と [項目](#field-choices) の dialog では，`e` は ESTOP）．Space と `e` のほかは [変更](#key-map) できます． |
 
 | key | 操作 |
 | --- | --- |
@@ -199,7 +199,7 @@ keys:
 | --- | --- |
 | `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する．`record` と `infer` の Start は，起動時に指定した task を使う．command 欄で `start` の後に task を書くと，その episode だけがその task になる．次の episode は，Discard の後のやり直しも含めて，起動時の task に戻る．task のない `infer` では，入力した task は方策に渡るだけで，保存しないことを log に出す <span class="status status--mock">模擬のみ</span> |
 | `stop` | 追従・記録を止める．保存か破棄を待つ episode に品質の警告がある場合は，状態 banner と Save・Discard の上に `Quality: ...` と表示する．各警告は停止時に log にも出る <span class="status status--mock">模擬のみ</span> |
-| `finish [success\|failure]` | 記録中に使う．episode を止め，選択をはさまずに，成否を付けて保存する．品質の警告は保存の前には出ない．log と，前回の episode の警告として状態 banner に出る．保存に失敗すると episode は停止したまま残り，もう一度 Save するか Discard できる．episode の外と，何も保存しない実行では断る．成否や項目を書き間違えた場合も断り，episode は続く．key は [Key map](#key-map) で割り当てる <span class="status status--mock">模擬のみ</span> |
+| `finish [success\|failure]` | 記録中に使う．episode を止め，選択をはさまずに，成否を付けて保存する．品質の警告は保存の前には出ない．log と，前回の episode の警告として状態 banner に出る．保存に失敗すると episode は停止したまま残り，もう一度 Save するか Discard できる．実験に `field_choices` があれば，止めたあと，保存の前に [尋ねる](#field-choices)．episode の外と，何も保存しない実行では断る．成否や項目を書き間違えた場合も断り，episode は続く．key は [Key map](#key-map) で割り当てる <span class="status status--mock">模擬のみ</span> |
 | `save` | 停止中は Save・`Save success`（`y`）・`Save failure`（`n`）を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)）．command 欄では [項目](../policy/evaluation.md#fields) も付けられる：`save failure cause=slip` <span class="status status--mock">模擬のみ</span> |
 | `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
@@ -214,6 +214,21 @@ keys:
 | `saved dataset episode N 'task' (F frames)` | backgroundでの書き込みが完了した．`N` はdatasetでのepisode番号．同じ行に品質の指標が続くことがある <span class="status status--mock">模擬のみ</span> |
 | `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | backgroundでの書き込みが失敗した．外部からの保存は `episode 'task'`，起動時の再試行は `an episode left from an earlier run ('task')` と表示する．reportにspoolのpathがあれば再試行の案内が付く <span class="status status--mock">模擬のみ</span> |
 | `the episode was not saved (<cause>); dropped` | 同期書き込みが失敗し，recorderがepisodeを破棄した <span class="status status--mock">模擬のみ</span> |
+
+### Fields asked for when saving { #field-choices }
+
+<span class="status status--mock">模擬のみ</span>
+
+[実験file](configuration/index.md#experiments) に `field_choices` があると，保存のときに，その項目のリストを1つずつ開きます．最後の項目を選ぶと，episode を保存します．
+
+| 項目 | 動作 |
+| --- | --- |
+| 尋ねる操作 | Save・`Save success`・`Save failure` とその key，`finish`，command 欄の `save` と `finish`．`finish` は先に episode を止める |
+| 尋ねない項目 | command で付けた項目．`save failure cause=slip` なら `cause` は尋ねない．command では，リストにない値も付けられる |
+| リスト | Cancel（初期選択），`(no value)`，値の順に並ぶ．`(no value)` を選ぶと，実験の `fields` にある項目でも，その episode には付かない |
+| Cancel，Esc | 保存しない．episode は停止したまま残り，もう一度保存するか Discard できる |
+| ESTOP | `e`・Ctrl-G・F12 で送る．リストは開いたままで，episode はそのあとも保存できる |
+| 尋ねずに保存する episode | `--confirm` のない `record` と `infer` が自動で保存する episode（開始時に log に出す）と，`run --plain` の行入力，別の端末，Python からの保存．`--plain` の `--confirm` の prompt は値の一覧を表示するので，項目を入力する |
 
 ### After a node failure { #node-failure }
 

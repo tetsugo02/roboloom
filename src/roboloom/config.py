@@ -32,6 +32,7 @@ from .inputs import INPUTS
 from .inputs.base import InputDevice
 from .loaded import loaded_settings
 from .recording import features
+from .recording.episodes import Field, check_field_choices, check_fields
 from .recording.metrics import QUALITY
 from .recording.video import normalize_video_codec
 from .robots import FOLLOWERS
@@ -174,7 +175,12 @@ def parse_options(raw: object) -> dict[str, Option]:
 
 EXPERIMENT_DIR = Path("configs") / "roboloom"  # in the project, next to .roboloom/
 RUN_KEYS = ("task", "seconds", "steps", "episodes", "home", "confirm")
-EXPERIMENT_KEYS = ("help", "robot", "options", "dataset", "nodes", *RUN_KEYS)
+FIELD_KEYS = ("fields", "field_choices")  # what every episode's record gets
+EXPERIMENT_KEYS = (
+    *("help", "robot", "options", "dataset", "nodes"),
+    *RUN_KEYS,
+    *FIELD_KEYS,
+)
 DATASET_KEYS = ("root", "repo_id", "fps")
 # What an experiment may not change: the followers hold the limits every command is
 # checked against (range, speed, jump), the last guard before the motors.
@@ -208,6 +214,10 @@ class Experiment:
     home: bool | str | None = None
     steps: int | None = None  # policy actions per episode, instead of seconds
     confirm: bool | None = None
+    # named values for the record of every episode, and those the operator chooses when
+    # one is saved: name -> the values to choose from
+    fields: Mapping[str, Field] = field(default_factory=dict)
+    field_choices: Mapping[str, list[Field]] = field(default_factory=dict)
     # the files it was built on, nearest first, and the one its dataset comes from, if any
     extends: tuple[str, ...] = ()
     dataset_from: str = ""
@@ -223,6 +233,12 @@ class Experiment:
                 k: v if isinstance(v, str) else dict(v) for k, v in self.nodes.items()
             },
             "dataset": dict(self.dataset),
+            **({"fields": dict(self.fields)} if self.fields else {}),
+            **(
+                {"field_choices": {k: list(v) for k, v in self.field_choices.items()}}
+                if self.field_choices
+                else {}
+            ),
             # records: the values are merged already
             **({"extends": list(self.extends)} if self.extends else {}),
             **({"set": dict(self.set)} if self.set else {}),
@@ -349,6 +365,11 @@ def load_experiment(
         raise ConfigError(
             f"{where}: write seconds or steps (the policy's actions), not both"
         )
+    try:
+        fields = check_fields(raw.get("fields"))
+        choices = check_field_choices(raw.get("field_choices"))
+    except ValueError as exc:
+        raise ConfigError(f"{where}: {exc}") from None
     run = Experiment(
         name=name,
         robot=robot,
@@ -361,6 +382,8 @@ def load_experiment(
         home=home,
         steps=steps,
         confirm=confirm,
+        fields=fields,
+        field_choices=choices,
         extends=tuple(built_on),
         dataset_from=dataset_from,
     )
@@ -461,6 +484,9 @@ def _check_sections(raw: dict, where: str, more: Iterable[str] = ()) -> None:
     if not isinstance(dataset, dict):
         raise ConfigError(f"{where}.dataset: expected a mapping with root and repo_id")
     unknown_keys(dataset, DATASET_KEYS, f"{where}.dataset")
+    for key in FIELD_KEYS:
+        if not isinstance(raw.get(key) or {}, dict):
+            raise ConfigError(f"{where}.{key}: expected a mapping by the field's name")
 
 
 def _entry(dotted: str) -> list[str]:
@@ -487,7 +513,8 @@ def _over_node(entry: str | Mapping | None, value: str | Mapping, where: str) ->
 def read_experiment(file: str | Path, _seen: tuple[Path, ...] = ()) -> dict:
     """An experiment file as a mapping. `extends: <file in the same directory>` reads
     that experiment first and lays this one over it, after dropping the keys listed in
-    `without`: the nodes' settings and the dataset key by key, anything else replaced.
+    `without`: the nodes' settings, the dataset and the fields key by key, anything else
+    replaced.
     `__extends__` lists the files it was built on, nearest first, and `__dataset_from__`
     is the one that gave the dataset. Its values are not checked, and no configuration of
     a robot is read: a policy server may run where there is none."""
@@ -512,6 +539,9 @@ def read_experiment(file: str | Path, _seen: tuple[Path, ...] = ()) -> dict:
     nodes = dict(base.get("nodes") or {})
     for key, value in (data.get("nodes") or {}).items():
         nodes[key] = _over_node(nodes.get(key), value, f"{path}: nodes.{key}")
+    for key in FIELD_KEYS:
+        if laid := {**(base.get(key) or {}), **(data.get(key) or {})}:
+            out[key] = laid
     own = data.get("dataset") or {}
     dataset = {**(base.get("dataset") or {}), **own}
     place = "root" if "root" in dataset else "repo_id"
@@ -684,6 +714,17 @@ class RobotConfig:
         """Recorded streams in dataset order."""
         recorded = {n: e for n, e in self.estimators.items() if e.record}
         return {**self.inputs, **self.followers, **self.sensors, **recorded}
+
+    @property
+    def episode_fields(self) -> dict[str, Field]:
+        """The named values that the experiment gives every episode (its `fields`)."""
+        return (self.experiment or {}).get("fields") or {}
+
+    @property
+    def field_choices(self) -> dict[str, list[Field]]:
+        """The fields the operator chooses when saving, with their values (the
+        experiment's `field_choices`)."""
+        return (self.experiment or {}).get("field_choices") or {}
 
     def controller_for(self, follower: str) -> Controller:
         """The controller that drives `follower` (every follower has exactly one)."""
