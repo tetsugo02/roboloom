@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 # YAML file). Commands without other positional words always read it as one.
 CONFIGURED = {
     "check-dataset",
+    "check-policy",
     "label",
     "convert-handheld",
     "launch",
@@ -65,6 +66,7 @@ ONLY_CONFIG = {
     "validate",
     "convert-handheld",
     "check-dataset",
+    "check-policy",
 }
 SESSION_OPERATIONS = (
     "start",
@@ -472,6 +474,27 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="first undo a save that was interrupted (the half-written episode)",
     )
+    offline = sub.add_parser(
+        "check-policy",
+        parents=[configured, devices],
+        help="give a recorded episode to a policy and its hooks and compare their "
+        "commands with the recorded ones (opens no device)",
+    )
+    offline.add_argument(
+        "--dataset", required=True, metavar="DIR", help="the recorded dataset"
+    )
+    offline.add_argument(
+        "--episode", type=int, required=True, help="the episode's index in the dataset"
+    )
+    offline.add_argument(
+        "--policy", help="module:callable returning the policy (default: the YAML's)"
+    )
+    offline.add_argument(
+        "--policy-kwargs", type=json.loads, default=None, help="JSON arguments"
+    )
+    offline.add_argument(
+        "--out", metavar="DIR", help="write rows.parquet, one row per action, here"
+    )
     sess = sub.add_parser(
         "session", parents=[configured], help="send one command to a running `run`"
     )
@@ -600,7 +623,7 @@ def _selection(args: argparse.Namespace, path: Path) -> tuple[str, ...] | None:
     ]
     without = getattr(args, "without", None) or []
     options = _declared(path)
-    if args.command == "infer" and INFER_OPTION in options:
+    if args.command in ("infer", "check-policy") and INFER_OPTION in options:
         with_.append(INFER_OPTION)
     if not with_ and not without:
         return None
@@ -758,6 +781,19 @@ def _dispatch(args: argparse.Namespace) -> None:
             max_rms_mA=args.max_rms_mA,
         )
         print("\n".join(fit.lines()))
+        return
+    if args.command == "check-policy":
+        from .policy.offline import check_policy
+
+        args.mock = True  # nothing is opened: no port or serial has to be filled in
+        offline = check_policy(
+            _load(args), args.dataset, args.episode, args.policy, args.policy_kwargs
+        )
+        print(offline.describe())
+        if args.out:
+            print(f"rows: {offline.write(args.out)}")
+        if offline.error:
+            raise SystemExit(1)
         return
     from .runtime.session import fifo_for, validate_flow
 

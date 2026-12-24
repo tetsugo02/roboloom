@@ -1,6 +1,6 @@
 # 評価と再生
 
-方策を走らせた回の成否を残す方法と，記録した行動を方策の経路で再生する方法です．
+方策を走らせた回の成否を残す方法，記録したepisodeで方策とhookを確かめる方法，記録した行動を方策の経路で再生する方法です．
 
 ## 評価の成否を残す { #labels }
 
@@ -42,6 +42,68 @@ records = episodes.read(s.cfg.output)
 print(episodes.summary(s.cfg.output, s.episodes))
 # labels: 7 success, 3 failure, 0 not labelled (70% of the labelled)
 ```
+
+## 記録したepisodeで方策を確かめる <span class="status status--mock">模擬のみ</span> { #check-policy }
+
+`roboloom check-policy` は，記録したepisodeの行を，`roboloom infer` と同じ方策のcontrollerを通して方策とhookに渡し，その指令を記録した行動と比べます．robotを動かす前に，観測の名前・形・単位が合うか，推論に何msかかるか，hookがどの行で行動を変えるかが分かります．deviceを開かず，dataflowも起動しません．
+
+```bash
+uv run roboloom check-policy --experiment cup \
+    --dataset .roboloom/rakuda2/datasets/rakuda2 --episode 3 --out outputs/check
+```
+
+```mermaid
+flowchart LR
+  row["記録した行<br/>（状態，画像，入力）"] --> infer["policy.infer()<br/>履歴，chunk"]
+  infer --> hold["hold"] --> hooks["hook"] --> speed["補間，<br/>max_speed"]
+  speed --> compare["記録した行動と<br/>比べる"]
+  row -. "方策の行動によらず次の行へ" .-> row
+```
+
+次のような要約を表示します．
+
+```text
+policy: my_lab.policies:load_act
+episode 3 of /home/me/lab/.roboloom/rakuda2/datasets/rakuda2: 356 rows, 15 fps, task 'pick up the cup'
+actions: 356 at 15 Hz
+open loop: the policy's actions do not change the next observation
+inference: 45 calls, p50 21.4 ms, p95 24.0 ms, max 310.2 ms (first 310.2 ms; one action lasts 66.7 ms)
+hooks changed 15 of 356 actions (rows 120-134)
+  release_gate: changed 15, 0 errors, max 0.4 ms
+difference from the recorded action (mean, max):
+  joint                                  policy              command  unit
+  follower.torso_yaw                       hold          0         0  dynamixel_count
+  follower.r_arm_grip            11.2      80.6      14.9       310  dynamixel_count
+  ...
+rows: outputs/check/rows.parquet
+```
+
+- **open loop**です．方策が何を出しても，followerは記録のとおりに動いたものとします．どの行動も，記録した目標から始まります．`history["action"]` と，hookの `ctx.held`・`ctx.previous` も記録した行動です．実機では方策自身の行動で次の観測が決まるので，記録との差が小さくても，実機で成功するとは言えません．
+- **時刻は記録のもの**で，推論の間は進みません．推論時間は測りますが，遅い方策の遅れは再現しません．記録の途中でsampleが途切れた入力やsensorは，本番と同じく `stale_observation` になります．行は計算が終わりしだい次へ進むので，computerの時計（`time.time()` など）を読むhookや方策には，その速さで時間が進みます．`ctx.t_ns` と `observation["timing"]` は記録の時刻です．
+- **記録した行動は，その行で最初に送った指令です．** 方策が補間つきで動かした記録では，まだ前の行動に近い値なので，同じ方策を渡しても，およそ1行動ぶんの差が出ます．
+- **hookは本番と同じように動きます**．logを書くhookは，ここでも書きます．実機で走らせたときのlogと同じdirectoryに入ることもあります．commandは，始める前にhookの名前を表示します．困る場合は，hookの `kwargs` で別のpathを渡してください．episodeのeventには，記録したepisodeの番号と，`dataset_root` として一時directoryが入ります．
+- **動かないもの**：`FollowerSafety`（関節の範囲と飛びの検査），teleop，recorder．
+- **断るもの**：`inference: async` と，controllerの観測・指令を同じ形と名前で記録していないdataset．errorに，合わない項目を並べます．
+- 方策には，記録したtaskを渡します．画像はdatasetから読みます．動画で保存した画像は，cameraが出したものと少し違います．
+- 本番と同じく，一時directoryで動きます．`kwargs` のpathは絶対pathで渡してください．
+- 方策は，本番と同じGPUを使います．robotを動かしている間は実行しないでください．
+
+方策が例外を出すか，`on_error: fail` のhookが失敗すると，そこで終わります．それまでの行は残り，tracebackを表示し，終了codeは1です．optionと `rows.parquet` の列は [CLI](../reference/cli.md#check-policy) にあります．
+
+### Pythonから { #check-policy-python }
+
+```python
+from roboloom.config import load_config
+from roboloom.policy.offline import check_policy
+
+cfg = load_config("rakuda2", options=["policy"], mock=True)
+result = check_policy(cfg, ".roboloom/rakuda2/datasets/rakuda2", episode=3)
+print(result.describe())
+changed = [row["row"] for row in result.rows if row["changed"]]
+error = abs(result.column("policy") - result.column("recorded"))  # [actions, joints]
+```
+
+戻り値は `PolicyCheck` です（[Python API：方策](../reference/python-api/policy.md#offline)）．`check_policy` が戻るまで，processの作業directoryは一時directoryになります．
 
 ## 記録を再生する <span class="status status--mock">模擬のみ</span> { #replaying-a-recording }
 

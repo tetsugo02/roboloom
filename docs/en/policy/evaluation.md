@@ -1,6 +1,6 @@
 # Evaluation and replay
 
-How to keep whether each policy run succeeded, and how to replay recorded actions through the policy path.
+How to keep whether each policy run succeeded, how to check a policy and its hooks on a recorded episode, and how to replay recorded actions through the policy path.
 
 ## Recording an evaluation's verdicts { #labels }
 
@@ -42,6 +42,68 @@ records = episodes.read(s.cfg.output)
 print(episodes.summary(s.cfg.output, s.episodes))
 # labels: 7 success, 3 failure, 0 not labelled (70% of the labelled)
 ```
+
+## Checking a policy on a recording <span class="status status--mock">Mock only</span> { #check-policy }
+
+`roboloom check-policy` gives the rows of a recorded episode to a policy and its hooks, through the same policy controller as `roboloom infer`, and compares their commands with the recorded actions. It shows, before the robot moves, whether the observation names, shapes and units fit, how long an inference takes, and in which rows a hook changes the action. It opens no device and starts no dataflow.
+
+```bash
+uv run roboloom check-policy --experiment cup \
+    --dataset .roboloom/rakuda2/datasets/rakuda2 --episode 3 --out outputs/check
+```
+
+```mermaid
+flowchart LR
+  row["recorded row<br/>(state, images, inputs)"] --> infer["policy.infer()<br/>history, chunk"]
+  infer --> hold["hold"] --> hooks["hooks"] --> speed["interpolation,<br/>max_speed"]
+  speed --> compare["compare with the<br/>recorded action"]
+  row -. "next row, whatever the policy did" .-> row
+```
+
+The summary it prints looks like this:
+
+```text
+policy: my_lab.policies:load_act
+episode 3 of /home/me/lab/.roboloom/rakuda2/datasets/rakuda2: 356 rows, 15 fps, task 'pick up the cup'
+actions: 356 at 15 Hz
+open loop: the policy's actions do not change the next observation
+inference: 45 calls, p50 21.4 ms, p95 24.0 ms, max 310.2 ms (first 310.2 ms; one action lasts 66.7 ms)
+hooks changed 15 of 356 actions (rows 120-134)
+  release_gate: changed 15, 0 errors, max 0.4 ms
+difference from the recorded action (mean, max):
+  joint                                  policy              command  unit
+  follower.torso_yaw                       hold          0         0  dynamixel_count
+  follower.r_arm_grip            11.2      80.6      14.9       310  dynamixel_count
+  ...
+rows: outputs/check/rows.parquet
+```
+
+- **Open loop.** The followers do what was recorded, whatever the policy says. Each action starts from the recorded target; `history["action"]` and a hook's `ctx.held` and `ctx.previous` are the recorded actions too. A small difference from the recording does not show that the policy succeeds on the robot, where its own actions decide what it sees next.
+- **The clock is the recording's** and stands still during an inference. Inference times are measured, but a slow policy is not late here. A source whose recorded samples stopped does become `stale_observation`, as in a run. The rows follow each other as fast as they are computed, and a hook or policy that reads the computer's clock (`time.time()`) sees that speed; `ctx.t_ns` and `observation["timing"]` have the recording's clock.
+- **The recorded action is the first command sent in the row.** Where a policy drove the recording with interpolation, that command is still close to the action before, so the same policy differs from its own recording by about one action.
+- **Hooks run for real.** A hook that writes logs writes them, possibly into the same directory as its logs of robot runs. The command names the hooks before it starts; give them another path in their `kwargs` if that matters. Their episode events have the recorded episode's index, and a temporary directory as `dataset_root`.
+- **Not run**: `FollowerSafety` (joint limits and jumps), teleoperation, and the recorder.
+- **Refused**: `inference: async`, and a dataset that does not record what the controller observes and commands with the same shapes and names. The error names each feature.
+- The policy is given the recorded task. Images come from the dataset; those stored as video differ slightly from what the camera gave.
+- As in a run, the working directory is a temporary one: give paths in `kwargs` as absolute paths.
+- The policy uses the same GPU as in a run. Do not check a policy while the robot is running.
+
+An exception of the policy, or a hook with `on_error: fail`, ends the check there; the rows until then are kept, the traceback is printed and the exit code is 1. The options and the columns of `rows.parquet` are in the [CLI](../reference/cli.md#check-policy).
+
+### From Python { #check-policy-python }
+
+```python
+from roboloom.config import load_config
+from roboloom.policy.offline import check_policy
+
+cfg = load_config("rakuda2", options=["policy"], mock=True)
+result = check_policy(cfg, ".roboloom/rakuda2/datasets/rakuda2", episode=3)
+print(result.describe())
+changed = [row["row"] for row in result.rows if row["changed"]]
+error = abs(result.column("policy") - result.column("recorded"))  # [actions, joints]
+```
+
+The result is a `PolicyCheck` ([Python API: policy](../reference/python-api/policy.md#offline)). The process works in the temporary directory until `check_policy` returns.
 
 ## Replaying a recording <span class="status status--mock">Mock only</span> { #replaying-a-recording }
 

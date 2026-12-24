@@ -59,7 +59,7 @@ moduleが見つからないときと，見つかったmoduleのimportが失敗�
 
   学習時と構成が違う場合は例外を出します．controllerは `failed` になり，理由を画面に出します．失敗状態が続くと，`Session.wait_ready` は理由を含む `SessionError` を上げます．
 - **`describe() -> dict`（任意）** は，`bind` を含む初期化の後に1回呼ばれます．`{"checkpoint_step": 12000, "training_run": "pick-7"}` のような情報を返すと，保存したepisodeに記録されます．例外やdict以外の戻り値は `describe_error` に記録され，推論は続けられます．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
-- **`close()`（任意）**：[別の方策と入れ替わる](run.md#load-policy) ときに，hook を閉じたあとで1回だけ呼びます．読み込みの途中の検査で断ったときも呼びます．方策が開いたものをここで閉じてください．なければ，方策を手放すだけです．dataflow の終了時には呼びません．<span class="status status--mock">Mock only</span>
+- **`close()`（任意）**：[別の方策と入れ替わる](run.md#load-policy) ときに，hook を閉じたあとで1回だけ呼びます．読み込みの途中の検査で断ったときも呼びます．方策が開いたものをここで閉じてください．なければ，方策を手放すだけです．dataflow の終了時には呼びません．[`check-policy`](evaluation.md#check-policy) は，終わりに呼びます．<span class="status status--mock">Mock only</span>
 
 Pythonの型と関数は [Python API：方策](../reference/python-api/policy.md) にあります．
 

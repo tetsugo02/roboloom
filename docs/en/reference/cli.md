@@ -78,6 +78,7 @@ Plain mode prints session notes to stderr as `[level] note`. It waits for queued
 | [`infer`](#infer) | Run episodes with a policy |
 | [`session`](#session) | Send an operation to a running `run` |
 | [`serve-policy`](#serve-policy) | Serve a policy from another process |
+| [`check-policy`](#check-policy) | Check a policy and its hooks on a recorded episode |
 | [`check-dataset`](#check-dataset) | Check a recorded dataset |
 | [`label`](#label) | Give a saved episode its evaluation verdict |
 | [`convert-handheld`](#convert-handheld) | Turn a hand-held recording into a training dataset |
@@ -292,6 +293,46 @@ roboloom serve-policy (<module:callable> | --from POLICY_YAML | --experiment EXP
 
 ```bash
 uv run roboloom serve-policy --from .roboloom/rakuda2/nodes/policy.yaml
+```
+
+## roboloom check-policy { #check-policy }
+
+<span class="status status--mock">Mock only</span>
+
+Give a recorded episode to a policy and its hooks through the policy controller and compare their commands with the recorded actions, open loop ([Checking a policy on a recording](../policy/evaluation.md#check-policy)). Opens no device and always uses mock values for what the configuration leaves open. Enables the option `policy` automatically. Exit code 1 when the policy or a hook ended it early.
+
+```text
+roboloom check-policy [robot] --dataset DIR --episode N [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--out DIR] [COMMON_OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `robot` | robot name or path | the only robot | The configuration with the policy controller |
+| `--dataset DIR` | path | required | The recorded dataset |
+| `--episode N` | int | required | The episode's index in the dataset |
+| `--policy MODULE:CALLABLE` | str | the YAML's `factory` | Function that returns the policy |
+| `--policy-kwargs JSON` | JSON object | the YAML's `kwargs` | Replaces all of the factory's arguments, as in [`infer`](#infer) |
+| `--out DIR` | path | — | Write `rows.parquet` here (replacing an older one). Without it only the summary is printed |
+| Common options | — | — | [Common options](#common-options) (`--experiment` gives the robot, the options and the policy; `--mock` changes nothing) |
+
+| Column of `rows.parquet` | Type | Value (one row per action) |
+| --- | --- | --- |
+| `row` | int | The recorded row that was observed |
+| `t_s` | float | Seconds since the start of the episode |
+| `chunk` | int | Counts the inferences: the chunk the action is from |
+| `infer_ms` | float | How long the inference took; null when the action came from the queue |
+| `policy` | list of float | What the policy returned (NaN where it did, on `hold` joints) |
+| `filtered` | list of float | After `hold` and the hooks |
+| `command` | list of float | The command at the end of the action's period, after interpolation and `max_speed` |
+| `recorded` | list of float | The dataset's `action` in this row |
+| `changed` | bool | A hook changed the action |
+| `intervention` | bool | The dataset's `action.intervention`; null when it does not record it |
+
+The vectors have the order of the dataset's `action`; the file's metadata has the `names` and `units` as JSON. When the observation is stale or not there yet, no action is taken and there is no row; the summary says for how long.
+
+```bash
+uv run roboloom check-policy --experiment cup --dataset .roboloom/rakuda2/datasets/rakuda2 --episode 3
+uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my_policy:load --out outputs/check
 ```
 
 ## roboloom check-dataset { #check-dataset }

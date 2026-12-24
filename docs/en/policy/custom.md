@@ -59,7 +59,7 @@ Any other exception of the module's own code, such as a `SyntaxError` or `NameEr
 
   Raise when the configuration differs from what the policy was trained on. The controller turns `failed` and shows the reason on the screen. `Session.wait_ready` raises `SessionError` with that reason after the failure persists.
 - **`describe() -> dict` (optional)** runs once after setup, including `bind`. Return details such as `{"checkpoint_step": 12000, "training_run": "pick-7"}`. Saved episodes include the description. An exception or a return value of another type is recorded as `describe_error`, and inference can still run. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
-- **`close()` (optional)** runs once when [another policy replaces it](run.md#load-policy), after its hooks have closed, or when a check refuses it while loading. Release what the policy opened there. Without it, the policy is only dropped. It is not called when the dataflow ends. <span class="status status--mock">Mock only</span>
+- **`close()` (optional)** runs once when [another policy replaces it](run.md#load-policy), after its hooks have closed, or when a check refuses it while loading. Release what the policy opened there. Without it, the policy is only dropped. It is not called when the dataflow ends. [`check-policy`](evaluation.md#check-policy) calls it at the end. <span class="status status--mock">Mock only</span>
 
 The Python types and functions are in [Python API: policy](../reference/python-api/policy.md).
 

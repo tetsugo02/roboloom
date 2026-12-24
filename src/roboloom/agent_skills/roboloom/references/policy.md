@@ -270,6 +270,41 @@ By default inference is synchronous: no command is sent during `infer`; if it ex
 checked by `FollowerSafety` as in teleoperation. LeRobot RTC is not supported. `InProcessSession.step(policy=fn)` is the in-process alternative
 (see [in-process.md](in-process.md)).
 
+## Checking on a recording
+
+Before a new policy or hook runs on the robot, give it a recorded episode (Mock only):
+
+```bash
+uv run roboloom check-policy --experiment cup --dataset <dataset dir> --episode 3 --out outputs/check
+```
+
+```python
+from roboloom.config import load_config
+from roboloom.policy.offline import check_policy
+
+cfg = load_config("rakuda2", options=["policy"], mock=True)
+# policy=, policy_kwargs= as in Session.launch
+result = check_policy(cfg, "/data/cup", episode=3)
+print(result.describe())
+error = abs(result.column("policy") - result.column("recorded"))  # [actions, joints]
+```
+
+- The rows pass the real policy controller: history, chunks, `hold`, hooks, interpolation,
+  `max_speed`. No device is opened and no dataflow started. `FollowerSafety` does not run.
+- Open loop: the policy's actions do not change the next observation. A small difference is
+  not evidence of success on the robot; say so when you report it.
+- The recorded action is the first command sent in the row. On a recording a policy drove with
+  interpolation, the same policy still differs by about one action.
+- Rows go by faster than on the robot. Hooks and policies must take the time from `ctx.t_ns` or
+  `observation["timing"]`; what they read from `time.time()` is not the recording's.
+- `rows.parquet`: one row per action with `row`, `t_s`, `chunk`, `infer_ms`, `policy`,
+  `filtered` (after `hold` and hooks), `command`, `recorded`, `changed`, `intervention`.
+- Hooks run for real and may write into the log directory of robot runs. The command lists them
+  first; ask the user before running it when a hook writes logs, or give it another path.
+- Refused: `inference: async`, and a dataset without the observed features or with other
+  shapes or names. Exit code 1 when the policy or a hook fails during the episode.
+- It uses the GPU the robot's policy uses: do not run it while a robot session is running.
+
 ## LeRobot checkpoints
 
 Needs `uv add 'roboloom[policy]'` (+ `lerobot[diffusion]`, `lerobot[smolvla]`,

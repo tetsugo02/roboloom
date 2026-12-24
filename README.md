@@ -41,7 +41,7 @@ flowchart LR
 | --- | --- | --- |
 | **Rakuda2** (leader teleop, gravity compensation, RealSense, DIGIT, custom policy & interventions) | Hardware-verified | Real hardware default |
 | **[Local hooks](https://tetsugo02.github.io/roboloom/en/policy/hooks/)** (policy actions, policy teleop, lifecycle events, `action.filtered`) | Mock only | Explicit YAML write claims; existing speed and safety limits still apply |
-| **LeRobot policies** (`policy.lerobot`, `lerobot-train`), replay, `serve-policy`, async inference | Mock only | Verified on mock dataflows; `policy`/`train` require Python 3.12–3.13 |
+| **LeRobot policies** (`policy.lerobot`, `lerobot-train`), replay, `check-policy`, `serve-policy`, async inference | Mock only | Verified on mock dataflows; `policy`/`train` require Python 3.12–3.13 |
 | **PiPER**, **Pika** (Gripper, Sense, wrist cameras), webcam, audio | In development | Not verified on hardware; `pika` tracking requires Python 3.12 on Linux x86_64 |
 
 See the full [Support matrix](https://tetsugo02.github.io/roboloom/en/get-started/support-matrix/) and [Status labels](https://tetsugo02.github.io/roboloom/en/reference/status-labels/). Always verify joint limits, EEPROM, and stop behavior on your robot before hardware runs; never reuse mock limits on hardware.

@@ -34,7 +34,7 @@ flowchart LR
 | [方策server](remote.md) | 方策を別のprocess・別の環境で動かす（`serve-policy`） | <span class="status status--mock">模擬のみ</span> |
 | [非同期の推論と補間](async.md) | `inference: async`，行動の補間，`pchip` | <span class="status status--mock">模擬のみ</span>（非同期，`pchip`） |
 | [teleopと介入](intervention.md) | `teleop:`，介入，記録のされ方 | — |
-| [評価と再生](evaluation.md) | 評価の成否を残す，記録を再生する | <span class="status status--mock">模擬のみ</span>（再生） |
+| [評価と再生](evaluation.md) | 評価の成否を残す，記録したepisodeで方策を確かめる（`check-policy`），記録を再生する | <span class="status status--mock">模擬のみ</span>（`check-policy`，再生） |
 
 状態labelの意味は [状態label](../reference/status-labels.md) にあります．keyの一覧は [方策の設定](../reference/configuration/policy.md)，commandは [CLI](../reference/cli.md#infer) にあります．
 

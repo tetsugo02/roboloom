@@ -100,4 +100,6 @@ hooks:
 3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
 4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`.
 
+To see in which rows a hook changes the action, give it a recorded episode with [`roboloom check-policy`](evaluation.md#check-policy). It needs no robot and no dataflow.
+
 See [configuration tables](../reference/configuration/policy.md#hooks), [Python API](../reference/python-api/policy.md#hooks), and [where hooks run](../explanation/hooks.md).

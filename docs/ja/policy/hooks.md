@@ -100,4 +100,6 @@ hooks:
 3. 画面で `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_error`，`hook_over`，`filtered` を確かめます．方策の [log file](custom.md#output) には，episode の終わりに hook ごとの1行（`ms`，`max_ms`，`errors`，`last_error`，`over`，`changed`，`notes`）が入り，error の traceback も残ります．
 4. dataset の `action.filtered` を確かめます．float32 `[1]` で，行内の全 command/follower の OR です．YAML に空でない hook `writes` がある場合だけ column が存在します．
 
+hook がどの行で行動を変えるかは，記録した episode を [`roboloom check-policy`](evaluation.md#check-policy) で渡すと分かります．robot も dataflow も要りません．
+
 [configuration table](../reference/configuration/policy.md#hooks)，[Python API](../reference/python-api/policy.md#hooks)，[hook の実行位置](../explanation/hooks.md)を参照してください．

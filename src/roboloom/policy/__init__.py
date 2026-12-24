@@ -85,7 +85,8 @@ class Policy(Protocol):
     to record details such as the checkpoint step or training run in episode
     metadata. A description error is recorded and inference can still run.
     Optional `close()` is called when another policy replaces this one in a running
-    dataflow (`Session.load_policy`), or when a check refuses it while loading.
+    dataflow (`Session.load_policy`), when a check refuses it while loading, and at the
+    end of `roboloom check-policy`.
     """
 
     def reset(self) -> None:
