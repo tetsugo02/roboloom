@@ -97,9 +97,13 @@ hookは，専用のprocessの中の，hookごとのthreadで動きます．処�
 - 破棄したepisodeには記録がありません．途中で終わった回では，破棄の前に足した値が残ります．
 - 1つのepisodeの値は，合わせてJSONで2048 byteまでです．入らない分は記録せずに知らせます．episodeの保存には影響しません．
 
-`self.link.notify(text, level)` は，操作者の画面に1行を出します．
+## 6. 操作者に知らせる・episodeを終える { #requests }
 
-## 6. robotなしで試す { #verify }
+`self.link.notify(text, level)` は，操作者に1行を見せます．[`bell: true`](../reference/operator-screen.md#bell) なら，bellも鳴ります．
+
+<span class="status status--mock">模擬のみ</span> YAMLのentryに `requests: [stop]` を付けると，hookは実行中のepisodeを終えられます．たとえば，自分のsensorを見張るthreadから `self.link.request("stop", "the door is open")` を呼びます．threadからの要求は，そのとき実行中のepisodeに効きます．hookが前のepisodeのeventをまだ処理している間も同じです．episodeは，時間が来たときと同じように，保存するか，操作者の判断を待ちます．`requests: [teleop]` を付けた `self.link.request("teleop", reason)` は，方策のepisodeをleaderに引き継ぎます．収集では初めからleaderが動かしているので，断ります．細かい決まりは [方策のhook](../policy/hooks.md#requests) と同じです．
+
+## 7. robotなしで試す { #verify }
 
 1. `roboloom validate <robot> --mock` で，fileを確かめ，hookをimportします．
 2. `roboloom record <robot> --mock --task "test" --seconds 3 --episodes 2 --plain` で動かします．

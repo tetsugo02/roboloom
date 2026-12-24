@@ -21,10 +21,12 @@ from ..config import RobotConfig
 from ..core.protocol import Envelope, Publisher
 from ..hooks.config import check_timeout_s
 from ..hooks.events import EpisodeDiscarded, EpisodeSaved, EpisodeSaveFailed, Event
+from ..hooks.link import COMMANDS
 from ..recording import episodes
 from ..recording.episodes import Field, check_fields
 from .episode_events import EpisodeEvents, Why
 from .flow import HOOKS, REQUEST_PREFIX, SESSION_EVENTS
+from .hook_requests import told
 
 log = logging.getLogger("roboloom.runtime.session_hooks")
 CLOSING = "closing"  # after the last event: the hooks node ends once all are handled
@@ -84,6 +86,11 @@ class SessionHooks:
         self._writer: threading.Thread | None = None
 
     # -- episodes --------------------------------------------------------------------
+
+    @property
+    def starting(self) -> int | None:
+        """The id the hooks know the episode by whose `start` was sent last."""
+        return self._events.starting
 
     def sent(
         self, request: Mapping, status: Mapping[str, dict], why: Why | None = None
@@ -187,11 +194,12 @@ class SessionHooks:
 
     def _ask(self, message: Mapping) -> None:
         hook, command = message["hook"], message["command"]
-        if command == "notify":
-            text = f"{hook}: {message['text']}"
-            self._report({"note": text, "level": message["level"]})
-        elif command == "record":
+        if command == "record":
             self._record(hook, message["episode"], message["fields"])
+        elif command == "notify":  # after the recorder has ended; else `HookRequests`
+            self._report(told(message))
+        elif command in COMMANDS:
+            log.info("hook %s: %s asked for after the last episode", hook, command)
         else:
             log.warning("hook %s: unknown request %r", hook, command)
 

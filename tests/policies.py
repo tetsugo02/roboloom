@@ -179,3 +179,28 @@ class Slow:
 
 def slow() -> Slow:
     return Slow()
+
+
+class Asks:
+    """A hook that asks for a takeover and for the end of the episode in every step from
+    these ones on."""
+
+    def __init__(self, teleop_at: int, stop_at: int) -> None:
+        self.teleop_at, self.stop_at = teleop_at, stop_at
+
+    def requirements(self):
+        from roboloom.hooks import Requirements
+
+        return Requirements(sources=("policy", "teleop"), requests=("teleop", "stop"))
+
+    def step(self, action, ctx):
+        if ctx.step == 0:
+            ctx.notify("ready")
+        if ctx.step >= self.teleop_at:
+            ctx.request("teleop", f"step {ctx.step}")
+        if ctx.step >= self.stop_at:
+            ctx.request("stop", f"step {ctx.step}")
+
+
+def asks(teleop_at: int = 10**9, stop_at: int = 10**9) -> Asks:
+    return Asks(teleop_at, stop_at)

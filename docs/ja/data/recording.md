@@ -163,6 +163,7 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `controllers.<controller>.hooks` | その episode で各 hook がしたこと．hook の名前ごとに `changed`（action を変えた周期数），`errors`，`over`，`max_ms`，`last_error`，`notes`（`ctx.note` の値ごとの最後のもの）．policy node が episode の終わりに送る最後の status の値で，それより先に `save` した場合（推論の途中など）や，途中で打ち切った場合は，最後の約 250 ms の分が入らないことがある．`on_episode_ended` の error も入らないことがある．[行ごとに残す値](../policy/hooks.md#record)は YAML で宣言する <span class="status status--mock">Mock only</span> |
 | `label`，`note` | 評価の成否（`success`・`failure`．付けなければ `null`）とメモ |
 | `fields` | episodeに付けた名前と値．例：`{"object": "cup", "cause": "slip"}`（[条件と失敗の種類](../policy/evaluation.md#fields)）．[episodeのhook](episode-hooks.md#record) が足した値も入る．どちらもなければ，このkeyはない <span class="status status--mock">模擬のみ</span> |
+| `requests` | hookが [`request`](../policy/hooks.md#requests) で求めたこと．順に，`t_s`（開始からの秒数），`hook`，`command`（`teleop` か `stop`），`reason`，`accepted`，`refused`（断った理由．断っていなければ空）．なければ，このkeyはない <span class="status status--mock">模擬のみ</span> |
 
 - 成否は保存のときに付けます：Pythonの `save(label=...)`・`record(..., label=...)`（[評価の成否を残す](../policy/evaluation.md#labels)），操作画面のcommand欄や `--plain` の行入力で `save success`・`save failure`，別端末から `roboloom session save success`．
 - あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．メモと `fields` も付けられます．`episode`，`label`，`labelled`（付けた時刻）と，あれば `note` と `fields` を持つ行を追記します．1つだけを変えたときも，行には変更後の成否・メモ・`fields` がすべて入ります．読むときは，同じepisodeの行をあとのものを優先して重ねます．行を書き換えることはありません．
@@ -182,6 +183,7 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `task`，`frames` | task と，捨てた行数 |
 | `controllers` | 破棄したときの各controllerの状態．keyは [episodeごとの記録](#episode-records) と同じ |
 | `fields` | `record(..., fields={...})` で渡した値（`fields` が関数のときは入らない）と，[episodeのhook](episode-hooks.md#record) が破棄の前に足した値．どちらもなければ，このkeyはない |
+| `requests` | 終わる前にhookが求めたこと．[episodeごとの記録](#episode-records) と同じ．なければ，このkeyはない |
 
 | `ended` | どんなとき |
 | --- | --- |

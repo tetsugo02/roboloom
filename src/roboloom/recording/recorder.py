@@ -344,6 +344,7 @@ class EpisodeRecorder:
         note: str | None = None,
         controllers: dict | None = None,
         fields: Mapping[str, episodes.Field | None] | None = None,
+        requests: list[dict] | None = None,
     ) -> Path:
         """Accept a stopped episode for saving and release the recording state."""
         if not self.stopped:
@@ -362,6 +363,7 @@ class EpisodeRecorder:
                 "note": note,
                 "controllers": controllers,
                 **({"fields": named} if named else {}),
+                **({"requests": requests} if requests else {}),
             }
         )
         self.spool = None
@@ -409,6 +411,7 @@ class EpisodeRecorder:
                     entry.get("note"),
                     entry.get("controllers"),
                     named,
+                    entry.get("requests"),
                 )
             return {
                 "saved_frames": frames,
@@ -454,13 +457,15 @@ class EpisodeRecorder:
         note: str | None = None,
         controllers: dict | None = None,
         fields: Mapping[str, episodes.Field | None] | None = None,
+        requests: list[dict] | None = None,
     ) -> int:
         """Write the stopped episode; returns its rows. Raises SaveFailed when it could
         not be written: the episode is dropped and the recorder is idle again.
 
         `label` ("success" / "failure"), `note`, `controllers` (what each controller
-        reported when the episode ended) and `fields` (`episodes.check_fields`) go into
-        the episode's record (`recording.episodes`), next to its task and metrics."""
+        reported when the episode ended), `fields` (`episodes.check_fields`) and
+        `requests` (what hooks asked for, `runtime.hook_requests`) go into the episode's
+        record (`recording.episodes`), next to its task and metrics."""
         if not self.stopped:
             raise RuntimeError("stop the episode first")
         if not self.written:
@@ -487,6 +492,7 @@ class EpisodeRecorder:
                     note,
                     controllers,
                     named,
+                    requests,
                 )
         count = self.written
         self.discard()

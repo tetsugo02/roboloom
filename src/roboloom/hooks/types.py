@@ -10,7 +10,7 @@ from typing import Any, Literal
 import numpy as np
 
 from .events import Event
-from .link import HookLink
+from .link import Command, HookLink, Level
 
 HOOKS_API = 1
 Source = Literal["policy", "teleop"]
@@ -27,6 +27,8 @@ class Requirements:
     on_error: str | None = None
     budget_ms: float | None = None
     api: int = HOOKS_API
+    # what it may ask the session for (`StepContext.request`): "teleop", "stop"
+    requests: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,9 @@ class Hook:
     An episode hook (``hooks:`` of the configuration) has no ``step``. With
     ``check_start: true`` its ``check_start(event: EpisodeStarting)`` returns None to let
     the episode start, or the reason (text) why not.
+
+    A class of your own without this base gets ``connect`` as an episode hook only; in a
+    policy node it has ``ctx.notify`` and ``ctx.request``.
     """
 
     link: HookLink = HookLink()
@@ -62,7 +67,7 @@ class Hook:
 
     def connect(self, link: HookLink) -> None:
         """Called before ``bind`` with what the hook sends its messages through."""
-        self.link = link
+        object.__setattr__(self, "link", link)  # of a frozen dataclass, too
 
     def bind(self, spec: HookSpec) -> None:
         """Raise ConfigError to refuse the node's configuration."""
@@ -110,7 +115,8 @@ class StepContext:
     and ``state`` its measured position. Arrays and observations are read-only.
     ``note`` accepts up to 16 small scalar fields, retained in this hook's stats: the
     status and the episode's record have the last value of each. Those the YAML declares
-    (``hooks[].record``) are recorded in every row, too.
+    (``hooks[].record``) are recorded in every row, too. ``notify`` tells the operator
+    something, ``request`` asks to stop the episode or to hand it to the leader.
     """
 
     source: Source
@@ -130,6 +136,7 @@ class StepContext:
     _writes: tuple[str, ...] = field(default=(), repr=False)
     _notes: dict[str, Scalar] = field(default_factory=dict, repr=False)
     _noted: dict[str, Scalar] = field(default_factory=dict, repr=False)  # in this step
+    _link: HookLink = field(default_factory=HookLink, repr=False)
 
     def index(self, name: str) -> int:
         return self.names.index(name)
@@ -170,11 +177,21 @@ class StepContext:
         self._notes.update(fields)
         self._noted.update(fields)
 
+    def notify(self, text: str, level: Level = "info") -> None:
+        """Show the operator `text`, as `HookLink.notify`."""
+        self._link.notify(text, level)
+
+    def request(self, command: Command, reason: str = "") -> None:
+        """Ask to stop the episode or for the operator's leader to take over, as
+        `HookLink.request`. This step's action is sent all the same."""
+        self._link.request(command, reason)
+
     def for_hook(
         self,
         requirements: Requirements,
         notes: dict[str, Scalar],
         noted: dict[str, Scalar] | None = None,
+        link: HookLink | None = None,
     ) -> StepContext:
         return replace(
             self,
@@ -182,6 +199,7 @@ class StepContext:
             _writes=requirements.writes,
             _notes=notes,
             _noted={} if noted is None else noted,
+            _link=HookLink() if link is None else link,
         )
 
 

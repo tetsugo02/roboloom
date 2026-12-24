@@ -37,6 +37,14 @@ The toggle shows the current state. Start (`start`) begins the episode with the 
   The order is `home`, then switch teleop on to align the arms if needed, then `start`.
 - An ESTOP or FAULT of a follower, or a follower going silent, also ends teleop. Switching to the leader again when available takes the joints over from there.
 
+## A takeover a hook asks for { #hook-takeover }
+
+<span class="status status--mock">Mock only</span>
+
+A [hook of the policy](hooks.md#requests) with `requests: [teleop]` can start the takeover itself, for example when it sees the grasp fail. It is the same intervention as with `t`: the joints hold until the leader reaches them, the commands carry `action.intervention` 1, and `p` hands back. The screen says which hook asked and why, and rings twice with `bell: true`. Stay at the leader while such a hook runs: the robot holds until you bring it there. `t` switches between the two: pressed after the hook has taken over, it hands the robot back to the policy. Look at `DRIVER:` before you press it.
+
+It is not available with `teleop_sync`, where a takeover moves the leader's arms: only you start one there.
+
 ## Sync the leader before pickup { #teleop-sync }
 
 <span class="status status--mock">Mock only</span>

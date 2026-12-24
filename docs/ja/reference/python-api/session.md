@@ -167,6 +167,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
   - `latest(name)`：起動のときに名前を渡したnodeの，最新の関節値や画像（[robotの状態をscriptから読む](#latest)）．<span class="status status--mock">模擬のみ</span>
   - `episode_id: int | None`：直近に成功した `start()` のcommand ID（読み取り専用）．初回の開始前は `None`．`stop()`・`save()`・`discard()` の後も参照できる．<span class="status status--mock">Mock only</span>
   - `roboloom.runtime.session.steps_done(status, episode=None) -> int`：取得した状態に含まれる最大の `step`．episode中に `episode=s.episode_id` を渡すと，IDが一致するnodeの報告だけを数える．一致する報告が届くまではゼロを返す．`episode` を省略すると全報告を対象とする．<span class="status status--mock">Mock only</span>
+  - `stop_request -> dict | None`：直近に始めたepisodeを終えるよう [hookが求めた](../../policy/hooks.md#requests) こと．`hook` と `reason` が入る．`record` は，そのとき自分でepisodeを終える．`label` や `keep` の中でも，理由をここで読める．`start` と `stop` の間を自分のloopで回すときは，これを確かめて `stop` を呼ぶ（ほかにepisodeを終えるものはない）．次の `start` まで残る．<span class="status status--mock">模擬のみ</span>
   - `reports()`：未読の報告．robot のmodeの変化など．
   - `failed_nodes() -> list[str]` は `dora.log` の改行まで揃った行から，異常終了した node ID を発生順に重複なく返します．追記した byte を読み，log が短くなったときや置き換わったときは先頭から読みます． <span class="status status--mock">模擬のみ</span>
 - commandが拒否されたとき（leader が揃っていないなど）は，`SessionError` になります．

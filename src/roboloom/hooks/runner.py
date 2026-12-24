@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from .config import BoundHook, record_column
-from .events import BARRIERS, EPISODE_EVENTS, EpisodeEnded, Event
+from .events import BARRIERS, EPISODE_EVENTS, EpisodeEnded, EpisodeStarted, Event
 from .types import Requirements, Scalar, StepContext
 
 log = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ class _Entry:
         event = delivery.event
         hook: Any = self.bound.hook
         if self.bound.link is not None and event.kind in EPISODE_EVENTS:
-            self.bound.link.episode = getattr(event, "episode_id", None)
+            self.bound.link.handling(event)
         if delivery.ask:
             delivery.refusal = _refusal(hook.check_start(event))
             return
@@ -276,7 +276,9 @@ class HookChain:
             if not callable(step) or ctx.source not in bound.requirements.sources:
                 continue
             noted: dict[str, Scalar] = {}
-            context = ctx.for_hook(bound.requirements, entry.stats.notes, noted)
+            context = ctx.for_hook(
+                bound.requirements, entry.stats.notes, noted, bound.link
+            )
             before = out.copy()
             t0 = time.perf_counter()
             acquired = False
@@ -338,11 +340,16 @@ class HookChain:
         """Queue for every event hook; barriers wait only for hooks with a step."""
         deliveries: list[tuple[_Entry, _Delivery]] = []
         for entry in self.entries:
+            link = entry.bound.link
+            if link is not None and isinstance(event, EpisodeStarted):
+                link.started(event.episode_id)
             if entry.thread is not None:
                 delivery = entry.put(
                     event, settle=settle if isinstance(event, EpisodeEnded) else None
                 )
                 deliveries.append((entry, delivery))
+            elif link is not None and event.kind in EPISODE_EVENTS:
+                link.handling(event)
         deadline = time.monotonic() + self.start_timeout_s
         for entry, delivery in deliveries:
             if event.kind not in BARRIERS or not callable(

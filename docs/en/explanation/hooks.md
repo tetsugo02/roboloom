@@ -48,6 +48,35 @@ A policy’s contributed hook can still share state with async `infer`, which is
 
 The columns of [`record`](../policy/hooks.md#record) depend on the YAML alone, like `action.filtered`: the recorder never imports a hook. The policy node sends the declared notes on an output of its own, after the commands, together with the sequence numbers of the commands made from that step. The recorder looks up the command each row records, so a row has the notes of its own command, also between two actions (interpolation) and when a command was dropped. Notes that do not reach the recorder in time leave `valid` at 0; they are never taken from another step. Commands and followers do not change.
 
+## Requests { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+sequenceDiagram
+    participant H as Hook
+    participant S as Session node
+    participant P as Policy node
+    participant O as Operator screen or Session
+    H->>S: teleop / stop, with the time it asked
+    Note over S: read the operator's commands first
+    alt ESTOP sent, episode over, or a newer command
+        S-->>O: refused, with the reason
+    else teleop
+        S->>P: teleop, as from the operator
+        S-->>O: who took over, and why
+    else stop
+        S-->>O: who asks, and why
+        O->>S: stop, then save or discard
+    end
+```
+
+A [request](../policy/hooks.md#requests) never changes the controller from inside the hook. It is a message that the node's loop sends after the commands of the period. The session node decides, because it alone sees every command of the operator in order. It reads them again after it has taken a request, so that a command given first also counts first; a tie goes to the operator. The policy node drops a hook's takeover that arrives after the episode has failed.
+
+A stop goes to the process that runs the episode. That process counts the time, saves and labels; if the session node stopped the recorder itself, it would go on waiting for an episode that is already over. Only an episode started from another terminal (`roboloom session start`) has no such process, and the session node stops it.
+
+Every policy node has the output for these messages, because the hooks a policy brings are known only once it is loaded. Without a message from a hook, nothing is sent on it.
+
 ## Episode hooks { #episode-hooks }
 
 <span class="status status--mock">Mock only</span>
@@ -58,7 +87,7 @@ flowchart LR
     SES -- control --> R[robot, policy, recorder]
     R -- reports, status --> SES
     SES -- "events, start?" --> H[hooks node: one thread per hook]
-    H -- "answer, record, notify" --> SES
+    H -- "answer, record, notify, request" --> SES
 ```
 
 The hooks of the [configuration](../data/episode-hooks.md) are not in the control loop. The session node knows every command and what the recorder answered, whatever controller drives, so it makes the events; a policy node knows neither the result of a save nor anything about collection. User code does not run in the session node itself, because that node forwards ESTOP.

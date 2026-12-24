@@ -48,6 +48,35 @@ policy 自身の hook と async `infer` が共有する state は hook worker �
 
 [`record`](../policy/hooks.md#record) の column は，`action.filtered` と同じく YAML だけで決まります．recorder は hook を import しません．policy node は，宣言された note を，その step から作った command の sequence number と一緒に，command の後に専用の output で送ります．recorder は行ごとに，記録する command の note を探します．そのため，action の間の補間中でも，command が捨てられたときでも，行にはその行の command の note が入ります．recorder に間に合わなかった note の行は `valid` が 0 になり，別の step の値を使うことはありません．command と follower の動作は変わりません．
 
+## Requests { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+sequenceDiagram
+    participant H as Hook
+    participant S as Session node
+    participant P as Policy node
+    participant O as 操作画面か Session
+    H->>S: teleop / stop（要求した時刻つき）
+    Note over S: 先に操作者の command を読む
+    alt ESTOP の後，episode の終わった後，より新しい command がある
+        S-->>O: 断った理由
+    else teleop
+        S->>P: 操作者のものと同じ teleop
+        S-->>O: 引き継がせた hook と理由
+    else stop
+        S-->>O: 要求した hook と理由
+        O->>S: stop，続けて保存か破棄
+    end
+```
+
+[要求](../policy/hooks.md#requests)が，hook の中から controller の状態を直接変えることはありません．要求は message になり，その周期の command の後に node の loop が送ります．判断するのは session node です．操作者の command をすべて順番に見ているのは，この node だけだからです．要求を受け取った後にもう一度操作者の command を読むので，先に出た command は先に効きます．同時なら操作者が優先です．episode が失敗した後に届いた hook の takeover は，policy node が捨てます．
+
+stop は，episode を動かしている process に伝えます．時間を数え，保存し，成否を付けるのはその process です．session node が recorder を直接止めると，その process は，もう終わった episode を待ち続けます．別の端末から始めた episode（`roboloom session start`）だけは，そのような process がないので，session node が止めます．
+
+policy が提供する hook は load するまで分からないので，この message の output はどの policy node にもあります．hook が何も言わなければ，何も送りません．
+
 ## episodeのhook { #episode-hooks }
 
 <span class="status status--mock">Mock only</span>
@@ -58,7 +87,7 @@ flowchart LR
     SES -- control --> R[robot, policy, recorder]
     R -- reports, status --> SES
     SES -- "events, start?" --> H[hooks node: one thread per hook]
-    H -- "answer, record, notify" --> SES
+    H -- "answer, record, notify, request" --> SES
 ```
 
 [設定](../data/episode-hooks.md) に書くhookは，制御loopの中にはありません．session nodeは，どのcontrollerが動かしていても，すべてのcommandとrecorderの返事を知っているので，eventはここで作ります．policy nodeは，保存の結果も，収集のことも知りません．自作のcodeをsession nodeの中で動かさないのは，このnodeがESTOPを中継するからです．

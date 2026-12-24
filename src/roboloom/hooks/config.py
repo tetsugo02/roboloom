@@ -11,8 +11,8 @@ from typing import Any
 from ..core.checks import positive, unknown_keys
 from ..core.registry import load_reference
 from ..errors import ConfigError
-from .link import HookLink
-from .types import HOOKS_API, HookSpec, Requirements
+from .link import COMMANDS, HookLink
+from .types import HOOKS_API, Hook, HookSpec, Requirements
 
 log = logging.getLogger(__name__)
 ON_ERROR = {
@@ -31,9 +31,10 @@ KEYS = (
     "budget_ms",
     "name",
     "record",
+    "requests",
 )
 # of the episode hooks (`hooks:` of the configuration), which get events and no commands
-EPISODE_KEYS = ("factory", "kwargs", "name", "check_start", "timeout_s")
+EPISODE_KEYS = ("factory", "kwargs", "name", "check_start", "timeout_s", "requests")
 CHECK_TIMEOUT_S = 5.0
 RECORD_DTYPES = ("float32", "int64")
 MAX_RECORDED = 16  # as many as `StepContext.note` takes
@@ -50,6 +51,21 @@ def _names(raw: object, where: str, allowed: set[str] | None = None) -> tuple[st
             f"{where}: names must be unique and from {sorted(allowed or [])}"
         )
     return tuple(raw)
+
+
+def _requests(raw: object, where: str) -> tuple[str, ...]:
+    return _names(raw, f"{where}.requests", set(COMMANDS))
+
+
+def refuse_teleop_sync(requests: Sequence[str], where: str) -> None:
+    """A hook may not start a takeover in which the leader moves by its motors: nobody at
+    the leader would have asked for that."""
+    if "teleop" in requests:
+        raise ConfigError(
+            f"{where}: requests: [teleop] is not available with teleop_sync, which moves "
+            "the leader at a takeover: only the operator starts one there. Tell the "
+            "operator with notify instead, or ask for stop"
+        )
 
 
 def _error(raw: object, where: str) -> None:
@@ -104,10 +120,16 @@ class HookEntry:
     budget_ms: float | None = None
     name: str | None = None
     record: Mapping[str, str] = field(default_factory=dict)  # note -> dtype
+    requests: tuple[str, ...] = ()  # what it may ask the session for
 
 
 def parse_hooks(
-    raw: object, names: Sequence[str], *, teleop: bool = False, backend: str = "process"
+    raw: object,
+    names: Sequence[str],
+    *,
+    teleop: bool = False,
+    backend: str = "process",
+    teleop_sync: bool = False,
 ) -> tuple[HookEntry, ...]:
     """Parse a policy node's hooks without importing factories or the policy."""
     if not isinstance(raw, list):
@@ -168,6 +190,15 @@ def parse_hooks(
                     "too, and both record notes; their columns need names of their own"
                 )
             recording[name] = i
+        requests = _requests(entry.get("requests", []), where)
+        if requests and factory is None and backend == "server":
+            raise ConfigError(
+                f"{where}: from: policy with requests requires backend: process"
+            )
+        if "teleop" in requests and not teleop:
+            raise ConfigError(f"{where}: requests: [teleop] requires teleop:")
+        if teleop_sync:
+            refuse_teleop_sync(requests, where)
         out.append(
             HookEntry(
                 factory,
@@ -178,6 +209,7 @@ def parse_hooks(
                 budget,
                 name,
                 record,
+                requests,
             )
         )
     return tuple(out)
@@ -224,6 +256,7 @@ def parse_episode_hooks(raw: object, where: str) -> list[dict[str, Any]]:
                 "timeout_s": _budget(
                     entry.get("timeout_s", CHECK_TIMEOUT_S), f"{at}.timeout_s"
                 ),
+                "requests": list(_requests(entry.get("requests", []), at)),
             }
         )
     return out
@@ -247,10 +280,22 @@ def _steps(hook: object) -> bool:
     return callable(getattr(hook, "step", None))
 
 
+Connect = Callable[[str, Sequence[str]], HookLink]  # a hook's name, its `requests`
+
+
+def _check_requests(hook: str, wanted: Sequence[str], allowed: Sequence[str]) -> None:
+    _names(wanted, f"hook {hook}: requests", set(COMMANDS))
+    if missing := [command for command in wanted if command not in allowed]:
+        raise ConfigError(
+            f"hook {hook}: it asks for {', '.join(missing)}, which its entry in the YAML "
+            f"does not allow; add requests: [{', '.join(wanted)}] there"
+        )
+
+
 def build_episode_hooks(
     entries: Sequence[Mapping[str, Any]],
     spec: HookSpec,
-    connect: Callable[[str], HookLink],
+    connect: Connect,
     search: Sequence[str] = (),
 ) -> list[BoundHook]:
     """Build the hooks of `parse_episode_hooks`, in order. `connect` makes a hook's link."""
@@ -277,6 +322,8 @@ def build_episode_hooks(
                     f"hook {name}: requires {req}; an episode hook gets API {HOOKS_API} "
                     "and neither observations nor commands"
                 )
+            allowed = entry.get("requests", ())
+            _check_requests(name, req.requests, allowed)
             asked = callable(getattr(hook, "check_start", None))
             if entry["check_start"] and not asked:
                 raise ConfigError(f"hook {name}: check_start: true, but it has none")
@@ -286,7 +333,7 @@ def build_episode_hooks(
                     "say check_start: true",
                     name,
                 )
-            link = connect(name)
+            link = connect(name, allowed)
             for method, argument in (("connect", link), ("bind", spec)):
                 if callable(call := getattr(hook, method, None)):
                     call(argument)
@@ -315,8 +362,10 @@ def build_hooks(
     policy_hooks: Sequence[object],
     spec: HookSpec,
     search: Sequence[str] = (),
+    connect: Connect | None = None,
 ) -> list[BoundHook]:
-    """Build and bind hooks in YAML order, checking every write claim."""
+    """Build and bind hooks in YAML order, checking every write claim. `connect` makes a
+    hook's link; without it what the hooks send goes nowhere."""
     pending: list[tuple[object, HookEntry | None]] = []
     owned = {id(h): h for h in policy_hooks}
     result: list[BoundHook] = []
@@ -361,6 +410,7 @@ def build_hooks(
                 _error(req.on_error, "hook on_error")
             if req.budget_ms is not None:
                 _budget(req.budget_ms, "hook budget_ms")
+            _names(req.requests, "hook requests", set(COMMANDS))
             declarations.append(req)
         missing = tuple(
             dict.fromkeys(
@@ -370,10 +420,20 @@ def build_hooks(
                 for name in req.writes
             )
         )
-        if missing:
+        asking = tuple(
+            dict.fromkeys(
+                command
+                for (_, entry), req in zip(pending, declarations, strict=True)
+                if entry is None
+                for command in req.requests
+            )
+        )
+        if missing or asking:
             raise ConfigError(
-                "policy hooks that write require these exact YAML lines under hooks:\n"
-                "- from: policy\n  writes: [" + ", ".join(missing) + "]"
+                f"policy hooks that {'write' if missing else 'ask for something'} require "
+                "these exact YAML lines under hooks:\n- from: policy"
+                + (f"\n  writes: [{', '.join(missing)}]" if missing else "")
+                + (f"\n  requests: [{', '.join(asking)}]" if asking else "")
             )
         for i, ((hook, entry), req) in enumerate(
             zip(pending, declarations, strict=True)
@@ -404,11 +464,21 @@ def build_hooks(
             )
             req = replace(req, sources=sources, on_error=on_error, budget_ms=budget)
             name = entry.name if entry and entry.name else f"{type(hook).__name__}:{i}"
+            allowed = entry.requests if entry else ()
+            _check_requests(name, req.requests, allowed)
+            link = (
+                HookLink(name, None, allowed)
+                if connect is None
+                else connect(name, allowed)
+            )
+            # not of another class, whose `connect` may be something of its own
+            if isinstance(hook, Hook):
+                hook.connect(link)
             bind = getattr(hook, "bind", None)
             if callable(bind):
                 bind(spec)
             record = entry.record if entry and _steps(hook) else {}
-            result.append(BoundHook(hook, name, req, record))
+            result.append(BoundHook(hook, name, req, record, link))
     except BaseException:
         _close_all(owned.values())
         raise

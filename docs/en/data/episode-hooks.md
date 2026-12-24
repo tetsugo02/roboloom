@@ -97,9 +97,13 @@ With `check_start: true`, the session asks the hook after its own checks and bef
 - A discarded episode has no record. For a run that ended early, the values recorded before the discard are kept.
 - All values of an episode together take at most 2048 bytes as JSON. What does not fit is left out, with a note; the episode is saved all the same.
 
-`self.link.notify(text, level)` shows a line to the operator.
+## 6. Tell the operator or end the episode { #requests }
 
-## 6. Try it without the robot { #verify }
+`self.link.notify(text, level)` shows a line to the operator, and rings with [`bell: true`](../reference/operator-screen.md#bell).
+
+<span class="status status--mock">Mock only</span> With `requests: [stop]` in its YAML entry, a hook can end the running episode: `self.link.request("stop", "the door is open")`, for example from a thread that watches a sensor of its own. That is the episode running when the thread asks, also while the hook still works on events of the one before. The episode is then saved, or left for you to decide, as when its time is up. `requests: [teleop]` with `self.link.request("teleop", reason)` hands a policy's episode to the leader; in collection the leader drives already, so it is refused there. The rules are those of [a policy's hook](../policy/hooks.md#requests).
+
+## 7. Try it without the robot { #verify }
 
 1. `roboloom validate <robot> --mock` checks the file and imports the hooks.
 2. `roboloom record <robot> --mock --task "test" --seconds 3 --episodes 2 --plain` runs them.

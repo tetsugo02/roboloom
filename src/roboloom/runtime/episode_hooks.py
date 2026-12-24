@@ -30,6 +30,7 @@ from ..hooks.config import BoundHook, build_episode_hooks
 from ..hooks.events import EpisodeStarting, Event, episode_event
 from ..hooks.link import HookOutbox
 from ..recording.schema import state_names
+from . import hook_requests
 from .events import _decode_event, _events, _send
 from .flow import HOOK_REQUEST, HOOKS
 from .session_hooks import CLOSING, DRAIN_S, START_CHECK
@@ -197,8 +198,8 @@ def run(node, cfg: RobotConfig) -> None:
     hooks = EpisodeHooks(cfg)
 
     def send() -> None:
-        for message in hooks.outbox.take():
-            _send(node, HOOK_REQUEST, publisher.make(HOOK_REQUEST, message))
+        for message in hook_requests.messages(publisher, hooks.outbox):
+            _send(node, HOOK_REQUEST, message)
 
     def take(node):  # sooner while a start waits for the answer
         return _decode_event(node.next(timeout=0.01 if hooks.asking else 0.1))

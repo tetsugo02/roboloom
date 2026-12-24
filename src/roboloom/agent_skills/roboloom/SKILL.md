@@ -88,6 +88,7 @@ outdated, run `uv run roboloom skills install --force`.
 | Sync an actuated leader before policy takeover (`teleop_sync`) | Mock only | [policy.md](references/policy.md#leader-sync) |
 | Local hooks of a policy (`hooks:`), what each did in the episode's record, notes as dataset columns (`hooks[].record`) | Mock only | [policy.md](references/policy.md#local-hooks-mock-only) |
 | Episode hooks in collection and inference (`hooks:` of the configuration): events of start, end, save and discard, a check before the start, values in the record | Mock only | [recording.md](references/recording.md#episode-hooks-mock-only) |
+| Hooks that tell the operator, hand over to the leader or end the episode (`ctx.notify`, `ctx.request`, `hooks[].requests`), `Session.stop_request` | Mock only | [policy.md](references/policy.md#local-hooks-mock-only) |
 | Checking a policy and its hooks on a recorded episode (`roboloom check-policy`) | Mock only | [policy.md](references/policy.md#checking-on-a-recording) |
 | LeRobot checkpoints (`roboloom.policy.lerobot:load`), `lerobot-train` | Mock only (PiPER + Pika) | [policy.md](references/policy.md) |
 | Background episode saving in the dora dataflow (`background_save`, `max_pending_saves`) | Mock only | [recording.md](references/recording.md#background-saving) |

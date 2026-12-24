@@ -115,6 +115,7 @@
       heading_level: 3
       members:
         - notify
+        - request
         - record
 
 ::: roboloom.hooks.StepContext

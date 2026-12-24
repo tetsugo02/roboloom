@@ -34,6 +34,16 @@ def command_output(follower: str) -> str:
     return f"command_{follower}"
 
 
+def hook_nodes(cfg: RobotConfig) -> list[str]:
+    """The nodes whose hooks can send the session something (`HOOK_REQUEST`)."""
+    policies = [
+        name
+        for name, c in cfg.controllers.items()
+        if isinstance(c, PolicyController) and c.may_ask
+    ]
+    return [*policies, *([HOOKS] if cfg.hooks else [])]
+
+
 def timer(rate_hz: float, name: str) -> str:
     """The dora timer that ticks `name` at `rate_hz`. dora takes a whole number of Hz or
     of milliseconds per tick; any other rate is refused (it used to be cut to whole Hz
@@ -182,6 +192,7 @@ def _robot_flow(cfg: RobotConfig) -> dict:
     ]
 
     noting = hook_columns(cfg)  # the controllers whose hooks record notes
+    asking = hook_nodes(cfg)
     for name, c in cfg.controllers.items():
         inputs: dict[str, object] = {
             **{f"{STATE_PREFIX}{f}": f"{f}/state" for f in c.followers},
@@ -200,6 +211,8 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         outputs.extend(sync_outputs.get(name, {}).values())
         if name in noting:
             outputs.append(HOOK_VALUES)
+        if name in asking:
+            outputs.append(HOOK_REQUEST)
         # a policy runs at its command rate (rate_hz * interpolation_multiplier)
         nodes.append(node(name, inputs, outputs, c.command_hz))
         if c.command_hz is not None and not isinstance(c, PolicyController):
@@ -301,16 +314,18 @@ def _robot_flow(cfg: RobotConfig) -> dict:
             )
         )
     session_outputs = ["control"]
-    requests: dict[str, dict] = {}
     if cfg.hooks:
         session_outputs.append(SESSION_EVENTS)
         events = {"source": f"session/{SESSION_EVENTS}", "queue_size": HOOK_QUEUE}
         # no `session` input: it ends after the last events, which come after `quit`
         nodes.append(node(HOOKS, {"event": events}, [HOOK_REQUEST, "status"]))
-        requests[f"{REQUEST_PREFIX}{HOOKS}"] = {
-            "source": f"{HOOKS}/{HOOK_REQUEST}",
+    requests = {
+        f"{REQUEST_PREFIX}{name}": {
+            "source": f"{name}/{HOOK_REQUEST}",
             "queue_size": HOOK_QUEUE,
         }
+        for name in asking
+    }
     statuses = {
         f"{name}{STATUS_SUFFIX}": {
             "source": f"{name}/status",

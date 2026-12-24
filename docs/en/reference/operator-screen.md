@@ -179,14 +179,14 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 
 | Bells | When |
 | --- | --- |
-| 1 | An episode started, or ended: its time or steps are over, or it was stopped |
-| 2 | An episode ended with quality warnings, a start was refused, or the robot did not get ready for the next episode (e.g. the move home failed) |
-| 3 | A save failed, also in the background; a node, a controller or the policy failed or stopped by itself during an episode; `ESTOP` or `FAULT` |
+| 1 | An episode started, or ended: its time or steps are over, or it was stopped, also by a hook. A hook says something (`notify`), or asks in vain because of `ESTOP`, a newer command of yours or a leader that drives already |
+| 2 | An episode ended with quality warnings, a start was refused, or the robot did not get ready for the next episode (e.g. the move home failed). A [hook](../policy/hooks.md#requests) warns, hands over to the leader, or is refused for any other reason |
+| 3 | A save failed, also in the background; a node, a controller or the policy failed or stopped by itself during an episode; `ESTOP` or `FAULT`; a hook reports an error |
 
 | Item | Behavior |
 | --- | --- |
 | Several at once | One after the other with a pause between them, a failure first. The same signal again within 1 s is not repeated |
-| No bell | Discard, refusals other than that of a start, `--plain`, and `tune-gravity`. A start, stop or save sent from another terminal ([`roboloom session`](cli.md#session)) rings only when the save fails |
+| No bell | Discard, other refused operations of yours, `--plain`, and `tune-gravity`. A start, stop or save sent from another terminal ([`roboloom session`](cli.md#session)) rings only when the save fails |
 | Terminal | The terminal you sit at rings, also over SSH. Its settings can mute the bell or show it instead, and so can tmux (`bell-action`, `visual-bell`). Try it with `printf '\a'` in the same terminal |
 
 ## Operations { #operations }

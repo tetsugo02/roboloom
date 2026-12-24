@@ -128,7 +128,9 @@ streaming_encoding: false
   `meta/roboloom_episodes.jsonl`: `episode`,
   `saved`, `task`, `frames`, `metrics`, `controllers` (each controller's status when
   `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`, `hooks`), `label` (`success` /
-  `failure` / null), `note` and `fields`. Set the verdict when saving (`save(label=...)`,
+  `failure` / null), `note`, `fields` and `requests` (what hooks asked for with
+  `ctx.request`: `t_s`, `hook`, `command`, `reason`, `accepted`, `refused`; absent without any,
+  Mock only). Set the verdict when saving (`save(label=...)`,
   `record(..., label=...)`, typed `save success`) or afterwards with
   `roboloom label [robot] <episode|last> success|failure` (appends a line; later lines win;
   in Python `episodes.label(root, episodes.last(root), "success")`).
@@ -144,7 +146,8 @@ streaming_encoding: false
 - A run that ended early (ESTOP, FAULT, a failed policy, controller or node, Ctrl-C) is
   discarded, and its outcome is appended to **another file**, `meta/roboloom_aborted.jsonl`
   (Mock only): `aborted` (when), `ended` (`estop` / `fault` / `policy` / `controller` /
-  `node` / `interrupt`), `node`, `reason`, `task`, `frames`, `controllers` and `fields`. It
+  `node` / `interrupt`), `node`, `reason`, `task`, `frames`, `controllers`, `fields` and
+  `requests`. It
   has no `episode`: the run has no index in the dataset. `roboloom record`, `infer` with a
   task and `Session.record` write it. An episode the operator discards or `keep` rejects,
   quitting, an error of `on_tick` and a policy that refused the start (raised before its
@@ -221,6 +224,10 @@ class Bench(Hook):
   has every node's status fields. A newer command cancels a start that waits.
 - The dataset keeps a copy of `nodes/hooks.yaml`: read tokens and webhook URLs from
   environment variables, not from `kwargs`.
+- `link.notify(text, level="info")` tells the operator (and rings with `bell: true`).
+  `link.request("stop", reason)` ends the running episode as at its time limit, with
+  `requests: [stop]` in the YAML entry; `teleop` only makes sense with a policy
+  ([policy.md](policy.md#local-hooks-mock-only)).
 - `link.record(name=value)` belongs to the episode of the event being handled. Values given
   with the save win over the same names. 2048 bytes per episode; a discarded episode has none.
 - Handler errors never stop an episode: `hooks.log`, and `errors`/`last_error` in the node's

@@ -37,6 +37,14 @@ teleop: [controller.yaml]   # the controller the leader drives through (next to 
   手順は，`home` → 必要なら teleop をオンにして腕を開始姿勢へ → `start` です．
 - follower が ESTOP・FAULT になったときや信号が途絶えたときは，teleop も止まります．操作可能になってから再び leader に切り替えると，その時点から関節ごとにつかまえ直します．
 
+## hookが求める介入 { #hook-takeover }
+
+<span class="status status--mock">Mock only</span>
+
+`requests: [teleop]` を付けた [方策のhook](hooks.md#requests) は，把持の失敗を見つけたときなどに，自分から介入を始められます．`t` を押したときと同じ介入です．関節はleaderが届くまで止まり，指令の `action.intervention` は1になり，`p` で方策に戻せます．画面に，求めたhookの名前と理由が出ます．`bell: true` なら2回鳴ります．followerは，leaderを今の姿勢に合わせるまで止まっています．このようなhookを動かす間は，leaderのそばにいてください．`t` は方策とleaderの切り替えなので，hookが引き継いだ後に押すと，方策に戻ります．押す前に `DRIVER:` の表示を確かめてください．
+
+`teleop_sync` を使う設定では利用できません．切り替えるとleaderの腕が動くので，始められるのは操作者だけです．
+
 ## pickup の前に leader を同期する { #teleop-sync }
 
 <span class="status status--mock">Mock only</span>

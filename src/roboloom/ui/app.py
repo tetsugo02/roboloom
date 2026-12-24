@@ -203,7 +203,13 @@ _ACTIONS = {
 
 # bells of each signal, the time between two of them (at once they sound as one), the
 # pause before the next signal's, and how soon the same signal counts as told already
-_BELLS: dict[SignalKind, int] = {"start": 1, "end": 1, "warning": 2, "failure": 3}
+_BELLS: dict[SignalKind, int] = {
+    "start": 1,
+    "end": 1,
+    "notice": 1,
+    "warning": 2,
+    "failure": 3,
+}
 BELL_S, NEXT_SIGNAL_S, SAME_SIGNAL_S = 0.25, 0.8, 1.0
 
 _TOGGLE_COMMANDS = ("teleop", "stop_teleop", "policy")

@@ -179,14 +179,14 @@ keys:
 
 | 回数 | 場面 |
 | --- | --- |
-| 1 | episode が始まった．または，時間・step 数・停止の操作で終わった |
-| 2 | 品質の警告がある状態で episode が終わった．開始を断られた．次の episode の準備ができなかった（開始姿勢へ戻れなかったなど） |
-| 3 | 保存に失敗した（background での保存を含む）．episode 中に node・controller・方策が失敗したか，ひとりでに止まった．`ESTOP` か `FAULT` になった |
+| 1 | episode が始まった．または，時間・step 数・停止の操作・hook の要求で終わった．hook からの知らせ（`notify`）．hook の要求が，`ESTOP`，より新しい自分の操作，またはすでに leader が動かしていることを理由に断られた |
+| 2 | 品質の警告がある状態で episode が終わった．開始を断られた．次の episode の準備ができなかった（開始姿勢へ戻れなかったなど）．[hook](../policy/hooks.md#requests) が警告した，leader に引き継がせた，またはほかの理由で要求を断られた |
+| 3 | 保存に失敗した（background での保存を含む）．episode 中に node・controller・方策が失敗したか，ひとりでに止まった．`ESTOP` か `FAULT` になった．hook が error を知らせた |
 
 | 項目 | 動作 |
 | --- | --- |
 | 続けて起きたとき | 間を空けて順に鳴らす．失敗は先に鳴らす．同じ知らせは，1秒以内なら繰り返さない |
-| 鳴らない場面 | Discard，開始のほかの操作を断られたとき，`--plain`，`tune-gravity`．別の端末から送った開始・停止・保存（[`roboloom session`](cli.md#session)）では，保存に失敗したときだけ鳴る |
+| 鳴らない場面 | Discard，開始のほかの自分の操作を断られたとき，`--plain`，`tune-gravity`．別の端末から送った開始・停止・保存（[`roboloom session`](cli.md#session)）では，保存に失敗したときだけ鳴る |
 | 端末 | SSH 越しでも，手元の端末が鳴る．端末の設定によっては，鳴らないか，画面の点滅に置き換わる．tmux でも変えられる（`bell-action`・`visual-bell`）．同じ端末で `printf '\a'` を実行すると確かめられる |
 
 ## Operations { #operations }

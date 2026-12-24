@@ -400,6 +400,7 @@ class Session:
     _stop_ns: int | None = None
     # the streams `latest` reads, as given to `launch(latest=[...])`
     _latest_names: tuple[str, ...] = ()
+    _asked_to_stop: dict | None = None  # the last `hook_request` to stop, see `poll`
 
     def __init__(
         self,
@@ -822,6 +823,23 @@ class Session:
         return self._episode_id
 
     @property
+    def stop_request(self) -> dict | None:
+        """A hook asked to end the episode started last (`requests: [stop]`):
+        `{"command": "stop", "hook": <its name>, "reason": ..., "episode": <episode_id>}`,
+        else None. `record` and the operator screen then end the episode as when its time
+        is up. A script with a loop of its own reads this in it and calls `stop`; nothing
+        else ends the episode. It stays until the next `start`."""
+        self.poll()
+        return self._stop_request()
+
+    def _stop_request(self) -> dict | None:
+        """`stop_request` without reading new reports, which calls the listeners."""
+        asked = self._asked_to_stop
+        if asked is None or self._episode_id is None:
+            return None
+        return asked if asked["episode"] == self._episode_id else None
+
+    @property
     def pending_saves(self) -> int:
         """Queued and in-progress saves, as last reported by the recorder."""
         return int(
@@ -859,6 +877,8 @@ class Session:
             self._reports += new
             notifications = []
             for report in new:
+                if "hook_request" in report:
+                    self._asked_to_stop = report["hook_request"]
                 result = self._track_save(report)
                 if report.get("command") == "saved" and "error" in report:
                     message = self._save_failure_message(report)
@@ -1752,7 +1772,8 @@ class Session:
         `task` is a string or a function of `EpisodeInfo`. `on_tick(status)` is called
         every `tick_s` while recording; when it returns True, the episode ends there and
         is kept, labelled and saved as when its time is up. Any other value goes on
-        recording. Ctrl-C sends ESTOP before discarding the
+        recording. A hook that asks to stop ends it in the same way (`stop_request`).
+        Ctrl-C sends ESTOP before discarding the
         episode and raises KeyboardInterrupt. A recording error also discards the
         episode. A controller failure, unexpected policy stop, or follower latch
         discards the episode and raises `EpisodeFailed`.
@@ -1800,6 +1821,8 @@ class Session:
                     # True itself (or numpy's): a count or an object is no decision
                     if isinstance(ended, bool | np.bool_) and ended:
                         break
+                if self.stop_request is not None:
+                    break
                 if (
                     steps is not None
                     and steps_done(status, episode=self.episode_id) >= steps

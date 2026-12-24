@@ -480,6 +480,11 @@ class _ServerHooks:
                 raise ConfigError(
                     "remote event hooks must use API 1 and have no writes"
                 )
+            if req.requests:  # it would ask in vain
+                raise ConfigError(
+                    f"remote event hooks cannot ask for {', '.join(req.requests)}: use a "
+                    "local hooks: factory or backend: process"
+                )
             if not set(req.observe) <= set(spec.observation):
                 raise ConfigError(
                     "remote hook observe keys are not in the policy observation"

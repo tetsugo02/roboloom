@@ -27,7 +27,7 @@ from .core.source import Recordable, Source
 from .errors import ConfigError
 from .estimators import ESTIMATORS
 from .estimators.base import Estimator
-from .hooks.config import parse_episode_hooks
+from .hooks.config import parse_episode_hooks, refuse_teleop_sync
 from .inputs import INPUTS
 from .inputs.base import InputDevice
 from .loaded import loaded_settings
@@ -1333,7 +1333,7 @@ def parse_config(tree: dict) -> RobotConfig:
         },
         quality=_quality(tree["recorder"].get("quality") or {}),
         viewer=viewer,
-        hooks=_episode_hooks(tree),
+        hooks=_episode_hooks(tree, controllers),
         mode=e["mode"],
         path=tree["path"],
         options=tuple(tree.get("options", ())),
@@ -1402,14 +1402,20 @@ def _quality(cfg: dict) -> dict:
     return {k: float(v) for k, v in cfg.items()}
 
 
-def _episode_hooks(tree: dict) -> list[dict[str, Any]] | None:
+def _episode_hooks(
+    tree: dict, controllers: Mapping[str, Controller]
+) -> list[dict[str, Any]] | None:
     """The hooks of the `hooks` node file, checked; None without any."""
     settings = tree.get("hooks")
     if settings is None:
         return None
     where = settings.get("__file__", tree["path"])
     unknown_keys(settings, ("hooks",), where)
-    return parse_episode_hooks(settings.get("hooks"), where) or None
+    hooks = parse_episode_hooks(settings.get("hooks"), where)
+    if any(getattr(c, "teleop_sync", None) is not None for c in controllers.values()):
+        for i, hook in enumerate(hooks):
+            refuse_teleop_sync(hook["requests"], f"{where}: hooks[{i}]")
+    return hooks or None
 
 
 def _viewer(tree: dict) -> dict | None:

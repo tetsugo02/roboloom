@@ -123,7 +123,56 @@ hooks:
 - The columns belong to the dataset's layout. A dataset recorded without them cannot be continued: give the episodes another dataset (`dataset:` of the [experiment file](../reference/configuration/index.md#experiments) or of the option).
 - A policy trained on the dataset does not get these columns as input.
 
-## 5. Check the mock run { #verify }
+## 5. Tell the operator, hand over or end the episode { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```python
+# .roboloom/<robot>/slip_alarm.py
+import numpy as np
+
+from roboloom.hooks import Hook, Requirements, StepContext
+
+
+class SlipAlarm(Hook):
+    """Mock demonstration: the gripper closed further than the object allows."""
+
+    def __init__(self, joint: str, closed: float):
+        self.joint, self.closed = joint, closed
+
+    def requirements(self) -> Requirements:
+        return Requirements(requests=("teleop",))
+
+    def step(self, action: np.ndarray, ctx: StepContext) -> None:
+        if ctx.state[ctx.index(self.joint)] < self.closed:
+            ctx.notify("the gripper is empty", "warn")
+            ctx.request("teleop", "the object slipped")
+```
+
+```yaml
+hooks:
+  - factory: slip_alarm:SlipAlarm
+    kwargs: {joint: follower.r_arm_grip, closed: 1700}
+    name: slip_alarm
+    requests: [teleop]    # and / or stop
+```
+
+| Call | What happens | Permission |
+| --- | --- | --- |
+| `ctx.notify(text, level="info")` | The operator reads `<hook>: <text>`, on the screen and with `--plain`. With [`bell: true`](../reference/operator-screen.md#bell) it rings: once for `info`, twice for `warn`, three times for `error` | None |
+| `ctx.request("teleop", reason)` | The leader takes over, as when the operator presses `t` ([an intervention](intervention.md#hook-takeover)) | `requests: [teleop]` |
+| `ctx.request("stop", reason)` | The episode ends as when its time is up, and is saved or left for you to decide as usual | `requests: [stop]` |
+
+- `requests` in the YAML decides. A hook that names in `Requirements.requests` what its entry does not allow is refused at load; one that asks without permission is refused when it asks. For a hook the policy brings, write the `- from: policy` entry with `requests`.
+- A request passes the same checks as the operator's command: `teleop` needs `teleop:` in the policy YAML, and is refused while a follower is in FAULT or ESTOP. What the operator does comes first. A request older than their last command, after ESTOP or after the end of its episode has no effect.
+- The answer is shown, and kept under `requests` in the [episode's record](../data/recording.md#episode-records), also when it is no.
+- You may call both in every step. A request counts once until the control changes (a takeover or a handback) or the next episode starts, so a hook that goes on asking takes over again after a handback. The same text is shown again after 5 s, and at most 5 texts of a level in 5 s.
+- The action of the step is sent all the same. To keep the gripper closed until the leader has it, change the action as well (`writes`).
+- `requests: [teleop]` is refused together with [`teleop_sync`](intervention.md#teleop-sync): the leader's arms would move by their motors although nobody pressed anything. Use `notify`, and press `t` yourself.
+- Outside `step`, in an event handler or a thread of your own, use `self.link.notify(...)` and `self.link.request(...)`. This needs the base class `Hook`.
+- Hooks on a [policy server](remote.md#hooks) cannot reach the session: name them in `hooks:` of the policy node.
+
+## 6. Check the mock run { #verify }
 
 1. Validate the configuration with `roboloom validate <robot> --with policy --with policy_teleop --mock`.
 2. Launch a mock policy episode and try takeover and handback. Steps run only during an episode; plain joint teleop/record nodes keep hooks disabled.

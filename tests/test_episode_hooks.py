@@ -143,7 +143,13 @@ def test_episode_hooks_are_read_with_their_defaults(project, tmp_path):
     entry = {"factory": "diary:Diary", "kwargs": {"path": "x"}}
     cfg = load_config(with_hooks(project, entry), options=[])
     assert cfg.hooks == [
-        {**entry, "name": None, "check_start": False, "timeout_s": 5.0}
+        {
+            **entry,
+            "name": None,
+            "check_start": False,
+            "timeout_s": 5.0,
+            "requests": [],
+        }
     ]
     # what the configuration says of them is kept with the dataset
     assert manifest.snapshot(cfg)["hooks"]["hooks"] == [entry]
@@ -940,7 +946,8 @@ def test_a_hook_tells_the_operator(tmp_path, monkeypatch, cfg):
         cfg,
         (b"", from_hooks("hook_request", **message, text="grip worn", level="warn")),
     )
-    assert reports == [{"note": "diary: grip worn", "level": "warn"}]
+    said = {"note": "diary: grip worn", "level": "warn", "hook": "diary"}
+    assert reports == [said]
 
 
 # -- what a hook sends -------------------------------------------------------------------
@@ -977,7 +984,7 @@ def test_the_link_refuses_what_cannot_be_kept():
         link.record({"cup": "red"})
     with pytest.raises(ValueError, match="level"):
         link.notify("x", "loud")
-    # outside a dataflow, e.g. in `roboloom check-policy`, it goes nowhere
+    # without a session, e.g. on a policy server, it goes nowhere
     Hook().link.record(grip=1)
     HookLink().notify("hello")
 

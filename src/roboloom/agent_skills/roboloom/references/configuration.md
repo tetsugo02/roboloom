@@ -296,10 +296,11 @@ Only policy controllers accept `hooks:` (list, default []). See
 one of factory/module:callable or from/policy, plus kwargs (factories only), writes
 (unique follower.joint limit), sources (may narrow policy/teleop), on_error
 (fail/hold/pass), budget_ms (positive finite, ms), name, record (note -> float32/int64, at
-most 16, needs name; adds dataset columns). Policy slots occur at most once.
+most 16, needs name; adds dataset columns), requests (`teleop`, `stop`: what the hook may ask
+the session for; `teleop` needs `teleop:` and is refused with `teleop_sync`). Policy slots occur at most once.
 Factory/policy-declared writes must fit the YAML claim. Writing policy hooks without a
 slot refuse load with the exact two YAML lines to add. sources: [teleop] requires teleop:.
-from: policy with writes + backend: server is refused before connecting.
+from: policy with writes or requests + backend: server is refused before connecting.
 
 ## Episode hooks (mock only)
 
@@ -316,6 +317,7 @@ hooks:
     name: bench               # default Class:index; unique
     check_start: true         # default false: ask before each start and wait
     timeout_s: 5              # default 5; only with check_start
+    requests: [stop]          # default []: may end the episode (link.request)
 ```
 
 - Policy-hook keys (`from`, `writes`, `sources`, `on_error`, `budget_ms`, `record`) and hooks

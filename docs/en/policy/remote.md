@@ -76,7 +76,7 @@ To correct the policy's code or to serve another checkpoint, restart only the se
 
 <span class="status status--mock">Mock only</span>
 
-At connect, `capabilities` replies with `{"protocol": 2, "events": [...], "step_hooks": [...], "describe": true}`. Older servers that reject the call contribute no events. Nonempty `step_hooks` refuse loading: move the hook to `hooks:` using a local factory or select `backend: process`. A `from: policy` claim with nonempty `writes` and `backend: server` is refused at configuration load.
+At connect, `capabilities` replies with `{"protocol": 2, "events": [...], "step_hooks": [...], "describe": true}`. Older servers that reject the call contribute no events. Nonempty `step_hooks` refuse loading: move the hook to `hooks:` using a local factory or select `backend: process`. A `from: policy` claim with nonempty `writes` or `requests` and `backend: server` is refused at configuration load: hooks on the server get events, but cannot change commands or [ask the session for anything](hooks.md#requests).
 
 When the server advertises `describe`, the node asks it for the served policy's optional `describe()` after binding. Older servers can still run, and their episode records contain the server connection settings. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
 

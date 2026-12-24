@@ -310,7 +310,7 @@ def _plain(
         )
         episode_home = home
         results.append(result)
-        if steps and watch.step < steps:
+        if steps and watch.step < steps and session.stop_request is None:
             print(f"ended by time at {watch.step}/{steps} steps", flush=True)
         print(describe(result), flush=True)
         if not confirm:

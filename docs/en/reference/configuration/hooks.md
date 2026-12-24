@@ -28,6 +28,7 @@
 | `hooks[].name` | text | `Class:index` | — | Shown on the screen and in refusals; unique |
 | `hooks[].check_start` | boolean | `false` | — | Ask the hook's `check_start` before each start and wait for the answer. A hook without that method is refused |
 | `hooks[].timeout_s` | number | `5` | s | The longest a start waits for this hook. Needs `check_start: true` |
+| `hooks[].requests` <span class="status status--mock">Mock only</span> | list[text] | `[]` | — | What the hook may ask the session for: `stop`, `teleop` ([End the episode](../../data/episode-hooks.md#requests)). `teleop` is refused where a policy has `teleop_sync` |
 
 `from`, `writes`, `sources`, `on_error`, `budget_ms` and `record` belong to a policy's hooks and are refused here. So is a hook with a `step`, because nothing would call it.
 

@@ -28,6 +28,7 @@
 | `hooks[].name` | 文字列 | `Class:index` | — | 画面と，開始を断る理由に出る名前．重複できない |
 | `hooks[].check_start` | 真偽 | `false` | — | 開始のたびにhookの `check_start` に尋ね，答えを待つ．このmethodがないhookは拒否する |
 | `hooks[].timeout_s` | 数 | `5` | s | 開始がこのhookを待つ最長の時間．`check_start: true` が必要 |
+| `hooks[].requests` <span class="status status--mock">模擬のみ</span> | list[文字列] | `[]` | — | hookがsessionに要求できること：`stop`，`teleop`（[episodeを終える](../../data/episode-hooks.md#requests)）．方策に `teleop_sync` がある設定では，`teleop` を拒否する |
 
 `from`，`writes`，`sources`，`on_error`，`budget_ms`，`record` は方策のhookのkeyなので，ここでは拒否します．`step` を持つhookも，呼ばれることがないので拒否します．
 

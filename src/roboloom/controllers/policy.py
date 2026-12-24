@@ -127,6 +127,7 @@ from ..hooks import (
     StepContext,
 )
 from ..hooks.config import build_hooks, parse_hooks
+from ..hooks.link import HookOutbox
 from ..inputs.base import TakeoverSyncInput
 from ..robots.base import Follower
 from .base import Controller, FollowerView, HeldTakeover, Takeover
@@ -313,7 +314,9 @@ class PolicyController(Controller):
             self.names,
             teleop=bool(cfg.get("teleop")),
             backend=self.backend,
+            teleop_sync=self.teleop_sync is not None,
         )
+        self.outbox = HookOutbox()  # what the hooks send; the node's loop passes it on
         self.hooks = HookChain()
         self.hook_steps = 0
         self.episode: dict[str, Any] | None = None
@@ -796,6 +799,12 @@ class PolicyController(Controller):
         return out
 
     @property
+    def may_ask(self) -> bool:
+        """Whether a hook here can send the session something: one of the YAML, or one
+        the policy brings, which is known only once the policy is loaded."""
+        return self.backend == "process" or bool(self.hook_entries)
+
+    @property
     def records_notes(self) -> bool:
         """Whether the YAML declares notes of a hook as dataset columns."""
         return any(entry.record for entry in self.hook_entries)
@@ -1196,6 +1205,7 @@ class PolicyController(Controller):
                 contributed,
                 hook_spec,
                 search=[str(self.cfg.get("__robot_dir__") or "")],
+                connect=self.outbox.link,
             )
         )
         # Map observation keys to their producers once, without decoding any samples.

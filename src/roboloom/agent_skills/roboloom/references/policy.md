@@ -306,6 +306,8 @@ error = abs(result.column("policy") - result.column("recorded"))  # [actions, jo
   `observation["timing"]`; what they read from `time.time()` is not the recording's.
 - `rows.parquet`: one row per action with `row`, `t_s`, `chunk`, `infer_ms`, `policy`,
   `filtered` (after `hold` and hooks), `command`, `recorded`, `changed`, `intervention`.
+- What hooks say and ask for (`ctx.notify`, `ctx.request`) is printed with its row and kept in
+  `PolicyCheck.requests`; nothing is done.
 - Hooks run for real and may write into the log directory of robot runs. The command lists them
   first; ask the user before running it when a hook writes logs, or give it another path.
 - Refused: `inference: async`, and a dataset without the observed features or with other
@@ -388,7 +390,8 @@ class SessionHook(Hook):
 - `Requirements.sources` defaults to `(policy,)`; include teleop to support takeover.
   YAML `sources` may only narrow it; teleop requires the policy's `teleop:` controllers.
 - Factory entry keys: `factory`, `kwargs`, `writes`, `sources`, `on_error`, `budget_ms`,
-  `name`, `record`. Exactly one of `factory` and `from`; at most one `from: policy` slot.
+  `name`, `record`, `requests`. Exactly one of `factory` and `from`; at most one
+  `from: policy` slot.
   All declared writes must fit inside the YAML limit; overlapping claims run in order.
 - Hold substitution precedes hooks. Claimed held joints may be written; remove old
   gripper-not-in-hold guards and NaN embedding from adapters. Keep shape/finite and
@@ -417,6 +420,20 @@ class SessionHook(Hook):
   backend: process. Older servers have no events. from: policy + writes + server is
   refused at config load.
 - Record `action.filtered` only for YAML writing claims; see [recording](recording.md).
+- `ctx.notify(text, level="info"|"warn"|"error")` shows the operator a line (screen, `--plain`,
+  and the bell when it is on); no permission needed. `ctx.request("teleop"|"stop", reason)`
+  asks to hand over to the leader or to end the episode as at its time limit. It needs
+  `requests: [teleop, stop]` in the hook's YAML entry, and `Requirements(requests=...)` makes
+  a missing permission a refusal at load. The session decides with the operator's own checks
+  (`teleop:` configured, no FAULT/ESTOP); anything the operator did later, ESTOP and the end
+  of the episode win. The answer is on the screen and in `requests` of the episode's record.
+  Calling both in every step is fine: a request counts once until the control changes. It does
+  not change the step's action. `requests: [teleop]` with `teleop_sync` is refused at load
+  (the leader's arms would move by motor with nobody at them): use `notify`, and the operator
+  presses `t`. After a hook's takeover `t` hands back to the policy (it is a toggle).
+  **Ask the user before you give a hook `requests: [teleop]` or `[stop]`**: it then acts
+  during a robot run without anybody pressing a key. Outside `step`:
+  `self.link.notify/request` (class derived from `Hook`). `check-policy` only prints them.
 - `ctx.note(score=0.8)` keeps up to 16 scalars; the last value of each is in the status and
   the episode's record, per hook (`controllers.<policy>.hooks`). To have a note in every
   row, declare it: `name: gate` and `record: {score: float32, open: int64}` add the columns

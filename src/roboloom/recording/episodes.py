@@ -206,8 +206,10 @@ def saved(
     note: str | None = None,
     controllers: dict | None = None,
     fields: Mapping[str, Field | None] | None = None,
+    requests: list[dict] | None = None,
 ) -> dict:
-    """Record that `episode` was saved; returns the line written."""
+    """Record that `episode` was saved; returns the line written. `requests`: what hooks
+    asked for in it and the answers (`runtime.hook_requests`)."""
     entry: dict[str, Any] = {
         "episode": int(episode),
         "saved": _now(),
@@ -222,6 +224,8 @@ def saved(
         entry["controllers"] = controllers
     if named := check_fields(fields):
         entry["fields"] = named
+    if requests:
+        entry["requests"] = requests
     _append(Path(root), entry)
     return entry
 
@@ -236,6 +240,7 @@ def aborted(
     reason: str = "",
     controllers: dict | None = None,
     fields: Mapping[str, Field | None] | None = None,
+    requests: list[dict] | None = None,
 ) -> dict:
     """Record that a run of `task` ended early and was not saved; returns the line written.
     `ended` is one of ENDED and `frames` the rows that were dropped."""
@@ -249,6 +254,8 @@ def aborted(
         entry["controllers"] = controllers
     if named := check_fields(fields):
         entry["fields"] = named
+    if requests:
+        entry["requests"] = requests
     # written on the recorder's own thread, which must go on taking samples: not synced
     _append(Path(root), entry, ABORTED, sync=False)
     return entry

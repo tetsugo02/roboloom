@@ -131,8 +131,9 @@ Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
 - `keys:` in `nodes/session.yaml` gives operations other keys, e.g. for a foot pedal
   ([configuration.md](configuration.md#operator-screen-keys)).
 - `bell: true` in the same file rings the terminal's bell: once when an episode starts or
-  ends, twice for quality warnings at its end, a refused start or a failed move home before
-  the next one, three times for a failed save, node, controller or policy, ESTOP and FAULT.
+  ends or a hook says something, twice for quality warnings at its end, a refused start, a
+  failed move home before the next one, or a hook's warning or takeover, three times for a
+  failed save, node, controller or policy, ESTOP and FAULT.
   Off by default; not in `--plain` or `tune-gravity`. `printf '\a'` tests whether the
   terminal can be heard (Mock only).
 - `t` toggles `TELEOP: OFF ⇄ ON` outside an episode, or `DRIVER: POLICY ⇄ LEADER`
