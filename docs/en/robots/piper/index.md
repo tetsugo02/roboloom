@@ -60,7 +60,7 @@ limits:                  # rad; each joint inside the PiPER range
 | `torque_off` | `falls` (it falls when the motors are disabled) |
 | `unattended` | `unknown` (whether it holds when commands stop has not been checked) |
 
-Because of `unknown`, the exit confirmation offers no "quit with followers holding". It offers supporting the arms and quitting with the torque off, or quitting without releasing (the arms may fall). The values are explained in "Behaviour without torque and when left alone" in [Configuration](../../reference/configuration/index.md).
+Because of `unknown`, the exit confirmation offers no "quit with followers holding". It offers supporting the arms and quitting with the torque off, or quitting without releasing (the arms may fall). The values are explained in [Behaviour without torque and when left alone](../../reference/configuration/followers.md#torque-off-and-unattended).
 
 ## Observation and action (`.roboloom/piper-mock/`) { #observation-and-action }
 

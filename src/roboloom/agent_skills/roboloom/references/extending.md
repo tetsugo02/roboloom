@@ -170,8 +170,9 @@ Steps for a new robot (compare `robots/rakuda2`, `robots/piper`, `robots/pika`):
 
 1. `src/roboloom/robots/<model>/`: `spec.py` (joints, IDs, models, shared by its inputs),
    `follower.py` with a `roboloom.robots.base.Follower` subclass. It must declare
-   `safety_traits` (or `declared_traits()`), else import raises `TypeError`; use
-   `unknown` for what is not established. Implement `open_bus(mock)` (mock bus
+   `safety_traits` (or `declared_traits()`), else import raises `TypeError`. Not
+   established: `unattended="unknown"`; `torque_off` has no `unknown`, so declare the worse
+   case (`falls`, a gripper `lets_go`). Implement `open_bus(mock)` (mock bus
    included), `device_ids()`, and `kinematics()` for `pose_ik` (URDF under `model/`).
 2. Register it in `FOLLOWERS` (`src/roboloom/robots/__init__.py`). Leaders and hand-held
    devices go to `src/roboloom/inputs/<device>/` (`JointInput` or `PoseInput`) and

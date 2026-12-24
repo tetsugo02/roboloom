@@ -2,6 +2,7 @@
 header, and examples that load as they are written."""
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,21 @@ def test_table_rows_have_the_cells_of_their_header():
             if glued or _cells(line) != _cells(table[0]):
                 wrong.append(f"{page.relative_to(REPO)}:{number}: {line[:60]}")
     assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        REPO / "docs/ja/get-started/installation.md",
+        REPO / "docs/en/get-started/installation.md",
+        SKILL / "references/installation.md",
+    ],
+    ids=["ja", "en", "skill"],
+)
+def test_the_installation_pages_name_every_extra(page):
+    project = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]
+    extras = set(project["optional-dependencies"]) - {"test"}
+    assert {e for e in extras if f"`{e}`" not in page.read_text()} == set()
 
 
 def test_session_operations_in_the_docs_exist():

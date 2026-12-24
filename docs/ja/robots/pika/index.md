@@ -70,13 +70,13 @@ limits:                  # rad（motorの角度）．0〜1.67の内側に
 | `torque_off` | `lets_go`（motorを無効にすると物を離す，と見なす．brakeがないため） |
 | `unattended` | `unknown`（指令が来なくなったときに保持するかは，確かめていない） |
 
-`unknown` のため，終了の確認に「保持したまま終了」は出ません．`release` の確認では「物を外す」と表示します．値の意味は [設定](../../reference/configuration/index.md) の「脱力したときと放置したときの性質」にあります．
+`unknown` のため，終了の確認に「保持したまま終了」は出ません．`release` の確認では「物を外す」と表示します．値の意味は [脱力したときと放置したときの性質](../../reference/configuration/followers.md#torque-off-and-unattended) にあります．
 
 ## 模擬で画面を確かめる
 
 `.roboloom/piper-mock/` は，模擬のPiPER 2台（`left`，`right`）とPika Gripper 2台（`left_gripper`，`right_gripper`）とcameraの構成です．hardwareなしで操作画面を確かめられます．腕とgripperは，模擬のPika Senseで遠隔操作します（[Pika SenseとIKによる遠隔操作](../../controllers/pose-ik.md)）．Launchのあと「Move home」で腕を始める姿勢へ移すと，模擬のSenseが開始して腕が動きます．`--with policy` を付けると，同じdirectoryの確認用の方策（`demo_policy.py`）が動かします．
 
-`.roboloom/piper-mock/` はroboloomのrepositoryにあり，installしたpackageには入っていません（`roboloom init` のtemplateは `rakuda2` だけです）．下のcommandは，cloneしたrepositoryのrootで実行します．自分のprojectでは，[repository](https://github.com/tetsugo02/roboloom) からこのdirectoryを自分の `.roboloom/` にコピーして使えます．`ik` extraが要ります（[Pika SenseとIKによる遠隔操作](../../controllers/pose-ik.md)）．値は模擬のためのものなので，実機に使い回さないでください．
+`.roboloom/piper-mock/` はroboloomのrepositoryにあり，installしたpackageには入っていません（`roboloom init` が同梱するのは `rakuda2` と `piper-pika` のtemplateで，`piper-mock` はrepositoryだけにあります）．下のcommandは，cloneしたrepositoryのrootで実行します．自分のprojectでは，[repository](https://github.com/tetsugo02/roboloom) からこのdirectoryを自分の `.roboloom/` にコピーして使えます．`ik` extraが要ります（[Pika SenseとIKによる遠隔操作](../../controllers/pose-ik.md)）．値は模擬のためのものなので，実機に使い回さないでください．
 
 ```bash
 uv run roboloom run piper-mock

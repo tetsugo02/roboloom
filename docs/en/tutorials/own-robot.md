@@ -42,7 +42,7 @@ class MyArm(Follower):
 ```
 
 - `keys` are the YAML keys the class reads; any other key is refused on loading.
-- `safety_traits` must be declared: what the joints do without torque (`torque_off`) and when no command comes any more (`unattended`). Use `unknown` for what you have not checked.
+- `safety_traits` must be declared: what the joints do without torque (`torque_off`) and when no command comes any more (`unattended`). While you have not checked, declare `unattended` as `unknown`; `torque_off` has no `unknown`, so declare the worse case, `falls` for this arm ([the values](../reference/configuration/followers.md#torque-off-and-unattended)).
 
 ## 2. Create the project
 

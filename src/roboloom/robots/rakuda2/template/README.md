@@ -40,7 +40,7 @@ and shutdown. Set `torque: true` only after validating the follower's limits and
 | --- | --- | --- |
 | `config.yaml` | the one configuration: leader teleop + RealSense, and the launch `options:` below | — |
 | `nodes/policy.yaml` | the policy that drives the follower (option `policy`) | your policy |
-| `nodes/policy_teleop.yaml` | `policy.yaml` plus leader teleoperation and interventions (option `policy_teleop`) | keep it the same as `policy.yaml` |
+| `nodes/policy_teleop.yaml` | `policy.yaml` plus leader teleoperation and interventions (option `policy_teleop`) | — (it extends `policy.yaml`; change the policy there) |
 | `nodes/audio.yaml` | the microphone (sensor `audio`, off by default) | step 1 |
 | `nodes/follower.yaml`, `nodes/leader*.yaml` | port, EEPROM registers | step 1 |
 | `nodes/camera.yaml`, `nodes/digit_*.yaml` | sensor serials | step 1 |

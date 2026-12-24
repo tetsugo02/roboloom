@@ -114,6 +114,7 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `No module named 'lerobot'` (recorder) / `converting needs lerobot` | `record` extra missing | `uv add 'roboloom[record]'` |
 | `No module named 'cv2'` | Core dependencies missing | Run `uv sync` or reinstall roboloom |
 | `No module named 'pyrealsense2'` / `'sounddevice'` | `hardware` extra missing | `uv add 'roboloom[hardware]'` |
+| `No module named 'librosa'` | `audio` extra missing (`mel_mono`; `hardware` has only `sounddevice`) | `uv add 'roboloom[audio]'` |
 | `No module named 'digit_interface'` | `digit` extra missing | `uv add 'roboloom[digit]'` |
 | both `opencv-python` and `opencv-python-headless` in `uv pip list` | another dependency (or upstream digit-interface from PyPI) requires opencv-python | remove that requirement, then `uv sync --reinstall-package opencv-python-headless` (the two share `cv2/`) |
 | `No module named 'piper_sdk'` | `piper` extra missing | `uv add 'roboloom[piper]'` |

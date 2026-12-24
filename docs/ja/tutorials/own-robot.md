@@ -42,7 +42,7 @@ class MyArm(Follower):
 ```
 
 - `keys` は，YAMLで読むkeyです．それ以外のkeyは読み込みのときに拒否します．
-- `safety_traits` は必ず宣言します．脱力したとき（`torque_off`）と指令が来なくなったとき（`unattended`）の性質で，確かめていないものは `unknown` にします．
+- `safety_traits` は必ず宣言します．脱力したとき（`torque_off`）と指令が来なくなったとき（`unattended`）の性質です．確かめていなければ，`unattended` は `unknown` にします．`torque_off` に `unknown` は書けないので，悪い方の場合（この腕なら `falls`）にします（[値の意味](../reference/configuration/followers.md#torque-off-and-unattended)）．
 
 ## 2. projectを作る
 

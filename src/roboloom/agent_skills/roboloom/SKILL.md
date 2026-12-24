@@ -19,7 +19,7 @@ sensors, recorder and policy as a **dora-rs dataflow** and saves episodes as
 
 Public docs: <https://tetsugo02.github.io/roboloom/en/> (Japanese: `/ja/`).
 Choose robot extras (`rakuda2`, or `piper,pika`) separately from shared features
-(`record`, `hardware`, `digit`, `viz`, `policy`, `train`); see [installation](references/installation.md).
+(`record`, `hardware`, `digit`, `audio`, `viz`, `policy`, `train`); see [installation](references/installation.md).
 This skill matches roboloom `0.2.0`; if `uv run roboloom skills check` says it is
 outdated, run `uv run roboloom skills install --force`.
 
@@ -99,7 +99,7 @@ outdated, run `uv run roboloom skills install --force`.
 | Hand-held Pika Sense collection, `convert-handheld` | In development, mock only | [robots/handheld.md](references/robots/handheld.md) |
 | `opencv_rgb` web camera (Linux/macOS/Windows driver only) | Mock only; hardware unverified; Windows Session excluded | [sensors.md](references/sensors.md) |
 | `v4l2_rgb` fisheye camera (Pika wrist cameras) | In development, mock only | [sensors.md](references/sensors.md) |
-| `pcm_mono` microphone | Not in the guides; mock only here | [sensors.md](references/sensors.md) |
+| `pcm_mono`, `mel_mono` microphone | In development, mock only | [sensors.md](references/sensors.md) |
 | Sensor computed from other nodes (`DerivedSensor`, `inputs:`) | Mock only | [sensors.md](references/sensors.md#computed-from-other-nodes) |
 | `bilateral` option (force feedback) | Not verified on hardware; paused – do not use | – |
 
@@ -112,7 +112,7 @@ uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.4 --extra piper 
 uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.4 --extra rakuda2 --extra record --extra hardware --extra digit  # Rakuda2 collection + sensors
 ```
 
-`project.requires-python` must be `">=3.12"` or higher; the LeRobot extras take a NumPy override (required on 3.14+), and LeRobot policies/training need 3.12 or 3.13 (installation.md). Other extras: `record`, `hardware`, `digit`, `ik`, `viz`,
+`project.requires-python` must be `">=3.12"` or higher; the LeRobot extras take a NumPy override (required on 3.14+), and LeRobot policies/training need 3.12 or 3.13 (installation.md). Other extras: `record`, `hardware`, `digit`, `audio`, `ik`, `viz`,
 `policy`, `train`. Run everything from the project root with `uv run`. Details:
 [installation.md](references/installation.md).
 

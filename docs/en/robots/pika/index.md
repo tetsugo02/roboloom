@@ -70,13 +70,13 @@ There is one joint, `gripper`. Its value is the motor angle (rad); 0 is closed. 
 | `torque_off` | `lets_go` (assumed to let go of objects when the motor is disabled, since it has no brake) |
 | `unattended` | `unknown` (whether it holds once commands stop has not been checked) |
 
-Because it is `unknown`, the quit dialog does not offer "Quit with followers holding". The `release` confirmation says to take objects out. The values are explained in "Behaviour without torque and when left alone" in [Configuration](../../reference/configuration/index.md).
+Because it is `unknown`, the quit dialog does not offer "Quit with followers holding". The `release` confirmation says to take objects out. The values are explained in [Behaviour without torque and when left alone](../../reference/configuration/followers.md#torque-off-and-unattended).
 
 ## Checking the screen with mock devices
 
 `.roboloom/piper-mock/` configures two mock PiPER arms (`left`, `right`), two Pika Grippers (`left_gripper`, `right_gripper`) and a camera, so the operator screen can be checked without hardware. The arms and grippers are teleoperated by mock Pika Senses ([Teleoperation with Pika Sense and IK](../../controllers/pose-ik.md)). After Launch, "Move home" brings the arms to their starting pose; the mock Senses then engage and the arms move. With `--with policy`, the demo policy in the same directory (`demo_policy.py`) moves them instead.
 
-`.roboloom/piper-mock/` is part of the roboloom repository, not of the installed package (`roboloom init` has only the `rakuda2` template), so run the commands below from the root of a checkout of the repository. In your own project, you can copy the directory from [the repository](https://github.com/tetsugo02/roboloom) into your `.roboloom/`; it needs the `ik` extra ([Teleoperation with Pika Sense and IK](../../controllers/pose-ik.md)). Its values are for mock mode only; do not reuse them on hardware.
+`.roboloom/piper-mock/` is part of the roboloom repository, not of the installed package (`roboloom init` ships the `rakuda2` and `piper-pika` templates, while `piper-mock` lives only in the repository), so run the commands below from the root of a checkout of the repository. In your own project, you can copy the directory from [the repository](https://github.com/tetsugo02/roboloom) into your `.roboloom/`; it needs the `ik` extra ([Teleoperation with Pika Sense and IK](../../controllers/pose-ik.md)). Its values are for mock mode only; do not reuse them on hardware.
 
 ```bash
 uv run roboloom run piper-mock

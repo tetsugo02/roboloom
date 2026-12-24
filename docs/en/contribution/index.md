@@ -104,7 +104,7 @@ For the initial setup, set the repository's **Settings → Pages → Build and d
 
 ## Adding a follower { #adding-a-follower }
 
-A follower model (a `Follower` subclass) must declare its safety traits, `safety_traits` (or `declared_traits()` when they depend on the configuration). A class without them raises TypeError on import. The values are explained in "Behaviour without torque and when left alone" in [Configuration](../reference/configuration/index.md). Declare what has not been established as `unknown`. Input models that run control laws (`JointInput` subclasses) declare `safety_traits` too. An arm driven by poses (`pose_ik`) returns its URDF chain from `kinematics()` (a `KinematicSpec`: the URDF, base, tip and joints).
+A follower model (a `Follower` subclass) must declare its safety traits, `safety_traits` (or `declared_traits()` when they depend on the configuration). A class without them raises TypeError on import. The values are explained in [Behaviour without torque and when left alone](../reference/configuration/followers.md#torque-off-and-unattended). Declare `unattended` as `unknown` when it has not been established. `torque_off` has no `unknown` (one of `falls`, `stays`, `lets_go`): when it has not been established, declare the worse case, `falls` for an arm and `lets_go` for a gripper. Input models that run control laws (`JointInput` subclasses) declare `safety_traits` too. An arm driven by poses (`pose_ik`) returns its URDF chain from `kinematics()` (a `KinematicSpec`: the URDF, base, tip and joints).
 
 ### From your own package, without changing roboloom { #own-types }
 

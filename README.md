@@ -63,6 +63,7 @@ uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.4 --extra rakuda
 | `record` | LeRobotDataset recording (`lerobot[dataset]>=0.6.1,<0.8`) |
 | `hardware` | RealSense (`pyrealsense2`) and audio input (`sounddevice`) |
 | `digit` | DIGIT tactile sensors |
+| `audio` | Audio input as PCM or mel spectrograms (`sounddevice`, `librosa`) *(in development)* |
 | `piper`, `pika` | PiPER SDK, Pinocchio IK, and Pika tracker/cameras *(in development)* |
 | `viz` | Live view in Rerun (`lerobot[viz]>=0.6.1,<0.8`: `rerun-sdk`, `foxglove-sdk`; *mock only*) |
 | `policy`, `train` | LeRobot policy checkpoints and `lerobot-train` *(Python 3.12–3.13)* |

@@ -18,7 +18,8 @@ Camera access alone needs no extra and does not use pysurvive. D405 RGB still ne
 | `digit` | DIGIT tactile sensor | Hardware-verified (Rakuda2) | `observation.images.<name>` (video by default; H×W×3 RGB) |
 | `opencv_rgb` | USB / built-in webcam, Linux/macOS/Windows driver | Mock only; hardware unverified | `observation.images.<name>` |
 | `v4l2_rgb` | UVC camera via V4L2/OpenCV (Pika wrist fisheye) | In development, mock only | `observation.images.<name>` |
-| `pcm_mono` | Microphone via `sounddevice` | Hardware unverified | `observation.audio.<name>` (int16) |
+| `pcm_mono` | Microphone via `sounddevice` | In development, mock only | `observation.audio.<name>` (int16) |
+| `mel_mono` | The same as a mel spectrogram (`librosa`: `audio` extra only) | In development, mock only | `observation.audio.<name>` (float32, `[n_mels, n_frames]`) |
 | `module:Class` | None: [computed from other nodes](#computed-from-other-nodes) | Mock only | the class's `features()` |
 
 Common rules:

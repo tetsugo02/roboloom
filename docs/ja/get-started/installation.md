@@ -49,7 +49,7 @@ uv add 'roboloom[viz]'
 
 `pysurvive` が必要なのは実機のPika Senseのtrackerの姿勢だけで，PiPERの関節制御，Pikaのserial通信・camera，模擬では使いません．`pika` extraはPika一式の依存を追加します．[PyPI](https://pypi.org/project/pysurvive/) にPython 3.12用のwheelとsource配布がないため，[libsurviveのfork](https://github.com/tetsugo02/libsurvive/tree/roboloom)がbuildしたwheel（[release](https://github.com/tetsugo02/libsurvive/releases)．CPython 3.12，Linux x86_64，libusb同梱）を使います．install時のbuildはなく，compilerやlibusbの開発用fileは要りません．forkが上流から変えたのはPythonのpackageだけで，上流が必須にしているGooey／wxPython（roboloomは使わないGUIの起動用）を任意のextra `pysurvive[gui]` にしています．Python 3.12以外，x86_64以外のLinux，ほかのOSでは `pika` extraにpysurviveは入りません．extraはOSの設定やtrackerのudev規則（`81-vive.rules`），CANの設定までは行いません．udev規則は管理者に導入してもらいます．
 
-`hardware` extraはRealSenseと音声用のlibrary，`digit` extraはDIGITのdigit-interfaceを追加します．このガイドではRealSenseとDIGITを扱います．USB deviceへのaccess権，RealSenseのsystem側のdriver・USB 3接続は実機を接続する環境で確認してください．
+`hardware` extraはRealSense用の `pyrealsense2` とmic用の `sounddevice`，`digit` extraはDIGITのdigit-interfaceを追加します．[音声](../sensors/audio.md) の `mel_mono` に要る `librosa` は `hardware` に入りません．`audio` extraが `librosa` と `sounddevice` を追加します．このガイドではRealSenseとDIGITを扱います．USB deviceへのaccess権，RealSenseのsystem側のdriver・USB 3接続は実機を接続する環境で確認してください．
 
 DIGITの `digit` extraは，上流のdigit-interface 0.2.1（archive済み）ではなく，[digit-interfaceのfork](https://github.com/tetsugo02/digit-interface/tree/roboloom)がbuildしたwheel（[release](https://github.com/tetsugo02/digit-interface/releases)．Pythonのみ）を使います．上流はGUI付きの `opencv-python` を要求しますが，これはroboloomとLeRobotが使う `opencv-python-headless` と同じ `cv2` に入ります．両方が入ると読まれる版が定まらず，片方を消すと `cv2` が壊れます．forkが変えたのは依存の宣言だけで（`opencv-python-headless` に変更），codeは上流と同じです．GUIで表示する `Digit.show_view` はheadlessでは動きませんが，roboloomは使いません．
 

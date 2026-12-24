@@ -83,7 +83,7 @@ Limitations:
 - Enabling or disabling `gravity` changes the leader's Operating Mode. On a hardware launch from a terminal, the CLI shows the EEPROM differences and writes them after confirmation.
 - `policy` works without DIGIT. To pass DIGIT images to the policy, enable `digit` and change `observe` in `nodes/policy.yaml` to `[camera, digit_left, digit_right]`. Enabling `digit` alone does not change the policy inputs. Match the inputs used for training. Loading a LeRobot checkpoint that needs DIGIT without DIGIT is refused before starting.
 - For a policy using joint state only, set `observe: []`. To avoid opening sensors, also remove their nodes from `sensors` in `config.yaml`.
-- `nodes/policy_teleop.yaml` of `policy_teleop` is `nodes/policy.yaml` plus `teleop: [controller.yaml]`; keep the policy settings of both the same.
+- `nodes/policy_teleop.yaml` of `policy_teleop` is built on `nodes/policy.yaml` ([`extends`](../../reference/configuration/index.md#extends)) and adds `teleop: [controller.yaml]`. Change the policy's settings in `nodes/policy.yaml` only.
 - `policy` does not use the leader, so it cannot be combined with `gravity`, nor with `bilateral`, which requires `gravity`.
 - `gravity` does not change the dataset name because it records the same features as the standard leader; episodes with the standard and the gravity-compensated leader go into the same dataset.
 - Because the image features change, `digit` separates the dataset; DIGIT episodes are not appended to an existing RealSense-only dataset.
