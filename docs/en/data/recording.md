@@ -18,7 +18,7 @@ uv run roboloom record <robot> --with digit,viewer --task "pick" --seconds 30
 uv run roboloom infer <robot> --seconds 20 --with viewer
 ```
 
-1. Start a run with `viewer` enabled. The node starts or reuses a Rerun server on the robot PC by default. In the interactive screen, select the `viewer` node to see the shareable URL (`url`) and localhost URL (`local_url`) in the Selected node details. With `--plain`, check the viewer node's startup log or `roboloom session status`.
+1. Start a run with `viewer` enabled. The node starts or reuses a Rerun server on the robot PC by default. In the interactive screen, select the `viewer` node to see the shareable URL (`url`) and localhost URL (`local_url`) in the Selected node details. With `--plain`, read them in `viewer.log` in the run's [log directory](../reference/configuration/index.md#logs) (`.roboloom/<robot>/logs/<dataset name>-<time>/`).
 2. Open the shareable URL in a browser on the other machine. If the robot PC's hostname does not resolve there, set `public_host` in `nodes/viewer.yaml` to a hostname or IP that machine can reach, then start a new run. A firewall can block either the web viewer or the gRPC port.
 3. For access over SSH or an IDE such as Orca, forward both ports to the same local numbers and open the localhost URL. The defaults are `9090` for the viewer page and `9876` for the data stream.
 
@@ -29,7 +29,7 @@ ssh -N -L 9090:127.0.0.1:9090 -L 9876:127.0.0.1:9876 <robot-host>
 - If the page opens but reports `Failed to fetch`, check whether the gRPC server allows the page's origin (scheme, host, and port). A newly started server automatically allows the shareable URL's origin. Add any other page origins or glob patterns to `cors_allow_origins` in `nodes/viewer.yaml`.
 - Set `open_browser: true` in `nodes/viewer.yaml` to open the web viewer on the robot PC's own screen.
 - Scrub back on the `roboloom` timeline to review older images and scalar samples. Rerun drops older live data as it reaches its memory limits. Set `save` to keep a `.rrd` recording.
-- The server stays up when the run ends so the browser can keep viewing and later runs can reuse it. A reused server keeps its original CORS settings. To apply new settings, stop the server before the next run. For a server the node started, run `kill -INT -- -12345` on the robot PC, replacing `12345` with the server PID from the viewer node's startup log. The leading minus signals the server's process group.
+- The server stays up when the run ends so the browser can keep viewing and later runs can reuse it. A reused server keeps its original CORS settings. To apply new settings, stop the server before the next run. For a server the node started, run `kill -INT -- -12345` on the robot PC, replacing `12345` with the PID in `viewer.log` of the run that started the server (`Rerun web viewer (PID 12345): ...`). The leading minus signals the server's process group.
 
 See [Viewer configuration](../reference/configuration/viewer.md) for keys, modes, entity paths, and status fields, and [Why the viewer is a separate node](../explanation/viewer.md) for the process and timeline design.
 

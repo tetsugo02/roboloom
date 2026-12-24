@@ -278,8 +278,8 @@ uv run roboloom infer rakuda2 --seconds 20 --with viewer
 
 - The robot PC starts or reuses the Rerun server by default. In the interactive screen,
   select the `viewer` node to see the shareable URL (`url`) and localhost URL (`local_url`)
-  in the Selected node details. With `--plain`, check the viewer node's startup log or
-  `roboloom session status`.
+  in the Selected node details. With `--plain`, read them in `viewer.log` in the run's log
+  directory (`.roboloom/<robot>/logs/<dataset>-<time>/`).
 - Open the shareable URL on the viewing machine. If the robot PC's hostname does not resolve,
   set `public_host` to a hostname or IP the viewing machine can reach. A firewall can block
   either port. For SSH or Orca port forwarding, forward both `9090` (HTTP) and `9876` (gRPC)
@@ -289,8 +289,8 @@ uv run roboloom infer rakuda2 --seconds 20 --with viewer
   to `cors_allow_origins`. A reused server keeps its original CORS settings, so stop it
   before the next run to apply changes.
 - Set `open_browser: true` to open the web viewer on the robot PC. The server stays up
-  after the run. To stop it, replace `12345` in `kill -INT -- -12345` with the PID printed
-  in the viewer node's startup log. The leading minus addresses the process group.
+  after the run. To stop it, replace `12345` in `kill -INT -- -12345` with the PID in
+  `viewer.log` of the run that started it. The leading minus addresses the process group.
 - Move back on the `roboloom` timeline to review earlier frames and scalars retained
   within Rerun's memory limits. Set `save` to write a `.rrd` file for later review.
 - Logged entities:

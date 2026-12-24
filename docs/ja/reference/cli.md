@@ -63,6 +63,7 @@ uv run roboloom infer --experiment drawer \
 | `save` | 停止したepisodeを保存する．既定では保存待ちに入れた時点で応答する．[background保存](../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> |
 | `discard` | episodeを破棄する |
 | `teleop` | followerを操作者の入力に従わせる．利用条件は [episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
+| `policy` | episodeの途中で，leaderから方策へ戻す．`teleop:` のある方策だけで使える．[teleopと介入](../policy/intervention.md#teleop) を参照． |
 | `stop_teleop` | episodeの外でteleopを終え，followerを保持する．[episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | episode の外で，動いている dataflow に別の方策を読み込む．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | 支持確認後に追従を止め，通電している入力機器とfollowerを脱力する |

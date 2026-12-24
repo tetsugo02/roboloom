@@ -20,7 +20,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Operation | `run`・`record`・`infer` から選ぶ．`record` と `infer` では task・seconds・episodes を入力する．`infer` で task が空のときは，episode を保存しないことを入力欄の下に表示する <span class="status status--mock">模擬のみ</span> |
 | Home controls | `Move home before every episode` にチェックを入れ，姿勢を選ぶか既定の姿勢を使う．選択した設定に `home:` がある場合に `record` と `infer` で表示する |
 | Ask to save or discard after every episode | `record` と `infer` で，episodeごとの保存確認を有効にする．選択はlauncherに記憶される <span class="status status--mock">模擬のみ</span> |
-| Options | 設定の `options:` を `help` の説明付きのカードで並べる（有効は緑，競合で外れるものは黄の線と理由）．チェックを入れると `requires` のoptionも有効になり，`conflicts` のoptionは外れる．外すと，それを必要とするoptionも外れる．競合の理由はtooltipに出る．`infer` に切り替えると，定義済みの `policy` option が有効になる．別の操作へ切り替えると，`infer` を選ぶ前の状態に戻る <span class="status status--mock">Mock only</span> |
+| Options | 設定の `options:` を `help` の説明付きのカードで並べる（有効は緑，競合で外れるものは黄の線と理由）．チェックを入れると `requires` のoptionも有効になり，`conflicts` のoptionは外れる．外すと，それを必要とするoptionも外れる．競合するoptionのカードには，有効にすると外れるoptionの名前を文字で示す（`turning it on turns off: ...`）．`infer` に切り替えると，定義済みの `policy` option が有効になる．別の操作へ切り替えると，`infer` を選ぶ前の状態に戻る <span class="status status--mock">Mock only</span> |
 | Devices | 「mock devices (no hardware)」でmock deviceを使う．「Video codec (storage: video)」で動画の codec（`YAML / dataset`・`AV1`・`H.264`）を選ぶ．`YAML / dataset` は recorder の YAML の指定（追記では保存済みの動画の codec，どちらもなければ H.264．[Video codec](configuration/recorder.md#video-codec)） |
 | 要約 | 操作，`mock` か `HARDWARE` か（チェックを入れなくても YAML が `mode: mock` なら `mock (mode: mock in config.yaml)`），有効なoption，dataset名，動画の codec，置き換わるnode file（削除は `(removed)`）．`--experiment` では，その名前も出し，dataset名は実験fileのものになる．[`--set`](cli.md#set) では，変えた値を1行ずつ出す．`infer --steps` や実験fileで長さをstep数で指定した場合は，その行も出す．秒数を入力すると，そちらを使う <span class="status status--mock">模擬のみ</span>．方策controllerまたは `policy` optionがある場合は `Policy drives the robot when an episode starts` を表示し，factoryやserverのaddressを解決できる場合は同じ行に表示する．指定された `--policy` も反映する．<span class="status status--mock">Mock only</span> Launch の前に `load_config` で選択を検証する．無効な設定（例として `infer` が未知の node を観測する場合）は理由を表示し，Launch を無効にする |
 | sensorと方策の観測 | sensor起動と方策の観測の独立したチェック欄．方策の観測の欄は，推論への切り替えなどで起動optionを変更すると，選択された policy YAML の既定値に更新される．観測を明示的に選択した後は，空の選択も含め，modeやoptionを変更しても保持する（[sensor選択](cli.md#sensor-selection)） |
@@ -351,7 +351,7 @@ keys:
 | --- | --- |
 | — | 通常の拡張は，既存のfollower・input・sensor・controller登録と状態通知を使います．`StatusReporter` で標準のrole・level・timestamp・fieldsを通知し，項目名には単位を含めます．共通画面は関節数・名前・ID・単位を固定しません．未知の役割・項目も汎用key/valueで表示します． |
 | — | 専用表示が必要な場合だけ，起動前にPresenterを明示登録します．機種（node YAMLの `type`），役割Presenter，既存の `ui.render.RENDERERS` の役割表示，汎用表示の順に選びます．Presenterは `NodeSnapshot` を受け取り `Presentation` を返し，Widgetやdeviceを扱いません． |
-| — | `register_presenter(kind="my_stage")` / `register_presenter(role="my_role")`: `NodeSnapshot` → `Presentation(state, detail, fields)` |
+| — | `register_presenter(kind="my_stage")` / `register_presenter(role="my_role")`: `NodeSnapshot` → `Presentation(state, explanation, values)`（`values` は表示する項目の名前と文字列の組） |
 | — | 役割別には `role="my_role"` を指定します．Backendは型付きの `Snapshot` / `Capabilities` / `Operation` を渡し，`ui.models.Backend` の契約で操作要求を受け取ります．Operationに利用可否・理由・確認条件をまとめ，menuと入力欄が共用します．Backendと機器実装はTextual Widgetに依存しません．拡張は明示的なPython登録に限り，外部pluginの自動探索や新しい設定形式はありません． |
 | — | thread通知は [Textualのmessage](https://textual.textualize.io/guide/workers/) を使います．testはfake Backend・MockBusと [run_test / Pilot](https://textual.textualize.io/guide/testing/) を使います．mock成功は実機の停止時間や収集品質を保証しません． |
 

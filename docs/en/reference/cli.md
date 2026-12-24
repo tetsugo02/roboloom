@@ -63,6 +63,7 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `save` | Save the stopped episode. By default, acknowledge when queued. [Background saving](../data/recording.md#background-saving) <span class="status status--mock">Mock only</span> |
 | `discard` | Discard the episode |
 | `teleop` | Drive the followers with operator input. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop) for availability. |
+| `policy` | During an episode, hand back from the leader to the policy. Only for a policy with `teleop:`. See [teleoperation and interventions](../policy/intervention.md#teleop). |
 | `stop_teleop` | End teleop and hold the followers outside an episode. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop). |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Between episodes, load another policy into the running dataflow. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | Stop following and release actuated inputs and followers after confirming support |

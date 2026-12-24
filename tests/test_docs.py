@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from roboloom import agent_skills, init_project, load_config
+from roboloom.cli import SESSION_OPERATIONS
 from roboloom.config import load_experiment
 
 REPO = Path(__file__).resolve().parents[1]
@@ -39,6 +40,16 @@ def test_table_rows_have_the_cells_of_their_header():
             if glued or _cells(line) != _cells(table[0]):
                 wrong.append(f"{page.relative_to(REPO)}:{number}: {line[:60]}")
     assert not wrong, "\n".join(wrong)
+
+
+def test_session_operations_in_the_docs_exist():
+    for page in PAGES:
+        named = re.findall(
+            r"(?:^|`|uv run )roboloom session (?:rakuda2 )?([a-z_]+)",
+            page.read_text(),
+            re.MULTILINE,
+        )
+        assert set(named) <= set(SESSION_OPERATIONS), page.relative_to(REPO)
 
 
 @pytest.mark.parametrize("page", CONFIGURATION, ids=["ja", "en", "skill"])
