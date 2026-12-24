@@ -11,6 +11,7 @@ import yaml
 from roboloom import agent_skills, init_project, load_config
 from roboloom.cli import SESSION_OPERATIONS
 from roboloom.config import load_experiment
+from roboloom.project import TEMPLATES
 
 REPO = Path(__file__).resolve().parents[1]
 SKILL = Path(agent_skills.path())
@@ -56,6 +57,12 @@ def test_the_installation_pages_name_every_extra(page):
     project = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]
     extras = set(project["optional-dependencies"]) - {"test"}
     assert {e for e in extras if f"`{e}`" not in page.read_text()} == set()
+
+
+@pytest.mark.parametrize("page", ["cli", "project-layout", "troubleshooting"])
+def test_the_skill_names_every_template(page):
+    text = (SKILL / f"references/{page}.md").read_text()
+    assert {robot for robot in TEMPLATES if f"`{robot}`" not in text} == set()
 
 
 def test_paths_in_a_policys_arguments_are_absolute():

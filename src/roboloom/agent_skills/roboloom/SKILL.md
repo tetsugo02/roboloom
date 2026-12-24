@@ -20,8 +20,8 @@ sensors, recorder and policy as a **dora-rs dataflow** and saves episodes as
 Public docs: <https://tetsugo02.github.io/roboloom/en/> (Japanese: `/ja/`).
 Choose robot extras (`rakuda2`, or `piper,pika`) separately from shared features
 (`record`, `hardware`, `digit`, `audio`, `viz`, `policy`, `train`); see [installation](references/installation.md).
-This skill matches roboloom `0.2.0`; if `uv run roboloom skills check` says it is
-outdated, run `uv run roboloom skills install --force`.
+This skill matches the version in its frontmatter (`roboloom-version`); if
+`uv run roboloom skills check` says it is outdated, run `uv run roboloom skills install --force`.
 
 ## Mental model
 

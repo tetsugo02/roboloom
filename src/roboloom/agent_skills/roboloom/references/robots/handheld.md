@@ -12,7 +12,7 @@ keeps raw values; it can be converted again in another form.
 
 ## Configuration (no followers)
 
-No template (`roboloom init` only knows `rakuda2`). The mock configuration
+No template (those of `roboloom init`, `rakuda2` and `piper-pika`, drive robots). The mock configuration
 `.roboloom/pika-handheld-mock/` is in the roboloom repository, not in the package; copy it
 from <https://github.com/tetsugo02/roboloom> if needed. Its ports, tracker names and camera
 sizes are mock values (`mode: mock`): never reuse them for hardware.

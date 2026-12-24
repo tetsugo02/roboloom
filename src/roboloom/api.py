@@ -315,9 +315,9 @@ class InProcessSession:
         note: str | None = None,
         fields: Mapping[str, Field | None] | None = None,
     ) -> int:
-        """Save the stopped episode; `label` ("success" / "failure"), `note` and
-        `fields` (named values) go into the dataset's record of it
-        (`recording.episodes`)."""
+        """Save the stopped episode and return the number of rows saved (not the
+        episode's index); `label` ("success" / "failure"), `note` and `fields` (named
+        values) go into the dataset's record of it (`recording.episodes`)."""
         fields = merge_fields(self.cfg.episode_fields, fields)
         self.last_metrics = self.recorder.metrics()
         return self.recorder.save(label, note, fields=fields)

@@ -25,9 +25,9 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `remote policy ...: the policy server is serving another policy node` | A second policy node connected to a busy `serve-policy` | End the other dataflow, or start a second server on another `--address` |
 | `policy server <address>: the connection is lost; connecting again` (state `disconnected`) | The policy server ended, or restarts (Mock only). Text after it: a wrong key, or a busy server | Start the server again the same way; the run connects by itself. An episode it ended in has failed |
 | `policy server <address> is back, but its policy does not fit this run: ...` | The restarted server's policy has other `options()` or hook events (both values are shown), or its `bind` raised (Mock only) | Restart the server with a policy that fits, or launch the run again |
-| `no .roboloom/<robot>/config.yaml here (create one with` | No configuration under the project root (`.roboloom/`) | Run from the project root; `roboloom init rakuda2` (only template) or write one by hand |
+| `no .roboloom/<robot>/config.yaml here (create one with` | No configuration under the project root (`.roboloom/`) | Run from the project root; `roboloom init <robot>` (templates: `rakuda2`, `piper-pika`) or write one by hand |
 | `several robots under .roboloom: ...; name one` | More than one robot directory | Pass the robot name or a `config.yaml` path |
-| `unknown robot 'x'; available: rakuda2` | `init` has a template only for `rakuda2` | Other robots: copy a configuration by hand ([robots/piper-pika.md](robots/piper-pika.md)) |
+| `unknown robot 'x'; available: rakuda2, piper-pika` | The package has no template of that name | Use one of these names; for a robot of your own `--template <package or directory>` ([extending.md](extending.md)) |
 | `choose mock, options in load_config(...) before passing a RobotConfig` | `Session.launch(cfg, mock=...)` with a loaded configuration | Give them to `load_config`, or pass the robot's name to `Session.launch` |
 | `changed after it was loaded: <settings>` | A loaded `RobotConfig` was changed or copied with other values, or a node class of your own wrote into its `self.cfg` (keep such values in attributes); the nodes load the files again and would not get most of these values | Do what the message lists per setting: an argument of `load_config`, or the YAML file ([python-api.md](python-api.md)) |
 | `unknown options [...]; available: ...` | Option name not in `options:` | Use a listed name (`--with`, `options=[...]`) |
@@ -36,7 +36,7 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `options.X changes the recorded features; give it` `` `dataset: <name>` `` | Your option adds/removes recorded nodes without a dataset name | Add `dataset: <short-name>` to the option |
 | `unknown keys [...] (allowed: ...)`, `robots: renamed to followers`, `robot_id: ...remove robot_id` | Unknown or renamed top-level key | Rename or remove as the message says |
 | `max_speed_counts_per_s was renamed` | Old controller key | `max_speed` in the follower's unit/s (policy: `{follower: ...}`) |
-| `unsupported follower type 'x'; expected one of ...` (also `input`, `sensor`, `controller`) | `type:` not registered in roboloom | Use a listed type; new types are added upstream ([extending.md](extending.md)) |
+| `unsupported follower type 'x'; expected one of ...` (also `input`, `sensor`, `controller`) | `type:` is neither a type of roboloom nor a reference `module:Class` | Use a listed type, or name a class of your own as `module:Class` ([extending.md](extending.md)) |
 | `duplicate port or sensor ID` | Two nodes name the same port/serial | Each device belongs to one node |
 | `Rakuda2 motor IDs/order must match explicit canonical mapping` / `follower.limits needs 17 explicit bounds` | A list of the 17 joints was edited or shortened | Restore the template's list; to use only some joints, name them in `joints` ([robots/rakuda2.md](robots/rakuda2.md)) |
 | `follower.unused: ... say what they do: hold ... or torque_off` | `joints` leaves joints out | Ask the user which; it decides whether an arm is stiff or hangs |
@@ -48,7 +48,7 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `controllers.<name>.factory '<module:callable>': ...` / `controllers.<name>.hooks[i].factory ...` from `validate` | The policy or hook factory cannot be imported or is not callable; the same would fail at launch | Fix the name or the module. It is looked up in the installed packages, `PYTHONPATH` (absolute paths) and `.roboloom/<robot>/`, not in the directory the command ran in |
 | `hooks[i].factory '<module:callable>': ...` from `validate`; `start: hooks: ...` | An episode hook (`hooks:` of the configuration) cannot be imported or built (Mock only) | The same places are searched. The traceback is in `hooks.log`. Recording without the hook needs `hooks:` or its option off: ask the user |
 | `start: <hook>: <reason>` | An episode hook with `check_start: true` refused the start, raised or took longer than `timeout_s` (Mock only) | Do what the reason says, then start again |
-| `dora validate failed:` / `dora CLI unavailable; install dependencies with uv sync` | Generated dataflow invalid / `dora` not in the venv | `uv sync`; run through `uv run`; report the dora output |
+| `dora validate failed:` / `dora CLI unavailable; run from the project environment (uv run ...) after uv sync` | Generated dataflow invalid / `dora` not in the venv | `uv sync`; run through `uv run`; report the dora output |
 
 ## Startup on hardware (follower or leader node)
 
@@ -130,6 +130,6 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `must return an object with reset() and infer()` | Factory returns the wrong thing | Return a `roboloom.Policy` |
 | `does not fit this configuration:` | Checkpoint features vs. `observe:` | Add sources to `observe:` or map with `kwargs.rename` |
 | `has no` `` `type: policy` `` `controller` | `infer` without a policy option | Declare an option named `policy` |
-| `InProcessSession drives one follower` / `policy controllers run in the dora dataflow` / `a leader whose motors run control laws needs its own process` | Configuration too big for `InProcessSession` | Use `Session` ([in-process.md](in-process.md)) |
+| `InProcessSession drives one follower` / `controllers without an input (a policy, or one on a timer) run in the dora dataflow` / `a leader whose motors run control laws needs its own process` | Configuration too big for `InProcessSession` | Use `Session` ([in-process.md](in-process.md)) |
 | `the installed skill differs from this roboloom's` | Skill copy outdated | `uv run roboloom skills install --force` |
 | uv: Python version / `requires-python` resolution failure | Project allows Python below 3.12 | Set `requires-python` to `">=3.12"` or higher ([installation.md](installation.md)) |

@@ -267,7 +267,7 @@ The CLI selection is in [Sensor selection in the CLI](../cli.md#sensor-selection
   - Simulation
   - Simple robots with few sensors
 - It drives one follower. Run configurations with several followers with `Session`.
-- `save_episode(label=None, note=None, fields=None)` always saves synchronously, including when the recorder YAML enables background saving for the dataflow.
+- `save_episode(label=None, note=None, fields=None)` always saves synchronously, including when the recorder YAML enables background saving for the dataflow. It returns the number of rows saved, not the episode's index.
 - A policy can be passed directly to `step(policy=...)`.
   - However, if the policy or sensors are slow, the control period is delayed too.
 - Run the real Rakuda-2 with `Session`.

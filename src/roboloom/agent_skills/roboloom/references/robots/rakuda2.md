@@ -2,8 +2,8 @@
 
 Hardware-verified: teleoperation with the standard and the gravity-compensated leader,
 RealSense RGB and DIGIT. Units are **raw Dynamixel position counts** and **mA**; never
-convert them. `roboloom init rakuda2` copies the template (the only packaged one) to
-`.roboloom/rakuda2/`; package updates never overwrite it.
+convert them. `roboloom init rakuda2` copies the template to `.roboloom/rakuda2/`; package
+updates never overwrite it.
 
 ## Template contents (`.roboloom/rakuda2/`)
 

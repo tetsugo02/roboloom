@@ -267,7 +267,7 @@ CLIでの指定は [CLI のsensor選択](../cli.md#sensor-selection) に，規�
   - 模擬
   - sensorの少ない簡単な機体
 - 動かせるfollowerは1台です．followerが複数ある設定は `Session` で動かします．
-- `save_episode(label=None, note=None, fields=None)` は常に同期保存します．dataflow用のrecorder YAMLでbackground保存が有効な場合も同じです．
+- `save_episode(label=None, note=None, fields=None)` は常に同期保存します．dataflow用のrecorder YAMLでbackground保存が有効な場合も同じです．戻り値は，保存した行数です（episodeの番号ではありません）．
 - 方策を `step(policy=...)` に直接渡せます．
   - ただし，方策やsensorが遅いと，制御の周期も遅れます．
 - 実機の Rakuda-2 は，`Session` で動かします．
