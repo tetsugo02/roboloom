@@ -135,7 +135,7 @@ uv add git+https://github.com/tetsugo02/roboloom.git --tag v0.2.4 --extra rakuda
 | PiPER, Pika Gripper, Pika Sense | [robots/piper-pika.md](references/robots/piper-pika.md) |
 | Hand-held collection and conversion | [robots/handheld.md](references/robots/handheld.md) |
 | RealSense, DIGIT, V4L2, audio | [sensors.md](references/sensors.md) |
-| Add a new robot, sensor or input type | [extending.md](references/extending.md) |
+| Add a new robot, sensor, input or controller type | [extending.md](references/extending.md) |
 
 ## Minimal examples
 

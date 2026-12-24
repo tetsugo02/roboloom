@@ -1,0 +1,3 @@
+type: my_devices:MyLeader
+address: SET_LEADER_ADDRESS
+poll_hz: 50

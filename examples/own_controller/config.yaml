@@ -1,0 +1,19 @@
+# A controller roboloom does not ship: its class is my_filter.py, next to this file.
+# Make a project from it and try it with mock devices (the mock leader moves by itself):
+#   uv run roboloom init lab_teleop --template examples/own_controller
+#   uv run roboloom record lab_teleop --mock --plain --task wave --seconds 5
+#   uv run roboloom check-dataset lab_teleop --mock
+# The leader and the follower are my_devices.py. For the controller on a robot of yours,
+# copy my_filter.py next to its config.yaml and write `type` and `filter_s` of
+# nodes/controller.yaml into the node file of its `joint` controller.
+repo_id: local/lab-teleop
+output: datasets/lab-teleop
+dataset_fps: 10
+inputs:
+  leader: nodes/leader.yaml
+controllers:
+  teleop: nodes/controller.yaml
+followers:
+  arm: nodes/follower.yaml
+recorder: nodes/recorder.yaml
+session: nodes/session.yaml

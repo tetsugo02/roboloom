@@ -108,7 +108,7 @@ followerの機種（`Follower` のsubclass）は，安全に関わる性質 `saf
 
 ### roboloomを変えずに，自分のpackageから足す { #own-types }
 
-roboloomに入っていないrobot，入力機器，sensor，controller，estimatorは，自分のcodeに置いたまま使えます．
+roboloomに入っていないrobot，入力機器，sensor，controller，estimatorは，自分のcodeに置いたまま使えます．sensor，入力機器，controllerに書く属性とmethodの表と，動く例は [自作のclassに要るもの](own-classes.md) にあります．
 
 - nodeのYAMLの `type` に，classを `module:Class` で書きます．importは，install済みのpackage，次に機体のdirectory（`.roboloom/<robot>/`）の順に探します．
 - nodeは1つずつ別のprocessで動き，それぞれが設定を読み直します．そのため，classは参照（`module:Class`）で指定します．1つのprocessの中でregistryに登録しても，ほかのnodeからは見えません．
@@ -141,7 +141,7 @@ uv run roboloom init lab_arm --template path/to/template    # directory
 uv run roboloom init lab_arm --update                       # templateが変わったあと
 ```
 
-repositoryの `examples/own_robot/` が，動く最小の見本です（followerのclass `my_arm.py`，方策で保持するだけの構成，模擬のbus）．
+repositoryの `examples/own_robot/` が，動く最小の見本です（followerのclass `my_arm.py`，方策で保持するだけの構成，模擬のbus）．sensorの見本は `examples/own_sensor/`，controllerと入力機器の見本は `examples/own_controller/` です（[動く例](own-classes.md#examples)）．
 
 ```bash
 uv run roboloom init lab_arm --template examples/own_robot

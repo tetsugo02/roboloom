@@ -67,9 +67,9 @@ uv run roboloom check-dataset lab_arm --mock
 
 1. `open_bus` の `mock` でない側で，自分の機器のbus（`read_positions`，`write_positions`，`enable_torque`，`close`）を返します．
 2. `nodes/follower.yaml` の `SET_ARM_ADDRESS` を実際の値にし，`limits` を実測した安全な範囲にします．
-3. 入力機器（leader）を足すなら，`roboloom.inputs.base.JointInput` を継承したclassと `joint` controllerを足します．
+3. 入力機器（leader）を足すなら，`roboloom.inputs.base.JointInput` を継承したclassと `joint` controllerを足します（例：`examples/own_controller/` の `MyLeader`）．
 
-ほかの役割（sensor，controller）を足す規則は [自分のpackageから足す](../contribution/index.md#own-types) にあります．
+sensor，入力機器，controllerのclassに書くものと動く例は，[自作のclassに要るもの](../contribution/own-classes.md) にあります．
 
 ## 次へ
 

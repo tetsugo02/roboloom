@@ -100,6 +100,7 @@ nav:
       - 重力補償の調整: explanation/gravity-compensation.md
   - Contribution:
       - 開発: contribution/index.md
+      - 自作のclassに要るもの: contribution/own-classes.md
       - bilateral制御の設計: contribution/bilateral.md
 exclude_docs: |
   yam-safety-and-smoothness.md

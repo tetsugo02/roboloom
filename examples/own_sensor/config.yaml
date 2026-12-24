@@ -1,0 +1,15 @@
+# A sensor roboloom does not ship: its class is my_force.py, next to this file.
+# Make a project from it and try it with a mock device:
+#   uv run roboloom init lab_force --template examples/own_sensor
+#   uv run roboloom record lab_force --mock --plain --task press --seconds 5
+#   uv run roboloom check-dataset lab_force --mock
+# There is no robot here. For the sensor on a robot of yours, copy my_force.py,
+# nodes/force.yaml and the line of mock.yaml to the same places in its directory, and add
+# the two lines marked with "add".
+repo_id: local/lab-force
+output: datasets/lab-force
+dataset_fps: 10
+sensors:
+  force: nodes/force.yaml  # add
+recorder: nodes/recorder.yaml
+session: nodes/session.yaml

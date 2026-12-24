@@ -1,0 +1,8 @@
+type: my_filter:FilteredJoint  # module:Class, imported from this project directory
+filter_s: 0.1  # the class's own key; the others are those of `type: joint`
+input: leader
+followers: [arm]
+alignment_tolerance: 0.3  # rad
+max_speed: 1.5  # rad/s
+command_deadline_ms: 100
+input_timeout_ms: 150

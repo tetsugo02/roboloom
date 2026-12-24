@@ -108,7 +108,7 @@ A follower model (a `Follower` subclass) must declare its safety traits, `safety
 
 ### From your own package, without changing roboloom { #own-types }
 
-A robot, input device, sensor, controller or estimator roboloom does not ship can stay in your own code.
+A robot, input device, sensor, controller or estimator roboloom does not ship can stay in your own code. The attributes and methods of a sensor, an input device and a controller are listed, with working examples, in [What a class of your own needs](own-classes.md).
 
 - Write the class as `module:Class` in the node YAML's `type`. It is imported from the installed packages first, then from the robot's directory (`.roboloom/<robot>/`).
 - Every node runs as a process of its own and loads the configuration again. That is why a class is named by reference (`module:Class`): registering it in a registry inside one process is not seen by the other nodes.
@@ -141,7 +141,7 @@ uv run roboloom init lab_arm --template path/to/template    # a directory
 uv run roboloom init lab_arm --update                       # after the template changed
 ```
 
-`examples/own_robot/` in the repository is the smallest working example (the follower class `my_arm.py`, a configuration in which a policy holds the pose, a mock bus).
+`examples/own_robot/` in the repository is the smallest working example (the follower class `my_arm.py`, a configuration in which a policy holds the pose, a mock bus). `examples/own_sensor/` is the one for a sensor, `examples/own_controller/` the one for a controller and an input device ([working examples](own-classes.md#examples)).
 
 ```bash
 uv run roboloom init lab_arm --template examples/own_robot

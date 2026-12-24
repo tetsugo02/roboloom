@@ -1,0 +1,3 @@
+# Stand-ins for the SET_ values, used with mock devices only (--mock).
+SET_LEADER_ADDRESS: mock://leader
+SET_ARM_ADDRESS: mock://arm

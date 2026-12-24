@@ -100,4 +100,5 @@ nav:
       - Gravity tuning: explanation/gravity-compensation.md
   - Contribution:
       - Development: contribution/index.md
+      - What a class of your own needs: contribution/own-classes.md
       - Bilateral control design: contribution/bilateral.md

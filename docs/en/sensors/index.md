@@ -10,6 +10,7 @@ A sensor is a node that captures observations such as camera or tactile images. 
 | [Pika wrist cameras](pika-cameras.md) | `v4l2_rgb`, `realsense_rgb` | Fisheye and D405 RGB images | <span class="status status--dev">In development</span> |
 | [Web camera](webcam.md) | `opencv_rgb` | RGB camera image | <span class="status status--dev">In development</span> |
 | [Computed from other nodes](#derived) | `module:Class` | what your class computes | <span class="status status--mock">Mock only</span> |
+| [A sensor of your own](../contribution/own-classes.md#sensor) | `module:Class` | what your class reads | <span class="status status--mock">Mock only</span> |
 
 ## By robot { #by-robot }
 
@@ -123,7 +124,7 @@ max_age_ms:
 
 ## Recorder entry { #recorder }
 
-Every sensor needs an entry under `max_age_ms` in `nodes/recorder.yaml`, keyed by its node name. It is the oldest a sample may be, in ms, to be used for a dataset row; an older one is recorded as missing (`valid` 0; the value repeats the last valid sample, zeros only before the first one). Inputs and followers need one too. Without it, loading the configuration fails with `max_age_ms.<name>: expected positive finite number` (for example `max_age_ms.digit_left: expected positive finite number`).
+Every sensor needs an entry under `max_age_ms` in `nodes/recorder.yaml`, keyed by its node name. It is the oldest a sample may be, in ms, to be used for a dataset row; an older one is recorded as missing (`valid` 0; the value repeats the last valid sample, zeros only before the first one). Inputs and followers need one too. Without it, loading the configuration fails with `max_age_ms.<name>: expected positive finite number` (for example `max_age_ms.digit_left: expected positive finite number`) and names the file to correct.
 
 ```yaml
 max_age_ms:

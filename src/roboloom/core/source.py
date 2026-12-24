@@ -98,13 +98,22 @@ class Source(ABC):
         return ()
 
     @abstractmethod
-    def open(self, mock: bool, dataset_fps: float) -> Reader: ...
+    def open(self, mock: bool, dataset_fps: float) -> Reader:
+        """The opened device; with `mock`, a stand-in that opens none. Called once, in the
+        source's own process, which then calls `read` at `rate_hz` and `close` at the end.
+        The process of a mock follower opens its mock leader too, to start where it is."""
 
     @abstractmethod
-    def encode(self, sample: Sample) -> dict: ...
+    def encode(self, sample: Sample) -> dict:
+        """The payload published for one reading: plain values, lists and, at the top
+        level, arrays."""
 
     @abstractmethod
-    def features(self, dataset_fps: float) -> Features: ...
+    def features(self, dataset_fps: float) -> Features:
+        """Its columns in the dataset: name -> {"dtype", "shape", "names"}. Asked for in
+        every process, also where `open` never ran, so it depends on the YAML only."""
 
     @abstractmethod
-    def frame(self, msg: Envelope | None, dataset_fps: float) -> dict[str, Any]: ...
+    def frame(self, msg: Envelope | None, dataset_fps: float) -> dict[str, Any]:
+        """One row's value of every column in `features`, in that dtype and shape, from
+        the newest message; `msg` is None until the first one has come."""

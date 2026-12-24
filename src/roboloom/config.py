@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -1364,13 +1365,30 @@ def _search(cfg: dict) -> list[str]:
     return [str(directory)] if directory else []
 
 
+def _written_in(cls: type) -> str:
+    """The file of a class, for messages that say what to change in it."""
+    module = sys.modules.get(cls.__module__)
+    return str(getattr(module, "__file__", None) or cls.__module__)
+
+
 def _check_keys(owner: object, cfg: dict, where: str) -> None:
     """Refuse the keys of a node file its class does not read. A class says what it
     reads in `keys`; one that does not declare `keys` itself (an extension written
     before this check, or one that leaves it out) is not checked."""
-    declared = vars(type(owner)).get("keys")
-    if declared is not None:
+    cls = type(owner)
+    declared = vars(cls).get("keys")
+    if declared is None:
+        return
+    try:
         unknown_keys(cfg, declared, where)
+    except ConfigError as exc:
+        if cls.__module__.partition(".")[0] == "roboloom":
+            raise
+        base = next(c for c in cls.__mro__[1:] if "keys" in vars(c))
+        raise ConfigError(
+            f"{exc}. `keys` of {cls.__name__} (in {_written_in(cls)}) lists every key "
+            f"its YAML may have, `type` too: keys = (*{base.__name__}.keys, ...)"
+        ) from None
 
 
 def _check_kind(source: Source, where: str) -> None:
@@ -1379,8 +1397,20 @@ def _check_kind(source: Source, where: str) -> None:
     if not isinstance(kind, str) or not kind:
         raise ConfigError(
             f"{where}: {type(source).__name__} does not set `kind`, the text its samples "
-            'are published as (e.g. kind = "force")'
+            'are published as (e.g. kind = "force"): add it to the class, in '
+            f"{_written_in(type(source))}"
         )
+
+
+def _max_age(ages: Mapping[str, object], name: str, file: str) -> float:
+    """How old (ms) a sample of a recorded node may be; the recorder's file says it."""
+    try:
+        return positive(ages.get(name), f"max_age_ms.{name}")
+    except ValueError as exc:
+        raise ConfigError(
+            f"{exc} (ms). Every recorded node needs its own entry under `max_age_ms` in "
+            f"{file}, e.g. `{name}: 200`"
+        ) from None
 
 
 def parse_config(tree: dict) -> RobotConfig:
@@ -1565,7 +1595,7 @@ def parse_config(tree: dict) -> RobotConfig:
         raise ConfigError(
             f"{where}: set background_save or streaming_encoding to false"
         )
-    ages = recorder.get("max_age_ms", {})
+    ages = recorder.get("max_age_ms") or {}
     viewer = _viewer(tree)
     cfg = RobotConfig(
         robot=robot,
@@ -1579,7 +1609,7 @@ def parse_config(tree: dict) -> RobotConfig:
         estimators=estimators,
         trackers=trackers,
         max_age_ms={
-            name: positive(ages.get(name), f"max_age_ms.{name}")
+            name: _max_age(ages, name, where)
             for name in (
                 *inputs,
                 *followers,

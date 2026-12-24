@@ -67,9 +67,9 @@ uv run roboloom check-dataset lab_arm --mock
 
 1. On the non-`mock` side of `open_bus`, return your device's bus (`read_positions`, `write_positions`, `enable_torque`, `close`).
 2. Replace `SET_ARM_ADDRESS` in `nodes/follower.yaml` with the real value, and set `limits` to the safe range you measured.
-3. To add an input device (a leader), add a class derived from `roboloom.inputs.base.JointInput` and a `joint` controller.
+3. To add an input device (a leader), add a class derived from `roboloom.inputs.base.JointInput` and a `joint` controller (example: `MyLeader` in `examples/own_controller/`).
 
-The rules for adding other roles (sensors, controllers) are in [Adding types from your own package](../contribution/index.md#own-types).
+What the class of a sensor, an input device or a controller needs is listed, with working examples, in [What a class of your own needs](../contribution/own-classes.md).
 
 ## Next
 

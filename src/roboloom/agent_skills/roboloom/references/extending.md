@@ -64,8 +64,9 @@ limits: [...]
   that for a changed configuration and refuse the next launch of the same `RobotConfig`.
   Keep such values in attributes.
 
-Working example in a roboloom checkout: `examples/own_robot/` (`my_arm.py`, node YAML,
-`mock.yaml`).
+Working examples in a roboloom checkout: `examples/own_robot/` (`my_arm.py`, node YAML,
+`mock.yaml`), `examples/own_sensor/` and `examples/own_controller/` (also a leader class); the
+code of the last two is below.
 
 ```bash
 uv run roboloom init lab_arm --template examples/own_robot   # or --template my_lab.robots.arm
@@ -76,6 +77,164 @@ uv run roboloom infer lab_arm --mock --seconds 5 --plain
 not ship (`<package>/template/`, or a directory holding `config.yaml`); the class's module
 can sit in the template so it lands next to `config.yaml`. `--update` finds the template
 again through `.template.json`.
+
+### What a sensor, input or controller class provides (mock only)
+
+Every node process loads the configuration again and constructs every class; only a node's
+own process opens its device (with `--mock` the follower's process calls a joint leader's
+`open_bus(True)` too). The constructor, `features()` and `frame()` must not need the
+opened device. Constructor: `(name, cfg)`; of a controller `(name, cfg, source, followers)`.
+
+**Sensor**: subclass `roboloom.core.source.Source`.
+
+| Member | Returns | Called | Required |
+| --- | --- | --- | --- |
+| `kind` | `str`, what its samples are published as | — | yes |
+| `keys` | `tuple[str, ...]`: every key of its YAML, `type` and `fps` too: `(*Source.keys, "port")` | on loading | no |
+| `device_ids()` | `tuple[str, ...]`: the ports or serials it owns | on loading | no |
+| `open(mock, dataset_fps)` | a reader; with `mock` one that opens no device | once, in its own process | yes |
+| `encode(sample)` | `dict` payload: plain values, lists, arrays only at the top level | per sample | yes |
+| `features(dataset_fps)` | `{column: {"dtype", "shape", "names"}}`; one number has the shape `(1,)`; say the unit in `names` | often, in every process | yes |
+| `frame(msg, dataset_fps)` | `{column: np.ndarray}` in exactly the dtype and shape of `features`; `msg` is `None` before the first sample | per dataset row (`dataset_fps`), and in a policy that observes it and the viewer | yes |
+
+The reader (no base class): `read()` returns `Sample(value: np.ndarray, capture_ns)` with the
+capture time in `time.monotonic_ns()`, or `None` when there is nothing new; it is called `fps`
+times a second and has to return within one period. `close()` is called once at the end.
+Optional `status() -> dict` (4 Hz) adds fields to the screen. Then add
+`max_age_ms.<name>` (ms) to `nodes/recorder.yaml`; the class does not hold it. The new column
+needs another dataset (`existing dataset schema differs`): a new `repo_id` and `output`, or an
+option with `dataset`.
+
+```python
+# examples/own_sensor/my_force.py -> .roboloom/<robot>/my_force.py
+import math
+import time
+
+import numpy as np
+
+from roboloom.core.checks import identity
+from roboloom.core.source import Sample, Source
+
+
+class MockForce:  # the opened device; a real one has the same two methods
+    def read(self):
+        now = time.monotonic_ns()
+        return Sample(np.array([2.0 + math.sin(now / 1e9)]), now)
+
+    def close(self):
+        pass
+
+
+class ForceSensor(Source):
+    kind = "force"
+    keys = (*Source.keys, "port")
+
+    def __init__(self, name, cfg):
+        super().__init__(name, cfg)
+        self.port = identity(cfg.get("port"), f"{name}.port")
+
+    def device_ids(self):
+        return (self.port,)
+
+    def open(self, mock, dataset_fps):
+        if mock:
+            return MockForce()
+        raise NotImplementedError(f"{self.name}: connect to {self.port} here")
+
+    def encode(self, sample):
+        return {"force": float(sample.value[0])}
+
+    def features(self, dataset_fps):
+        return {
+            f"observation.{self.name}": {
+                "dtype": "float32",
+                "shape": (1,),
+                "names": ["force_N"],
+            }
+        }
+
+    def frame(self, msg, dataset_fps):
+        force = msg.payload["force"] if msg is not None else 0.0
+        return {f"observation.{self.name}": np.array([force], dtype=np.float32)}
+```
+
+```yaml
+# nodes/force.yaml; in config.yaml: sensors: {force: nodes/force.yaml}
+type: my_force:ForceSensor
+port: SET_FORCE_PORT           # from the user; for --mock, `SET_FORCE_PORT: mock://force` in mock.yaml
+fps: 50
+```
+
+**Input device**: `kind`, `encode`, `features` and `frame` come from the base; do not change
+`kind`.
+
+- `roboloom.inputs.base.JointInput` (for `type: joint` and its subclasses): declare
+  `safety_traits` on the class (else the import raises `TypeError`), call
+  `super().__init__(name, cfg, joint_names, unit)`, and return from `open_bus(mock)` an object
+  with `read_positions() -> list[float]` (joint order, declared unit; `poll_hz` times a second,
+  default the follower's `control_hz`) and `close()`. `keys = (*InputDevice.keys, "port")`.
+  With `control:` laws the bus also needs `set_torque`, `read_register` and, depending on the
+  law, `write_goal_positions` and `write_goal_currents`.
+- `roboloom.inputs.base.PoseInput` (for `pose_ik`): `open` returns a reader whose value is
+  `POSE_FIELDS`: x, y, z (m), qx, qy, qz, qw, gripper (rad, NaN without one), tracking (0/1),
+  engaged (0/1). Set `world_frame`.
+
+**Controller**: subclass `roboloom.controllers.joint.JointController` to map joints. It
+aligns leader and follower before the first command, limits the speed, times the input out
+and reports the `state`. **A direct subclass of `Controller` has none of these**: its commands
+arrive right after `start`, however far the leader is from the follower. `Controller.keys` has
+no `input` either: add it to `keys`.
+
+| Member | Returns | Called | Required |
+| --- | --- | --- | --- |
+| `update(intent, views, now_ns=None)` | `{follower: self.command(follower, target, now_ns)}`, `target` a `list[float]` of all joints in the follower's unit; `{}` when nothing may move | per sample of the input (`poll_hz`), also outside an episode; not while a follower is silent or latched | yes |
+| `reset()` | `None`; afterwards send nothing until it has aligned again | on each state of a latched follower (FAULT, ESTOP), once when one falls silent | yes |
+| `status()` | `dict` with `state`; `following`, `ready` and `running` let an episode start, `aligning` with `worst_joint`, `worst_diff`, `tolerance` tells the operator what to move | 4 Hz | `state`: yes, with an input |
+
+`intent.payload["positions"]` is in the input's unit. Each view has `positions`, `target` (what
+the follower holds, or `None`: step from here), `velocities` (or `None`) and `mode`.
+
+```python
+# examples/own_controller/my_filter.py -> .roboloom/<robot>/my_filter.py
+from dataclasses import replace
+
+from roboloom.controllers.joint import JointController
+from roboloom.core.checks import positive
+
+
+class FilteredJoint(JointController):
+    keys = (*JointController.keys, "filter_s")
+
+    def __init__(self, name, cfg, source, followers):
+        super().__init__(name, cfg, source, followers)
+        self.filter_s = positive(cfg.get("filter_s"), f"{name}.filter_s")
+        self.filtered: list[float] = []
+        self.filtered_ns = 0
+
+    def update(self, intent, views, now_ns=None):
+        leader = intent.payload["positions"]
+        if self.state != "following":  # aligned on the leader itself; start from there
+            self.filtered = leader
+        else:
+            dt = (intent.t_capture_ns - self.filtered_ns) / 1e9
+            weight = dt / (self.filter_s + dt)
+            self.filtered = [
+                old + weight * (new - old)
+                for old, new in zip(self.filtered, leader, strict=True)
+            ]
+        self.filtered_ns = intent.t_capture_ns
+        smooth = replace(intent, payload={**intent.payload, "positions": self.filtered})
+        return super().update(smooth, views, now_ns)
+```
+
+In the node file of the `joint` controller, write `type: my_filter:FilteredJoint` and
+`filter_s: 0.1` (s); the other keys stay. Filter before `super().update()`: on the command it
+returns, a filter would lower the top speed below `max_speed`, because every command starts
+again from the target the follower holds.
+
+Try either with mock devices before the hardware: `roboloom validate <robot> --mock`, then
+`roboloom record <robot> --mock --plain --task try --seconds 5` and
+`roboloom check-dataset <robot> --mock`.
 
 ### Controllers that read sensors, or run on a timer (mock only)
 
