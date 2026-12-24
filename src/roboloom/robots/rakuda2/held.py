@@ -56,9 +56,10 @@ class HeldJointsBus:
     """The bus of all motors, showing only the `used` joints; the others are held.
 
     Until torque goes on nothing is written to the others. `enable_torque` reads where
-    they are, makes that their goal and checks that the motors took it, then gives torque
-    to every motor. From then on each write repeats those goals unchanged, `read_health`
-    covers every motor, and `disable_torque` releases every joint.
+    they are, makes that their goal, checks that every motor without torque (also of the
+    used joints) took its goal, then gives torque to every motor. From then on each write
+    repeats those goals unchanged, `read_health` covers every motor, and `disable_torque`
+    releases every joint.
     """
 
     def __init__(
@@ -73,6 +74,7 @@ class HeldJointsBus:
         self.used = [i for i, j in enumerate(joints) if j in used]
         self.others = [i for i, j in enumerate(joints) if j not in used]
         self.held: dict[int, float] | None = None  # goals of the others, while held
+        self.sent: dict[int, float] = {}  # goals last written to the used joints
 
     def _used(self, values: Sequence[float]) -> list[float]:
         return [values[i] for i in self.used]
@@ -96,7 +98,8 @@ class HeldJointsBus:
         return self.bus.read_health()
 
     def write_positions(self, values: list[float]) -> None:
-        goals = dict(zip(self.used, values, strict=True)) | (self.held or {})
+        self.sent = dict(zip(self.used, values, strict=True))
+        goals = self.sent | (self.held or {})
         self.bus.write_goal_positions(sorted(goals), [goals[i] for i in sorted(goals)])
 
     def enable_torque(self) -> None:
@@ -104,18 +107,20 @@ class HeldJointsBus:
         held = {i: positions[i] for i in self.others}
         self.bus.write_goal_positions(list(held), list(held.values()))
         # A motor refuses a goal outside its EEPROM position limits and keeps the old one,
-        # to which torque would send the joint at full speed.
+        # to which torque would send the joint at full speed. One that has torque already
+        # follows the goal it kept: nothing moves.
         goals = self.bus.read_register("goal_position")
+        on = self.bus.read_register("torque_enable")
         refused = [
             f"{self.joints[i]} is at {x:.0f} but its motor kept the goal {goals[i]}"
-            for i, x in held.items()
-            if goals[i] != round(x)
+            for i, x in sorted((self.sent | held).items())
+            if goals[i] != round(x) and not on[i]
         ]
         if refused:
             raise RuntimeError(
-                f"{self.name}: cannot hold the joints `joints` leaves out: "
-                f"{'; '.join(refused)}. Torque stays as it was. Move them by hand inside "
-                "the motors' position limits (roboloom probe shows them), then start again"
+                f"{self.name}: cannot give torque: {'; '.join(refused)}. Torque stays as "
+                "it was. Move them by hand inside the motors' position limits (roboloom "
+                "probe shows them), then start again"
             )
         self.held = held
         self.bus.enable_torque()

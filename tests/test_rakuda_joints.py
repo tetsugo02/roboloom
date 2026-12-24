@@ -501,6 +501,19 @@ def test_a_fault_of_a_held_joint_stops_the_robot_and_keeps_holding(
     assert motors.left_out("torque_enable") == [1] * 10  # nothing falls on a FAULT
 
 
+@pytest.mark.parametrize("joints", [RIGHT, JOINTS])
+def test_an_over_current_names_the_joint(motors, joints):
+    """A number would count the used joints here and the robot's joints elsewhere."""
+    unused = "hold" if joints is RIGHT else None
+    safety = _start(_follower(joints, unused=unused))
+    clock = Clock(safety)
+    motors.joint("r_arm_el_yaw")["present_current"] = 1000  # 2690 mA, the limit is 2000
+    for _ in range(260):  # over_current_s: 2.0 at 120 Hz
+        clock.tick()
+    assert safety.mode == "FAULT"
+    assert safety.reason == "r_arm_el_yaw current 2690 mA > 2000 mA"
+
+
 def test_a_bus_failure_latches_and_writes_nothing_more(motors):
     safety = _start(_follower())
     clock = Clock(safety)
@@ -514,13 +527,45 @@ def test_a_bus_failure_latches_and_writes_nothing_more(motors):
     assert motors.left_out("torque_enable") == [1] * 10
 
 
-def test_a_joint_that_cannot_take_its_goal_is_not_torqued(motors):
+def _from_1000(f):
+    """Software limits of r_arm_sh_roll inside an EEPROM range that starts at 1000."""
+    f["limits"][RIGHT.index("r_arm_sh_roll")]["min"] = 1000
+
+
+@pytest.mark.parametrize(
+    ("at", "lowest"),
+    [(900, 1000), (-8, 0)],  # -8: turned past zero by hand while limp
+)
+@pytest.mark.parametrize("joint", ["l_arm_sh_roll", "r_arm_sh_roll"])
+def test_a_joint_that_cannot_take_its_goal_is_not_torqued(motors, joint, at, lowest):
     """Outside its EEPROM limits the motor refuses the goal and keeps the old one: torque
-    would send the arm there at full speed."""
-    motors.joint("l_arm_sh_roll").update(present_position=900, min_position_limit=1000)
-    with pytest.raises(RuntimeError, match=r"l_arm_sh_roll.*900"):
-        _start(_follower())
+    would send the arm there at full speed, whether `joints` names the joint or not."""
+    motors.joint(joint).update(present_position=at, min_position_limit=lowest)
+    motors.joint("head_pitch")["torque_enable"] = 1  # says nothing about the others
+    with pytest.raises(RuntimeError, match=rf"{joint} is at {at} .* 3000") as exc:
+        _start(_follower(change=_from_1000))
+    assert str(exc.value).count("kept the goal") == 1  # the other motors took theirs
     assert not motors.written("torque_enable")
+
+
+@pytest.mark.parametrize("joint", ["l_arm_sh_roll", "r_arm_sh_roll"])
+def test_a_joint_that_is_already_held_at_its_limit_does_not_stop_the_start(
+    motors, joint
+):
+    """After a session that ended holding, a loaded joint reads a little outside the limit
+    its goal is at. Its motor refuses that as a goal, but torque is on: nothing moves."""
+    motors.sag = 7
+    motors.joint(joint).update(
+        torque_enable=1,
+        min_position_limit=1000,
+        goal_position=1000,
+        present_position=993,
+    )
+    safety = _start(_follower(change=_from_1000))
+    Clock(safety).tick()
+    assert safety.mode == "HOLD"
+    assert motors.joint(joint)["goal_position"] == 1000
+    assert motors.joint(joint)["present_position"] == 993
 
 
 def test_a_joint_in_a_mode_without_a_position_goal_cannot_be_held(motors):

@@ -97,7 +97,7 @@ The follower then also needs `unused`, which says what the other joints do. It h
 
 | `unused` | At the start | While it runs | `release` |
 | --- | --- | --- | --- |
-| `hold` | The measured positions of the other joints become their goals, then all 17 joints get torque. Refused when a motor does not take its goal | The goals of the other joints are never changed, not by `home` either. A hardware error or an over-temperature of any of the 17 motors latches `FAULT` (`health`) | Torque goes off on **all 17 joints: support both arms** |
+| `hold` | The measured positions of the other joints become their goals, then all 17 joints get torque. Refused when a motor without torque does not take its goal, because its joint (used or not) lies outside the motor's EEPROM position limits | The goals of the other joints are never changed, not by `home` either. A hardware error or an over-temperature of any of the 17 motors latches `FAULT` (`health`) | Torque goes off on **all 17 joints: support both arms** |
 | `torque_off` | Refused while any of the other joints has torque | Nothing is written to the other joints. The arm must already hang; the torso can turn and the head can drop | Torque goes off on the used joints |
 
 Write a follower file that builds on the template's one, and select it with a launch option. The option needs a `dataset` of its own, because the recorded features change. The `limits` and `max_current_mA` below are the template's: **copy the values of your own `nodes/follower.yaml`**.

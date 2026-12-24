@@ -97,7 +97,7 @@ followerは `type: rakuda2_follower`，操作入力（`leader` の役割）はRa
 
 | `unused` | 起動時 | 動作中 | `release` |
 | --- | --- | --- | --- |
-| `hold` | 使わない関節の測った位置を目標にしてから，17関節すべてにtorqueを入れる．目標を受け付けないmotorがあれば起動を拒否する | 使わない関節の目標は変えない．`home` でも動かない．17個のmotorのどれかにhardware errorか過熱があれば `FAULT` にする（`health`） | **17関節すべて** のtorqueが切れる．**両腕を支える** |
+| `hold` | 使わない関節の測った位置を目標にしてから，17関節すべてにtorqueを入れる．関節（使う関節も含む）の位置がEEPROMの可動範囲の外にあり，torqueの入っていないmotorが目標を受け付けなければ，起動を拒否する | 使わない関節の目標は変えない．`home` でも動かない．17個のmotorのどれかにhardware errorか過熱があれば `FAULT` にする（`health`） | **17関節すべて** のtorqueが切れる．**両腕を支える** |
 | `torque_off` | 使わない関節のどれかにtorqueが入っていれば起動を拒否する | 使わない関節には何も書かない．腕は先に下ろしておく．胴体は回り，頭は下がりうる | 使う関節のtorqueが切れる |
 
 templateのfileを基にしたfollowerのfileを書き，起動optionで選びます．記録するfeatureが変わるので，optionには専用の `dataset` が必要です．下の `limits` と `max_current_mA` はtemplateの値です．**自分の `nodes/follower.yaml` の値を写してください**．
