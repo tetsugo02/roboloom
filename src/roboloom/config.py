@@ -68,7 +68,7 @@ RECORDER_KEYS = (
     "video_codec",
     "quality",
 )
-SESSION_KEYS = ("type", "keys")
+SESSION_KEYS = ("type", "keys", "bell")
 # the keys of the viewer's node file (the optional live view of the observations in Rerun)
 VIEWER_KEYS = (
     "rate_hz",

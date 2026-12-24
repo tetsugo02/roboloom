@@ -141,7 +141,15 @@ def _session(text: str) -> dict:
 
 @pytest.mark.parametrize("text", ["type: terminal", "type: terminal\nkeys:"])
 def test_the_screens_keys_without_settings(text):
-    assert _session(text)["keys"] == DEFAULTS
+    assert _session(text) == {"keys": DEFAULTS, "bell": False}
+
+
+def test_the_bell_is_on_only_when_it_is_asked_for():
+    assert _session("type: terminal\nbell: true")["bell"] is True
+    assert _session("type: terminal\nbell: false")["bell"] is False
+    for value in ("1", "'true'", "loud", "", "[true]"):
+        with pytest.raises(ConfigError, match="bell must be true or false"):
+            _session(f"type: terminal\nbell: {value}")
 
 
 def test_the_screens_keys_replace_the_defaults_of_their_operation():

@@ -6,6 +6,7 @@ import asyncio
 import threading
 import time
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ from roboloom.ui.models import (
     Operation,
     OperatorState,
     Publish,
+    Signal,
     Snapshot,
 )
 from roboloom.ui.presenters import (
@@ -1174,6 +1176,82 @@ async def test_the_stopped_buttons_are_readable_at_80_columns(keys):
             button = app.query_one(f"#act-{name}", Button)
             shown = "".join(segment.text for segment in button.render_line(0))
             assert str(button.label) in shown, name
+
+
+def _bells(app: OperatorApp, monkeypatch) -> list[float]:
+    """When the terminal's bell rang (`App.bell` does nothing under a test)."""
+    rings: list[float] = []
+    monkeypatch.setattr(app, "bell", lambda: rings.append(time.monotonic()))
+    return rings
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "count"), [("start", 1), ("end", 1), ("warning", 2), ("failure", 3)]
+)
+async def test_the_bell_rings_by_the_kind_of_the_signal(monkeypatch, kind, count):
+    backend = FakeBackend()
+    app = OperatorApp(backend, bell=True)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        shown = app.snapshot
+        for _ in range(3):  # the same thing found in several places
+            backend.publish(Signal(kind))
+        await pilot.pause(1.3)
+        assert len(rings) == count
+        assert all(b - a >= 0.2 for a, b in pairwise(rings))  # not one long bell
+        assert app.snapshot is shown  # it is not a state of the robot
+        backend.publish(Signal(kind))  # after a second it is another one
+        await pilot.pause(1.6)
+        assert len(rings) == 2 * count
+
+
+@pytest.mark.asyncio
+async def test_two_signals_do_not_merge_and_a_failure_goes_first(monkeypatch):
+    backend = FakeBackend()
+    app = OperatorApp(backend, bell=True)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        for kind in ("start", "warning", "failure"):
+            backend.publish(Signal(kind))
+        await pilot.pause(4.0)
+    gaps = [b - a for a, b in pairwise(rings)]
+    assert len(rings) == 1 + 3 + 2
+    # 1 bell, a pause, the 3 of the failure, a pause, the 2 of the warning
+    assert [gap >= 0.7 for gap in gaps] == [True, False, False, True, False], gaps
+
+
+@pytest.mark.asyncio
+async def test_a_start_the_screen_refuses_rings(monkeypatch):
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="hold")
+    refused = tuple(
+        replace(op, enabled=False, reason="not ready")
+        for op in backend.snapshot.operations
+    )
+    backend.snapshot = replace(backend.snapshot, operations=refused)
+    app = OperatorApp(backend, bell=True)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press("s", "h", "t", "y")  # asked for at the keyboard
+        await pilot.pause(0.6)
+        assert not rings
+        await pilot.press("space", "space")
+        await pilot.pause(0.8)
+        assert len(rings) == 2
+        assert not backend.commands
+
+
+@pytest.mark.asyncio
+async def test_no_bell_unless_it_is_asked_for(monkeypatch):
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        for kind in ("start", "end", "warning", "failure"):
+            backend.publish(Signal(kind))
+        await pilot.pause(1.0)
+        assert not rings and app.snapshot is backend.snapshot
 
 
 @pytest.mark.asyncio

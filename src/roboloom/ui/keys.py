@@ -1,4 +1,5 @@
-"""The settings of the operator screen in `nodes/session.yaml`: which key asks for what.
+"""The settings of the operator screen in `nodes/session.yaml`: which key asks for what,
+and the bell.
 
 Checked while the configuration is loaded, which every node does: nothing here needs
 Textual or the configuration.
@@ -68,7 +69,10 @@ FIXED = (
 def parse_session(session: Mapping, where: str) -> dict:
     """The settings of `nodes/session.yaml` with their defaults: `RobotConfig.session`.
     `session` itself stays as it is, because a dataset keeps the configuration as given."""
-    return {"keys": parse_keys(session.get("keys"), where)}
+    bell = session.get("bell", False)
+    if not isinstance(bell, bool):
+        raise ConfigError(f"{where}: bell must be true or false")
+    return {"keys": parse_keys(session.get("keys"), where), "bell": bell}
 
 
 def parse_keys(given: object, where: str) -> dict[str, tuple[str, ...]]:

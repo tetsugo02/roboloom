@@ -130,6 +130,11 @@ Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
   `roboloom session` or `--plain`. No key has it by default (Mock only).
 - `keys:` in `nodes/session.yaml` gives operations other keys, e.g. for a foot pedal
   ([configuration.md](configuration.md#operator-screen-keys)).
+- `bell: true` in the same file rings the terminal's bell: once when an episode starts or
+  ends, twice for quality warnings at its end, a refused start or a failed move home before
+  the next one, three times for a failed save, node, controller or policy, ESTOP and FAULT.
+  Off by default; not in `--plain` or `tune-gravity`. `printf '\a'` tests whether the
+  terminal can be heard (Mock only).
 - `t` toggles `TELEOP: OFF ⇄ ON` outside an episode, or `DRIVER: POLICY ⇄ LEADER`
   during a policy episode with `teleop:`. The button shows the current state.
 - `h` opens Move home. Select an available pose with Enter, cancel with Esc, or

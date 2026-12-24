@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from typing import ClassVar
 
@@ -32,6 +33,8 @@ from .models import (
     Notice,
     Operation,
     OperatorState,
+    Signal,
+    SignalKind,
     Snapshot,
 )
 from .presenters import present
@@ -198,6 +201,11 @@ _ACTIONS = {
     "sec-quit": ("quit", "quit", "Quit…"),
 }
 
+# bells of each signal, the time between two of them (at once they sound as one), the
+# pause before the next signal's, and how soon the same signal counts as told already
+_BELLS: dict[SignalKind, int] = {"start": 1, "end": 1, "warning": 2, "failure": 3}
+BELL_S, NEXT_SIGNAL_S, SAME_SIGNAL_S = 0.25, 0.8, 1.0
+
 _TOGGLE_COMMANDS = ("teleop", "stop_teleop", "policy")
 
 
@@ -303,9 +311,15 @@ class OperatorApp(App[str]):
     #panes.narrow #menu, #panes.narrow #row-splitter { column-span: 1; }
     """
 
-    def __init__(self, backend: Backend, *, keys: KeyMap | None = None):
+    def __init__(
+        self, backend: Backend, *, keys: KeyMap | None = None, bell: bool = False
+    ):
         super().__init__()
         self.backend = backend
+        self._bell_on = bell
+        self._bells: deque[int] = deque()  # of the signals waiting to be told
+        self._ringing = False
+        self._signalled: dict[SignalKind, float] = {}
         self._keys: KeyMap = {**DEFAULTS, **(keys or {})}
         # not text: before the widgets, the command input too
         self._named_keys = {
@@ -487,6 +501,8 @@ class OperatorApp(App[str]):
                 )
             self._pending_logs.append(notice)
             self._flush_logs()
+        elif isinstance(notice, Signal):
+            self._ring(notice.kind)
         else:
             self.snapshot = notice
             gravity_changed = (
@@ -561,6 +577,31 @@ class OperatorApp(App[str]):
             ):
                 self._complete_prompted = True
                 self.action_request_quit()
+
+    def _ring(self, kind: SignalKind) -> None:
+        """Tell `kind` with the terminal's bell, after what is being told; a failure
+        before anything else that waits."""
+        now = time.monotonic()
+        last = self._signalled.get(kind)
+        if not self._bell_on or (last is not None and now - last < SAME_SIGNAL_S):
+            return
+        self._signalled[kind] = now
+        if kind == "failure":
+            self._bells.appendleft(_BELLS[kind])
+        else:
+            self._bells.append(_BELLS[kind])
+        if not self._ringing:
+            self._next_bell(0)
+
+    def _next_bell(self, left: int) -> None:
+        """Ring once, with `left` bells of the current signal still to come."""
+        if not left and not self._bells:
+            self._ringing = False
+            return
+        self._ringing = True
+        left = (left or self._bells.popleft()) - 1
+        self.bell()
+        self.set_timer(BELL_S if left else NEXT_SIGNAL_S, lambda: self._next_bell(left))
 
     def _decide_first_home(self, choice: str | None) -> None:
         if not self._exit_requested:
@@ -950,6 +991,8 @@ class OperatorApp(App[str]):
         if operation is None or not operation.enabled:
             reason = operation.reason if operation else f"unknown command: {name}"
             self._reject(reason or f"{name} is unavailable", button_id)
+            if name == "start":
+                self._ring("warning")
             return
         if name == "finish":  # mistyped: the episode goes on, so say it here
             try:
@@ -1193,10 +1236,12 @@ class OperatorApp(App[str]):
                 self._activate(command)
 
 
-def run_backend(backend: Backend, *, keys: KeyMap | None = None) -> str:
+def run_backend(
+    backend: Backend, *, keys: KeyMap | None = None, bell: bool = False
+) -> str:
     """Also join threads when Textual raises before or during its lifecycle.
-    `keys`: the key map of `nodes/session.yaml` (`RobotConfig.session["keys"]`)."""
+    `keys` and `bell`: those of `nodes/session.yaml` (`RobotConfig.session`)."""
     try:
-        return OperatorApp(backend, keys=keys).run() or "done"
+        return OperatorApp(backend, keys=keys, bell=bell).run() or "done"
     finally:
         backend.shutdown()

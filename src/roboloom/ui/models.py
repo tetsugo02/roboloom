@@ -119,7 +119,19 @@ class Closed:
     outcome: str = "done"
 
 
-Notice = Snapshot | LogEvent | Closed
+SignalKind = Literal["start", "end", "warning", "failure"]
+
+
+@dataclass(frozen=True)
+class Signal:
+    """Something an operator who is not looking at the screen should notice: an episode
+    started or ended, a warning (its quality, a refused start) or a failure (a save, a
+    node or policy, ESTOP, FAULT). The app rings the bell for it."""
+
+    kind: SignalKind
+
+
+Notice = Snapshot | LogEvent | Closed | Signal
 Publish = Callable[[Notice], None]
 
 

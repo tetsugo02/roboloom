@@ -171,6 +171,24 @@ keys:
 | — | Submitting a command returns focus to the current primary action. Esc closes a visible completion list first. Press Esc with no list open to return focus to the action area and keep the draft. State changes leave focus in the input while you type. <span class="status status--mock">Mock only</span> |
 | — | Multiline paste becomes one space-separated line and is not submitted automatically. |
 
+## Bell { #bell }
+
+<span class="status status--mock">Mock only</span>
+
+With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), the terminal's bell tells what happens while you look at the robot instead of the screen. It is off by default.
+
+| Bells | When |
+| --- | --- |
+| 1 | An episode started, or ended: its time or steps are over, or it was stopped |
+| 2 | An episode ended with quality warnings, a start was refused, or the robot did not get ready for the next episode (e.g. the move home failed) |
+| 3 | A save failed, also in the background; a node, a controller or the policy failed or stopped by itself during an episode; `ESTOP` or `FAULT` |
+
+| Item | Behavior |
+| --- | --- |
+| Several at once | One after the other with a pause between them, a failure first. The same signal again within 1 s is not repeated |
+| No bell | Discard, refusals other than that of a start, `--plain`, and `tune-gravity`. A start, stop or save sent from another terminal ([`roboloom session`](cli.md#session)) rings only when the save fails |
+| Terminal | The terminal you sit at rings, also over SSH. Its settings can mute the bell or show it instead, and so can tmux (`bell-action`, `visual-bell`). Try it with `printf '\a'` in the same terminal |
+
 ## Operations { #operations }
 
 | Detail | Description |

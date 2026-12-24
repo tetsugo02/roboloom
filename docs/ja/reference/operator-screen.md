@@ -171,6 +171,24 @@ keys:
 | — | command を送信すると，現在の主操作へ focus が戻ります．補完候補が表示されているときは Esc で候補を閉じます．候補の表示がないときは Esc で入力内容を残したまま主操作へ戻ります．入力中に状態が変わっても focus は入力欄に残ります． <span class="status status--mock">Mock only</span> |
 | — | 複数行の貼り付けは空白でつないだ1行になり，自動送信しません． |
 
+## Bell { #bell }
+
+<span class="status status--mock">模擬のみ</span>
+
+[`nodes/session.yaml`](configuration/recorder.md#session) で `bell: true` にすると，画面ではなく robot を見ている間に起きたことを，端末の bell で知らせます．既定ではオフです．
+
+| 回数 | 場面 |
+| --- | --- |
+| 1 | episode が始まった．または，時間・step 数・停止の操作で終わった |
+| 2 | 品質の警告がある状態で episode が終わった．開始を断られた．次の episode の準備ができなかった（開始姿勢へ戻れなかったなど） |
+| 3 | 保存に失敗した（background での保存を含む）．episode 中に node・controller・方策が失敗したか，ひとりでに止まった．`ESTOP` か `FAULT` になった |
+
+| 項目 | 動作 |
+| --- | --- |
+| 続けて起きたとき | 間を空けて順に鳴らす．失敗は先に鳴らす．同じ知らせは，1秒以内なら繰り返さない |
+| 鳴らない場面 | Discard，開始のほかの操作を断られたとき，`--plain`，`tune-gravity`．別の端末から送った開始・停止・保存（[`roboloom session`](cli.md#session)）では，保存に失敗したときだけ鳴る |
+| 端末 | SSH 越しでも，手元の端末が鳴る．端末の設定によっては，鳴らないか，画面の点滅に置き換わる．tmux でも変えられる（`bell-action`・`visual-bell`）．同じ端末で `printf '\a'` を実行すると確かめられる |
+
 ## Operations { #operations }
 
 | Detail | 説明 |

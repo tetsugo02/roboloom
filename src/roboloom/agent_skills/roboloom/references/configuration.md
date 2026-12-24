@@ -266,7 +266,7 @@ AV1 generally gives smaller files at the same quality; H.264 plays in almost eve
 
 ## Operator screen keys
 
-`nodes/session.yaml` has `type: terminal` and, optionally, `keys` (Mock only):
+`nodes/session.yaml` has `type: terminal` and, optionally, `keys` and `bell` (Mock only):
 
 ```yaml
 type: terminal
@@ -274,6 +274,7 @@ keys:                     # operation: a key or a list; replaces its default key
   primary: f13            # start / stop; Space always does it too
   success: [y, f13]       # the same pedal saves a stopped episode as a success
   finish_failure: f14     # stop and save as a failure at once
+bell: true                # default false; see cli.md, "Operator screen"
 ```
 
 Operations and defaults: `primary` (none), `success` `y`, `failure` `n`, `finish_success` and
@@ -283,7 +284,7 @@ asked to), `save` `s`, `discard` `d`, `home` `h`, `teleop` `t`, `policy` `p`, `r
 `ConfigError`: an unknown operation, a fixed key (`e`, Space, Enter, Esc, Tab, arrows, F2, F6, F12,
 Ctrl/Shift combinations: ESTOP cannot be moved), or one key for two operations that apply in the
 same state. `primary` applies in hold, teleop, complete and recording; `finish_*` while recording;
-`success`, `failure` and `save` while stopped; the others always. An older roboloom refuses `keys`.
+`success`, `failure` and `save` while stopped; the others always. An older roboloom refuses `keys` and `bell`.
 
 ## Hooks (mock only)
 

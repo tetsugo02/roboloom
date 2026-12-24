@@ -104,6 +104,7 @@ If the VS Code LeRobot Viewer shows AV1 videos (the former default) as black, re
 | --- | --- | --- | --- | --- |
 | `type` | text | required | — | Only `terminal` (the operator screen; [Operator screen](../operator-screen.md)) |
 | `keys` | `{operation: key or list}` | the [default keys](../operator-screen.md#keys) | — | Other keys for operations of the screen, e.g. for a foot pedal. The operations, the key names and what is refused are in [Key map](../operator-screen.md#key-map) <span class="status status--mock">Mock only</span> |
+| `bell` | boolean | `false` | — | Ring the terminal's bell when an episode starts or ends and when something fails ([Bell](../operator-screen.md#bell)) <span class="status status--mock">Mock only</span> |
 
 ```yaml
 # nodes/session.yaml

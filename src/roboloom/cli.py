@@ -1271,7 +1271,11 @@ def _start(
             recording=recording,
             reselect=reselect,
         )
-        outcome = run_backend(backend, keys=cfg.session.get("keys"))
+        outcome = run_backend(
+            backend,
+            keys=cfg.session.get("keys"),
+            bell=cfg.session.get("bell", False),
+        )
         if outcome == "failed":
             raise ConfigError(backend.failure)
         if backend.session is not None:
