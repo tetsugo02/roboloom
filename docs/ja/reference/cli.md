@@ -22,6 +22,30 @@
 
 `--hardware` は廃止しました．指定すると `--mock` を使うよう促すerrorになります．起動optionの定義と規則は [起動option](configuration/index.md#launch-options) を参照してください．
 
+### 値を1つ変える（--set） <span class="status status--mock">模擬のみ</span> { #set }
+
+`validate`，`launch`，`run`，`record`，`infer` は `--set PATH=VALUE` を受けます．fileを作らずに，nodeの値を1つ変えます．[実験file](configuration/index.md#experiments)の `nodes` に書くのと同じ働きで，何度でも指定できます．
+
+```bash
+uv run roboloom infer --experiment drawer \
+  --set controllers.policy.rate_hz=5 \
+  --set controllers.policy.kwargs.checkpoint=$PWD/outputs/drawer/step_20000.ckpt
+```
+
+| 部分 | 意味 |
+| --- | --- |
+| `PATH` | `<role>.<node>.<key>`．入れ子の値はkeyを続けて書く．または `recorder.<key>` |
+| `VALUE` | JSON として読めれば JSON（`5`，`1e-4`，`true`，`null`），`[` か `{` で始まれば YAML，それ以外は文字列．`True` と `False` も真偽値として読む |
+
+- **優先順位**：`--set`，実験file，robotの設定の順です．同じ値に2回指定すると，後の方を使います．`--observe` と `--video-codec` は，同じ値への `--set` より優先します．
+- ほかの値は残ります．mappingは [`extends`](configuration/index.md#extends) の規則で重ねます．リストは全体を渡します（`--set 'controllers.policy.observe=[camera]'`．`name` か `group` を持つmappingのリストは，同じ名前の項目ごとに重ねます）．pathでリストの中は指せません．
+- 検査は実験fileと同じです．未知のnodeとkey，`followers.*`，`recorder.max_age_ms` は拒否します．`kwargs` の下のkeyの誤りは，方策の `factory` にしか分かりません．
+- 次のものも拒否します．
+    - 実験fileがnode fileを指定しているnode
+    - `--policy-kwargs` と `kwargs`，`--policy` と `factory` の同時の指定
+    - [`backend: server`](../policy/remote.md) のときの `kwargs` と `factory`（方策を読み込むのはserverです）
+- 保存したdatasetの `meta/roboloom_config/` に，重ねたあとの値と，指定した内容（`set`）が残ります．
+
 ## launcher { #launcher }
 
 端末で `roboloom`（または `roboloom launch`）を実行すると，まずrobotの一覧が開きます．`.roboloom/<robot>/config.yaml` を持つrobotを，dataset名と既定で有効なoptionつきで並べます．`run`・`record`・`infer` も，端末では `--with`・`--without`・`--experiment`・`--plain` のどれも指定しなければ先にlauncherを開き，commandの引数を初期値にします．`roboloom` と `roboloom launch` は，どのoptionを付けても必ずlauncherを開きます．付けたoptionは[初期値](#launch)になるだけです．画面とkeyは [操作画面のlauncher](operator-screen.md#launcher) を参照してください．
@@ -107,14 +131,15 @@ plain modeではSessionの通知を `[level] note` の形式で標準エラー�
 launcherを開き，操作（`run`・`record`・`infer`）とoptionを選んでから起動します（[launcher](#launcher)）．
 
 ```text
-roboloom [robot] [COMMON_OPTIONS]
-roboloom launch [robot] [COMMON_OPTIONS]
+roboloom [robot] [--set PATH=VALUE ...] [COMMON_OPTIONS]
+roboloom launch [robot] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 指定するとrobotの一覧を出さずに次の画面を開く |
 | 共通のoption | — | — | [共通のoption](#common-options)．launcherの初期値になる |
+| `--set PATH=VALUE` | 文字列，複数回可 | — | nodeの値を1つ変える（[詳細](#set)） <span class="status status--mock">模擬のみ</span> |
 
 launcherの初期値：<span class="status status--mock">模擬のみ</span>
 
@@ -124,6 +149,7 @@ launcherの初期値：<span class="status status--mock">模擬のみ</span>
 | `--with`・`--without` | 設定の既定のoptionにこの変更を加えたもの．前回のoption・sensor・観測の選択は使わない．前回が `infer` で，このoptionに `policy` が入らないときは，操作を `run` にする |
 | `--experiment` | 実験fileのoption（決め方は上と同じ）と，fileに書かれた task・長さ・回数・home・保存確認・動画の codec．書かれていないものは前回のまま．操作は，optionで `policy` が有効になれば `infer`，ならずに `seconds` があれば `record`．`infer` は `policy` を自動で有効にするので，`infer` 用のfileは `policy` を省ける．`steps` があるか，`policy` を有効にしたときだけあるnodeを `nodes` に書いたfileでは，`--without policy` か `policy` と競合するoptionを付けない限り，`policy` を有効にして `infer` で開く．fileに robot があれば，robotの一覧を出さない．選んだ内容は次回の初期値に残さない |
 | `--sensors`・`--observe`・`--video-codec`・`--mock` | 上の内容に，この指定を重ねる |
+| `--set` | 選択は変わらない．ただし `observe` か `recorder.video_codec` の値は，前回の観測か動画の codec の選択を置き換える．変えた値を要約に表示し，起動するときに使う |
 
 ```bash
 uv run roboloom                                   # launcher
@@ -180,13 +206,14 @@ deviceを開かず，設定とdataflowを検証します．有効なoption，dat
 factoryは呼び出しません．`kwargs` の誤りやcheckpointがないことは，方策のnodeが読み込むときに分かります．importするとmoduleのtop levelのcodeが動き，PyTorchなどを読み込むと数秒かかります．実機が動いている間は `validate` を実行しません．
 
 ```text
-roboloom validate [robot] [COMMON_OPTIONS]
+roboloom validate [robot] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 検証する設定 |
 | 共通のoption | — | — | [共通のoption](#common-options)（`--experiment` も受ける） |
+| `--set PATH=VALUE` | 文字列，複数回可 | — | nodeの値を1つ変える（[詳細](#set)） <span class="status status--mock">模擬のみ</span> |
 
 ```bash
 uv run roboloom validate --with digit
@@ -197,7 +224,7 @@ uv run roboloom validate --with digit
 dataflowを起動し，操作画面で続けて収集します（[runの操作](#run-operations)）．
 
 ```text
-roboloom run [robot] [--plain] [COMMON_OPTIONS]
+roboloom run [robot] [--plain] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
@@ -205,6 +232,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
 | `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．`load_policy` も，読み込みが終わるか断られるまで次の行を受け付けず，読み込んだ方策または `error: <message>` を表示する．その間も Ctrl-C は ESTOP として働く．終了時の動作は上の表を参照．<span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
+| `--set PATH=VALUE` | 文字列，複数回可 | — | nodeの値を1つ変える（[詳細](#set)） <span class="status status--mock">模擬のみ</span> |
 
 ```bash
 uv run roboloom run --with gravity                # launcherを開かずに起動
@@ -218,7 +246,7 @@ uv run roboloom run --mock                        # mock device
 <span class="status status--mock">模擬のみ</span> [background保存](../data/recording.md#background-saving) では，`--plain` は最後のepisodeの後に保存待ちの処理が終わるまで待ち，保存結果を表示します．操作画面は結果が届くたびにlogに出し，終了を確定してから保存待ちの処理を待ちます．
 
 ```text
-roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [--confirm] [--plain] [COMMON_OPTIONS]
+roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [--confirm] [--plain] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
@@ -231,6 +259,7 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．`save failure cause=slip` のように [項目](../policy/evaluation.md#fields) も付けられる．破棄すると同じepisode番号でやり直す．EOF は episode を破棄して session を閉じる．Ctrl-C は先に ESTOP を送り，episode を破棄して follower を保持したまま終了する． <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する |
 | 共通のoption | — | — | [共通のoption](#common-options) |
+| `--set PATH=VALUE` | 文字列，複数回可 | — | nodeの値を1つ変える（[詳細](#set)） <span class="status status--mock">模擬のみ</span> |
 
 実験fileが `steps:` を与えるときは，`--seconds` を指定します（`steps` は方策の手数なので `record` では使えません）．
 
@@ -243,7 +272,7 @@ uv run roboloom record --task "pick up the cup" --seconds 30 --home
 方策でepisodeを走らせます．option `policy` を自動で有効にします．保存には `--task` または実験fileの `task:` が必要です（[方策で動かす](../policy/run.md)）．
 
 ```text
-roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] [--confirm] [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--task TEXT] [--plain] [COMMON_OPTIONS]
+roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] [--confirm] [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--task TEXT] [--plain] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
@@ -259,6 +288,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--confirm` | flag | 切 | [`record --confirm`](#record) と同じ確認を行う．`--task` または実験fileの `task:` が必要 <span class="status status--mock">模擬のみ</span> |
 | `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する．起動時にfactoryまたはserverのaddressと，上書きしたkwargsを表示する．<span class="status status--mock">Mock only</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
+| `--set PATH=VALUE` | 文字列，複数回可 | — | nodeの値を1つ変える（[詳細](#set)） <span class="status status--mock">模擬のみ</span> |
 
 | episodeの失敗 | 動作 |
 | --- | --- |

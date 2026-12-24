@@ -22,6 +22,30 @@ Real hardware is the default. Most commands that read the configuration accept t
 
 `--hardware` has been removed; passing it is an error that suggests `--mock`. For how launch options are defined and the rules they follow, see [Launch options](configuration/index.md#launch-options).
 
+### Changing one value (--set) <span class="status status--mock">Mock only</span> { #set }
+
+`validate`, `launch`, `run`, `record` and `infer` take `--set PATH=VALUE`. It changes one value of a node without a file, as `nodes` of an [experiment file](configuration/index.md#experiments) would, and may be repeated.
+
+```bash
+uv run roboloom infer --experiment drawer \
+  --set controllers.policy.rate_hz=5 \
+  --set controllers.policy.kwargs.checkpoint=$PWD/outputs/drawer/step_20000.ckpt
+```
+
+| Part | Meaning |
+| --- | --- |
+| `PATH` | `<role>.<node>.<key>`, with more keys for a nested value, or `recorder.<key>` |
+| `VALUE` | JSON if it reads as JSON (`5`, `1e-4`, `true`, `null`), YAML if it starts with `[` or `{`, else text. `True` and `False` are booleans, too |
+
+- **What wins**: `--set`, then the experiment, then the robot's configuration. Of two `--set` of one value, the later one. `--observe` and `--video-codec` win over a `--set` of the same value.
+- The other values stay. A mapping merges by the rules of [`extends`](configuration/index.md#extends), and a list is given as a whole (`--set 'controllers.policy.observe=[camera]'`; one of mappings with a `name` or `group` merges entry by entry): a path does not go into one.
+- The checks are those of an experiment file: an unknown node or key, `followers.*` and `recorder.max_age_ms` are refused. A misspelled key under `kwargs` is found only by the policy's `factory`.
+- Refused as well:
+    - a node to which the experiment gives a node file
+    - `kwargs` together with `--policy-kwargs`, and `factory` together with `--policy`
+    - `kwargs` and `factory` with [`backend: server`](../policy/remote.md), because the server loads the policy
+- `meta/roboloom_config/` of a saved dataset keeps the resulting values and what was given (`set`).
+
 ## Launcher { #launcher }
 
 Running `roboloom` in a terminal (or `roboloom launch`) first opens the robot list: the robots with a `.roboloom/<robot>/config.yaml`, each with its dataset name and default options. In a terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. `roboloom` and `roboloom launch` always open it: what they are given only sets the [initial values](#launch). For the screens and keys, see [the launcher](operator-screen.md#launcher) on the operator screen page.
@@ -107,14 +131,15 @@ A bus is opened by one process at a time: opening the bus a dataflow uses with `
 Open the launcher, choose the operation (`run`, `record`, `infer`) and the options, then start ([Launcher](#launcher)).
 
 ```text
-roboloom [robot] [COMMON_OPTIONS]
-roboloom launch [robot] [COMMON_OPTIONS]
+roboloom [robot] [--set PATH=VALUE ...] [COMMON_OPTIONS]
+roboloom launch [robot] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | Given, the robot list is skipped and the next screen opens |
 | Common options | — | — | [Common options](#common-options); they become the launcher's initial values |
+| `--set PATH=VALUE` | text, repeatable | — | Change one value of a node ([details](#set)) <span class="status status--mock">Mock only</span> |
 
 What the launcher starts with: <span class="status status--mock">Mock only</span>
 
@@ -124,6 +149,7 @@ What the launcher starts with: <span class="status status--mock">Mock only</span
 | `--with`, `--without` | The configuration's default options with these changes, instead of the options, sensors and observations of the last launch. When the last launch was `infer` and these options leave `policy` out, the operation is `run` |
 | `--experiment` | The experiment's options by the same rule, and the task, length, episodes, home, save confirmation and video codec the file gives. What it leaves out is as in the last launch. The operation is `infer` when its options enable `policy`, else `record` when it gives `seconds`. `infer` turns `policy` on by itself, so a file for it may leave the option out: with `steps`, or with `nodes` that are there only with `policy`, the launcher opens on `infer` with `policy` on, unless `--without policy` or an option that conflicts with `policy` is given. The robot list is skipped when the file names the robot. The choices are not kept for the next launch |
 | `--sensors`, `--observe`, `--video-codec`, `--mock` | These choices, over the ones above |
+| `--set` | The choices stay, except that a value for `observe` or `recorder.video_codec` replaces the observations or the codec of the last launch. The summary lists the values, and they apply to what is started |
 
 ```bash
 uv run roboloom                                   # launcher
@@ -180,13 +206,14 @@ Validate the configuration and dataflow without opening devices. Prints the enab
 A factory is not called: a wrong `kwargs` or a missing checkpoint shows when the policy node loads it. The import runs the modules' top-level code and can take several seconds (e.g. PyTorch), so do not run `validate` while a real robot is running.
 
 ```text
-roboloom validate [robot] [COMMON_OPTIONS]
+roboloom validate [robot] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to validate |
 | Common options | — | — | [Common options](#common-options) (including `--experiment`) |
+| `--set PATH=VALUE` | text, repeatable | — | Change one value of a node ([details](#set)) <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom validate --with digit
@@ -197,7 +224,7 @@ uv run roboloom validate --with digit
 Start the dataflow and keep collecting with the operator screen ([run operations](#run-operations)).
 
 ```text
-roboloom run [robot] [--plain] [COMMON_OPTIONS]
+roboloom run [robot] [--plain] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
@@ -205,6 +232,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | `robot` | robot name or path | the only robot | The configuration to start |
 | `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. `load_policy` likewise takes no other line until the policy is loaded or refused, then prints which policy it is or `error: <message>`; Ctrl-C stays ESTOP meanwhile. See the plain session exit table above. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
+| `--set PATH=VALUE` | text, repeatable | — | Change one value of a node ([details](#set)) <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom run --with gravity                # start without the launcher
@@ -218,7 +246,7 @@ Collect episodes of a fixed length, then exit. Select Start for each episode onc
 <span class="status status--mock">Mock only</span> With [background saving](../data/recording.md#background-saving), `--plain` waits for queued saves after the last episode and prints the saved results. The operator screen logs results as they arrive and waits for the queue on confirmed exit.
 
 ```text
-roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [--confirm] [--plain] [COMMON_OPTIONS]
+roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [--confirm] [--plain] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
@@ -231,6 +259,7 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work); [fields](../policy/evaluation.md#fields) may follow, as in `save failure cause=slip`. Discard repeats the episode number. EOF discards the episode and closes the session. Ctrl-C sends ESTOP before discarding and quits with the followers holding. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen |
 | Common options | — | — | [Common options](#common-options) |
+| `--set PATH=VALUE` | text, repeatable | — | Change one value of a node ([details](#set)) <span class="status status--mock">Mock only</span> |
 
 When the experiment file gives `steps:`, pass `--seconds` (steps count a policy's actions and do not apply to `record`).
 
@@ -243,7 +272,7 @@ uv run roboloom record --task "pick up the cup" --seconds 30 --home
 Run episodes with a policy. Enables the option `policy` automatically. Saving requires a task from `--task` or the experiment file ([Running a policy](../policy/run.md)).
 
 ```text
-roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] [--confirm] [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--task TEXT] [--plain] [COMMON_OPTIONS]
+roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] [--confirm] [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--task TEXT] [--plain] [--set PATH=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
@@ -259,6 +288,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--confirm` | flag | off | Same prompt as [`record --confirm`](#record). Requires a task from `--task` or the experiment file. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen. The launch line shows the factory or server address and any overridden kwargs. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
+| `--set PATH=VALUE` | text, repeatable | — | Change one value of a node ([details](#set)) <span class="status status--mock">Mock only</span> |
 
 | Episode failure | Behavior |
 | --- | --- |

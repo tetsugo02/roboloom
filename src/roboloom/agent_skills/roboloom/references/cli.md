@@ -16,6 +16,21 @@ Flags of commands that open devices:
 
 `--hardware` was removed; passing it is an error.
 
+`validate`, `launch`, `run`, `record` and `infer` also take `--set PATH=VALUE`, repeatable
+(Mock only): one value of a node without writing a file, e.g.
+`--set controllers.policy.rate_hz=5
+--set controllers.policy.kwargs.checkpoint=$PWD/outputs/b.ckpt` (the other kwargs stay,
+unlike `--policy-kwargs`). `PATH` is `<role>.<node>.<key>[.<key>...]` or `recorder.<key>`.
+`VALUE` is JSON, YAML when it starts with `[` or `{`, else text (`True`/`False` are
+booleans); a list is given whole (one of mappings with a `name` or `group` merges by it).
+It wins over the experiment, and the later of two wins. Refused: what an experiment file
+may not change (`followers.*`, `recorder.max_age_ms`), a node the experiment gives as a
+node file, `kwargs`/`factory` together with `--policy-kwargs`/`--policy` or with `backend:
+server`. The dataset's `meta/roboloom_config/` keeps the values under `set`. Not for
+`check-policy` and the dataset commands. For a comparison that will be repeated, write an
+experiment that
+[`extends`](configuration.md#experiment-files) the first one instead.
+
 ## Commands
 
 | Command | Purpose | Opens devices |

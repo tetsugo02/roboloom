@@ -283,6 +283,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 - **`dataset.fps`**：各followerの `control_hz` 以下にします．違う周期で作った既存のdatasetへの追記は，`dataset_fps` を変えたときと同じく拒否します．
 - 書かなかった設定は，robot のnode fileの値のままです（方策の `max_speed`，`command_deadline_ms` など）．
 - command lineに書いた値が優先します（`--experiment drawer --seconds 10`）．`seconds` も `steps` もどちらにもなければ拒否します．
+- `nodes` の値を1回だけ変えるには [`--set`](../cli.md#set) を使います <span class="status status--mock">模擬のみ</span>（`--set controllers.policy.rate_hz=5`）．Pythonでは，`roboloom.config` の `with_changes(load_experiment("drawer"), [("controllers.policy.rate_hz", 5)])` が，値を変えた実験を返します．
 - `steps` のepisodeは，方策が指定の手数を実行した時点で終わります．推論待ちで遅れる場合に備えて，上限時間（`steps / rate_hz × 1.5 + 5` 秒）でも終わり，そのときは何手で終わったかを表示します．
 - 未知のkeyは拒否します．
 - `validate`，`check-dataset`，`delete-episodes`，`label`，`results` も `--experiment` を受けます（その実験の構成と保存先を指します）．

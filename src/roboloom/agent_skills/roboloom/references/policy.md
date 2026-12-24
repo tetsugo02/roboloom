@@ -28,7 +28,8 @@ command_deadline_ms: 300
   project root, `src/` and the working directory are not searched.
 - In the Rakuda2 template the option `policy` removes the leader and joint controller,
   adds `controllers.policy`, makes DIGIT optional, conflicts with `gravity`, and records to
-  `-eval`. `roboloom infer` enables it; `--policy` / `--policy-kwargs` override the YAML.
+  `-eval`. `roboloom infer` enables it; `--policy` / `--policy-kwargs` override the YAML;
+  `--set controllers.policy.kwargs.<key>=<value>` changes one argument (Mock only).
 - Start real-hardware inference with the default `roboloom.policy:hold` to check the path.
 - `interpolation_multiplier: N` (left out/`auto`: the largest N with `rate_hz * N` whole Hz and
   <= the slowest follower's `control_hz`, e.g. 8 for 15 Hz at 120 Hz; `1`: no interpolation)
@@ -250,7 +251,7 @@ with Session.launch(
 To compare checkpoints without a restart (Mock only), load the next one between two
 episodes: `s.load_policy({"checkpoint": "/abs/b.ckpt"})`, `roboloom session load_policy
 kwargs.checkpoint=/abs/b.ckpt`, or the same words in the operator screen's command input.
-`kwargs` are laid over the loaded ones (dots for nested keys);
+`kwargs` are laid over the loaded ones (dots for nested keys; values as in `--set`);
 `factory=<module:callable>` starts from empty kwargs; no words reload the same policy. The
 new policy is built and checked beside the old one (both in memory); a failure keeps the old
 one and raises `SessionError`. Refused during an episode, before save/discard, while

@@ -283,6 +283,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 - **`dataset.fps`**: at most each follower's `control_hz`. A dataset that exists already with another rate is refused, as after a change of `dataset_fps`.
 - What the file does not say stays as the robot's node files say (the policy's `max_speed`, `command_deadline_ms`, ...).
 - Values on the command line win (`--experiment drawer --seconds 10`). The command is refused when neither has `seconds` or `steps`.
+- To change a value of `nodes` for one run, use [`--set`](../cli.md#set) <span class="status status--mock">Mock only</span>: `--set controllers.policy.rate_hz=5`. In Python, `with_changes(load_experiment("drawer"), [("controllers.policy.rate_hz", 5)])` of `roboloom.config` gives the experiment with the value.
 - An episode given in `steps` ends as soon as the policy has executed that many actions. In case inference keeps it waiting, it also ends after a time limit (`steps / rate_hz × 1.5 + 5` seconds) and says at how many steps.
 - Unknown keys are refused.
 - `validate`, `check-dataset`, `delete-episodes`, `label` and `results` take `--experiment` too (the experiment's configuration and dataset).

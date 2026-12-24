@@ -144,7 +144,7 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 `meta/roboloom.json` に，datasetを作ったroboloomの版，`action` と `observation.state` の各要素の単位，episodeを保存した起動ごとのoptionと設定（`meta/roboloom_config/<名前>.json`．nodeの値をそのまま写したもの）を残します．nodeのfileが指す別のfile（重力model，調整値，校正）は写しません．
 
-起動時に方策のfactoryやkwargsを上書きすると，`sessions[].policy` に上書きした `factory`・`kwargs` の項目が入ります．設定のsnapshotには設定fileの値を残します．<span class="status status--mock">Mock only</span>
+起動時に方策のfactoryやkwargsを上書きすると，`sessions[].policy` に上書きした `factory`・`kwargs` の項目が入ります．設定のsnapshotには，設定file，実験file，[`--set`](../reference/cli.md#set) による値を残します．<span class="status status--mock">Mock only</span>
 
 [`roboloom delete-episodes`](check-and-train.md#delete-episodes) で作ったdatasetには，`edited` のリストがあります．1回の削除ごとに，`date`，`removed_episodes`（元のdatasetでの番号），`reason`，`by`（roboloomの版），`source`（元のdatasetのdirectory名）が入ります．<span class="status status--mock">模擬のみ</span>
 

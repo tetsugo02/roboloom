@@ -212,8 +212,10 @@ keys are replaced. Without a `dataset` of its own the file records into the base
 (`validate` prints `note: dataset ... comes from drawer.yaml`): ask whether the episodes
 should mix. `without` takes `<role>.<node>[.<key>]`, `recorder.<key>`, `dataset.<key>` or a
 top-level key. A mapping over a node to which the base gives a node file is refused: use a
-node file that extends that one. Python mappings cannot have `extends`. An older roboloom
-refuses these keys.
+node file that extends that one. Python mappings cannot have `extends`. For one run, `--set
+controllers.policy.rate_hz=5` changes a value without a file ([cli.md](cli.md)); in Python,
+`with_changes(load_experiment("drawer"), [("controllers.policy.rate_hz", 5)])` from
+`roboloom.config`. An older roboloom refuses these keys.
 
 Choosing options: CLI `--with a,b` / `--without a,b` (added to / removed from the
 defaults); Python `options=[...]` is the **whole set** (not added to defaults), `None`

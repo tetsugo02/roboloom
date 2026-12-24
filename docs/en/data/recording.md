@@ -144,7 +144,7 @@ A dataset created by an earlier version from a decimal `dataset_fps` has `"fps":
 
 `meta/roboloom.json` keeps the roboloom version that created the dataset, the unit of every entry of `action` and `observation.state`, and, for every run that saved an episode, its options and configuration (`meta/roboloom_config/<name>.json`, the nodes' values as loaded). Files a node file points to (gravity models, tuning, calibration) are not copied.
 
-When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files. <span class="status status--mock">Mock only</span>
+When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files, the experiment file and [`--set`](../reference/cli.md#set). <span class="status status--mock">Mock only</span>
 
 A dataset made with [`roboloom delete-episodes`](check-and-train.md#delete-episodes) has an `edited` list, one entry per deletion: `date`, `removed_episodes` (as the dataset it was made from numbered them), `reason`, `by` (the roboloom version) and `source` (that dataset's directory name). <span class="status status--mock">Mock only</span>
 

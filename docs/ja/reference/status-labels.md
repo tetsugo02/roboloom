@@ -17,7 +17,7 @@
 
 | 対象 | 状態 |
 | --- | --- |
-| [実験fileの継承（`extends`）](configuration/index.md#experiment-extends)，実験fileの [`dataset.fps` とrecorderの設定](configuration/index.md#experiments) | <span class="status status--mock">Mock only</span> |
+| [実験fileの継承（`extends`）](configuration/index.md#experiment-extends)，実験fileの [`dataset.fps` とrecorderの設定](configuration/index.md#experiments)，[`--set`](cli.md#set) | <span class="status status--mock">Mock only</span> |
 | Local hooks、policy teleop hooks、lifecycle events、`action.filtered` | <span class="status status--mock">Mock only</span> |
 | [episodeのhook](../data/episode-hooks.md)（設定の `hooks:`），`check_start`，`HookLink` | <span class="status status--mock">Mock only</span> |
 | [status と episode の記録に残る hook ごとの結果と，note を dataset の column にする `hooks[].record`](../policy/hooks.md#record) | <span class="status status--mock">Mock only</span> |

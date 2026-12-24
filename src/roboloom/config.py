@@ -14,7 +14,7 @@ import importlib.util
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -181,6 +181,8 @@ DATASET_KEYS = ("root", "repo_id", "fps")
 FIXED_ROLES = ("followers",)
 # Nor these keys of the recorder: a policy, too, stops on samples older than max_age_ms.
 FIXED_RECORDER = ("max_age_ms",)
+# What the server loads with, not the policy node, when a policy has `backend: server`.
+SERVED = ("factory", "kwargs")
 
 
 @dataclass(frozen=True)
@@ -209,6 +211,8 @@ class Experiment:
     # the files it was built on, nearest first, and the one its dataset comes from, if any
     extends: tuple[str, ...] = ()
     dataset_from: str = ""
+    # the values changed one by one (`with_changes`), by path; they are in `nodes` too
+    set: Mapping[str, Any] = field(default_factory=dict)
 
     def settings(self) -> dict[str, Any]:
         """What the nodes of the dataflow need to load the configuration as the
@@ -219,8 +223,9 @@ class Experiment:
                 k: v if isinstance(v, str) else dict(v) for k, v in self.nodes.items()
             },
             "dataset": dict(self.dataset),
-            # a record: the values are merged already
+            # records: the values are merged already
             **({"extends": list(self.extends)} if self.extends else {}),
+            **({"set": dict(self.set)} if self.set else {}),
         }
 
 
@@ -254,6 +259,8 @@ def load_experiment(
     project's directory (default: where the command runs)."""
     built_on: list[str] = []
     dataset_from = ""
+    changed: Mapping[str, object] | None = None
+    record = False
     if isinstance(source, Mapping):
         raw, name, where = (
             dict(source),
@@ -271,6 +278,10 @@ def load_experiment(
                 "file, or a mapping with everything in it"
             )
         built_on = [str(base) for base in kept]
+        record = "name" in source
+        changed = raw.pop("set", None)  # the other record; laid over again
+        if changed is not None and not isinstance(changed, Mapping):
+            raise ConfigError(f"{where}.set: expected a mapping of paths to values")
         _check_sections(raw, where)
     else:
         file = experiment_path(source, root)
@@ -338,7 +349,7 @@ def load_experiment(
         raise ConfigError(
             f"{where}: write seconds or steps (the policy's actions), not both"
         )
-    return Experiment(
+    run = Experiment(
         name=name,
         robot=robot,
         options=None if options is None else tuple(options),
@@ -353,6 +364,56 @@ def load_experiment(
         extends=tuple(built_on),
         dataset_from=dataset_from,
     )
+    if not changed:
+        return run
+    return with_changes(run, changed.items(), _again=record)
+
+
+def with_changes(
+    run: Experiment | None,
+    changes: Iterable[tuple[str, object]],
+    _again: bool = False,
+) -> Experiment:
+    """`run` (None: no experiment) with single values laid over what it gives the nodes,
+    a later one over an earlier one, e.g. `[("controllers.policy.rate_hz", 5)]`. A path
+    is `<role>.<node>.<key>[.<key>...]` or `recorder.<key>`; `parse_change` reads one
+    with its value from text. What an experiment file may not say is refused here too."""
+    run = Experiment(name="") if run is None else run
+    nodes, done = dict(run.nodes), dict(run.set)
+    for path, value in changes:
+        section, *rest = _entry(path)
+        if (
+            path.startswith("nodes.")
+            or section != "nodes"
+            or len(rest) < 2
+            or rest[1].startswith("__")  # what loading adds; it passes `unknown_keys`
+        ):
+            raise ConfigError(
+                f"{path}: expected <role>.<node>.<key>, role one of {ROLES}, or "
+                "recorder.<key>"
+            )
+        node, *keys = rest
+        if not _again:  # a record's nodes have its later values, too: maybe a list
+            _refuse_list(nodes.get(node), keys, path)
+        change = value
+        for key in reversed(keys):
+            change = {key: change}
+        assert isinstance(change, dict)
+        _check_sections({"nodes": {node: change}}, "set")
+        nodes[node] = _over_node(nodes.get(node), change, f"{path}: nodes.{node}")
+        done.pop(path, None)  # the order counts
+        done[path] = value
+    return replace(run, nodes=nodes, set=done)
+
+
+def _refuse_list(settings: object, keys: list[str], path: str) -> None:
+    """Refuse a path that goes on below a list: it would replace the list."""
+    for i, key in enumerate(keys[:-1], 1):
+        settings = settings.get(key) if isinstance(settings, Mapping) else None
+        if isinstance(settings, list):
+            raise ConfigError(
+                f"{path}: {'.'.join(keys[:i])} is a list; give the whole list"
+            )
 
 
 def _check_sections(raw: dict, where: str, more: Iterable[str] = ()) -> None:
@@ -678,7 +739,8 @@ def overlay(base: object, top: object) -> object:
 
 def parse_change(text: str) -> tuple[str, object]:
     """`a.b.c=value` as (path, value). The value is JSON when it reads as JSON (`5`,
-    `1e-4`, `true`, `null`), YAML when it starts with `[` or `{`, else the text."""
+    `1e-4`, `true`, `null`), YAML when it starts with `[` or `{`, else the text (but
+    `True` and `False` are booleans)."""
     path, sep, raw = text.partition("=")
     if not sep or not all(path.split(".")):
         raise ConfigError(f"{text!r}: expected <key>[.<key>...]=<value>")
@@ -686,12 +748,16 @@ def parse_change(text: str) -> tuple[str, object]:
         return path, json.loads(raw)
     except json.JSONDecodeError:
         pass
+    if raw in ("True", "False"):  # as in YAML; the text "False" would count as true
+        return path, raw == "True"
     if not raw.startswith(("[", "{")):
         return path, raw
     try:
-        return path, yaml.safe_load(raw)
-    except yaml.YAMLError as exc:
+        value = yaml.safe_load(raw)
+        json.dumps(value)  # how the nodes get it; YAML also has dates
+    except (yaml.YAMLError, TypeError) as exc:
         raise ConfigError(f"{text!r}: {exc}") from None
+    return path, value
 
 
 def _without(
@@ -896,6 +962,15 @@ def read_config(
             )
         merged = overlay(tree[role][name], dict(settings))
         assert isinstance(merged, dict)
+        for change in (chosen_experiment or {}).get("set") or {}:
+            if change.startswith(f"{role}.{name}."):
+                keys = change.split(".")[2:]
+                _refuse_list(tree[role][name], keys, change)
+                if merged.get("backend") == "server" and keys[0] in SERVED:
+                    raise ConfigError(
+                        f"{change}: with backend: server the policy server loads the "
+                        "policy; change the file it reads and start it again"
+                    )
         tree[role][name] = merged
     for name, controller in tree["controllers"].items():
         # by what the keys hold, so a controller class of your own (`type:
