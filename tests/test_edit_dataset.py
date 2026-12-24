@@ -16,7 +16,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from test_video_codec import CAMERA, COLOURS, FPS, STILL, _cfg, _frame
+from test_background_save import _writer
+from test_video_codec import CAMERA, COLOURS, FPS, STILL, _cfg, _frame, _stopped
 
 from roboloom.cli import _with_config, main
 from roboloom.core.protocol import Envelope
@@ -335,6 +336,59 @@ def test_a_dataset_with_an_episode_on_its_way_is_refused(tmp_path, state):
     assert [path.name for path in tmp_path.iterdir()] == ["data"]
 
 
+@pytest.mark.parametrize("killed", ["alone", "one more waiting", "after the record"])
+def test_an_episode_whose_record_was_not_written_is_not_copied_without_it(
+    tmp_path, monkeypatch, killed
+):
+    """The recorder was killed after the commit of a queued save: before the record was
+    written, or only before the spool directory was removed."""
+    lost = killed != "after the record"
+    writer = _writer(tmp_path)
+    root, made = Path(writer.cfg.output), tmp_path / "made"
+    _stopped(writer, 1_000_000_000)
+    writer.save_spooled(writer.enqueue("success"))
+    _stopped(writer, 11_000_000_000)
+    writer.discard()  # the spool counts it: its next directory is not the index
+    _stopped(writer, 21_000_000_000)
+    kept = writer.enqueue("success", "clean", None, {"object": "cup"})
+    with monkeypatch.context() as patch:
+        patch.setattr(spool, "remove", lambda path: None)
+        if lost:
+            patch.setattr(episodes, "saved", lambda *_: None)
+        writer.save_spooled(kept)
+    if killed == "one more waiting":
+        _stopped(writer, 31_000_000_000)
+        waiting = writer.enqueue("failure")
+    writer.close()
+    assert (
+        check_dataset(root).ok and episodes.total(root) == 2 and kept.name != "000001"
+    )
+    if lost:
+        assert list(episodes.read(root)) == [0]
+        with pytest.raises(
+            ValueError, match="episode 1 of .* has no record"
+        ) as refused:
+            edit.delete_episodes(root, [0], made)
+        message = str(refused.value)
+        assert str(kept / spool.METADATA) in message
+        assert f"`roboloom label {root} 1 " in message
+        # that would delete the only copy of the verdict
+        assert "open the dataset for recording" not in message
+        assert (kept / spool.METADATA).exists() and not made.exists()
+        episodes.label(root, 1, "success", "clean", {"object": "cup"})
+    if killed == "one more waiting":  # now it may be opened
+        with pytest.raises(ValueError, match="open the dataset for recording"):
+            edit.delete_episodes(root, [0], made)
+        writer = _writer(tmp_path)
+        spool.prune(root)
+        writer.save_spooled(waiting)
+        writer.close()
+    assert edit.delete_episodes(root, [0], made).ok
+    record = episodes.read(made)[0]
+    assert (record["label"], record["note"]) == ("success", "clean")
+    assert record["fields"] == {"object": "cup"}
+
+
 def test_a_dataset_that_is_not_whole_is_refused(tmp_path, monkeypatch):
     """Not looked up on the Hub, as LeRobot does with one whose files are missing."""
     root = _dataset(tmp_path)
@@ -378,6 +432,58 @@ def test_nothing_is_left_when_it_fails_halfway(dataset, tmp_path, monkeypatch, e
     # LeRobot's writer still held two episodes to write when it failed
     gc.collect()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_one_row_episodes_that_lerobot_cannot_write_are_named(
+    tmp_path, monkeypatch, capsys
+):
+    """It writes the statistics of ten episodes at a time, and those of a batch of one-row
+    episodes have other types."""
+    monkeypatch.setitem(globals(), "ROWS", (4,) * 11 + (1,))
+    monkeypatch.setitem(globals(), "TASKS", ("pick",) * 12)
+    cfg = _cfg(tmp_path)
+    root, made = Path(cfg.output), tmp_path / "made"
+    recorder = EpisodeRecorder(cfg, **cfg.recorder)
+    for k in range(12):
+        _record(recorder, k)
+    recorder.close()
+    assert check_dataset(root).ok
+    before = _hashes(root)
+    with pytest.raises(SystemExit) as refused:
+        main(["delete-episodes", str(root), "0", "--output", str(made)])
+    message = str(refused.value)
+    assert "episodes with one row (11)" in message and len(message) < 300
+    gc.collect()
+    assert [path.name for path in tmp_path.iterdir()] == ["data"]
+    assert _hashes(root) == before
+    capsys.readouterr()
+    main(["delete-episodes", str(root), "0", "11", "--output", str(made)])  # as it says
+    assert "episodes: 10, frames: 40" in capsys.readouterr().out
+
+    import lerobot.datasets.dataset_tools as tools
+
+    def fail(*_, **__):
+        raise ValueError("disk full")
+
+    monkeypatch.setattr(tools, "delete_episodes", fail)
+    with pytest.raises(ValueError, match="^disk full$"):
+        edit.delete_episodes(root, [0], tmp_path / "again")
+
+
+def test_the_schema_error_of_other_episodes_is_not_explained(
+    dataset, tmp_path, monkeypatch
+):
+    import lerobot.datasets.dataset_tools as tools
+
+    text = "Table schema does not match schema used to create file: \ntable:\n..."
+
+    def fail(*_, **__):
+        raise ValueError(text)
+
+    monkeypatch.setattr(tools, "delete_episodes", fail)
+    with pytest.raises(ValueError) as refused:
+        edit.delete_episodes(dataset, [0], tmp_path / "made")
+    assert str(refused.value) == text
 
 
 @pytest.mark.parametrize("change", ["an episode", "a problem"])

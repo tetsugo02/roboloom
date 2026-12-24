@@ -79,9 +79,15 @@ def counts(root: Path) -> tuple[int, int]:
     return accepted, len(paths) - accepted
 
 
+def committed(root: Path) -> list[Path]:
+    """The directories of episodes that are in the dataset; the record of the last one
+    may not be written yet."""
+    return [path for path in _directories(root) if (path / COMMITTED).exists()]
+
+
 def finishing(root: Path) -> bool:
     """An episode is in the dataset, but its record may not be written yet."""
-    return any((path / COMMITTED).exists() for path in _directories(root))
+    return bool(committed(root))
 
 
 def next_sequence(root: Path) -> int:

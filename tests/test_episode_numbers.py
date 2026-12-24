@@ -295,7 +295,8 @@ def test_label_last_is_refused_when_the_newest_is_not_in_the_dataset(tmp_path):
         episodes.last(root)
     writer.save_spooled(first)
     assert episodes.last(root) == 0
-    # the episode being recorded now is not a saved one: the newest saved one is meant
+    # one that is stopped, and neither saved nor discarded yet, is not counted: the
+    # newest saved one is meant
     _stopped(writer, 11_000_000_000)
     assert writer.spool is not None and episodes.last(root) == 0
     writer.discard()

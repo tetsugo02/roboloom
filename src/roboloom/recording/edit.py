@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import time
 import traceback
@@ -87,8 +88,9 @@ def delete_episodes(
 
     Raises ValueError, and leaves no output, when `output` exists, an episode is not in
     the dataset or none would be left, an episode of `source` is still being recorded or
-    saved, or `source` is not whole. A video that is not as long as its episode is no
-    reason to refuse when that episode is the one to delete."""
+    saved, its newest episode has no record because the recorder was killed, or `source`
+    is not whole. A video that is not as long as its episode is no reason to refuse when
+    that episode is the one to delete."""
     source, output = Path(source), Path(output)
     count = records.total(source)
     if output.exists():
@@ -127,7 +129,21 @@ def delete_episodes(
 
 
 def _settled(source: Path, count: int) -> None:
-    """Refuse while the newest episodes of `source` are not all in its files."""
+    """Refuse while the newest episodes of `source` and their records are not all in its
+    files."""
+    # looked for before the records: a save writes the record, then removes the directory
+    committed = spool.committed(source)
+    if committed and count - 1 not in records.read(source):
+        # checked first: the advice below, to open the dataset for recording, would delete
+        # the only copy (`spool.prune`)
+        raise ValueError(
+            f"episode {count - 1} of {source} has no record yet: its verdict, note and "
+            f"fields are only in {committed[-1] / spool.METADATA}. End the recording "
+            "session; if none runs, a save was interrupted: give the episode what that "
+            f"file says with `roboloom label {shlex.quote(str(source))} {count - 1} "
+            "[success|failure] [--note TEXT] [--field NAME=VALUE]`, then try again. Do "
+            "not record into the dataset before that: it deletes the file"
+        )
     ready, unfinished = spool.counts(source)
     if ready or unfinished:
         raise ValueError(
@@ -159,7 +175,22 @@ def _copy(source: Path, removed: list[int], target: Path) -> None:
 
     # the name is not stored: the dataset is found by its directory
     name = f"local/{target.name}"
-    without(LeRobotDataset(name, root=source), removed, output_dir=target, repo_id=name)
+    dataset = LeRobotDataset(name, root=source)
+    try:
+        without(dataset, removed, output_dir=target, repo_id=name)
+        return
+    except ValueError as exc:
+        # LeRobot writes the metadata in batches of ten episodes, with the column types of
+        # the first one; in a batch of only one-row episodes some statistics are integers
+        lengths = enumerate(dataset.meta.episodes["length"])
+        short = [k for k, rows in lengths if rows == 1 and k not in removed]
+        if not short or "Table schema does not match" not in str(exc):
+            raise
+    # without `exc`: its text lists every column twice
+    raise ValueError(
+        f"LeRobot cannot write the episodes with one row ({', '.join(map(str, short))}) "
+        "together with the longer ones: delete them too"
+    )
 
 
 def _add_records(

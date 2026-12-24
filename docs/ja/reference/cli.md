@@ -373,7 +373,7 @@ roboloom delete-episodes [robot | DATASET_DIR] <episode> [<episode> ...] --outpu
 | `--reason TEXT` | str | — | 新しいdatasetの `meta/roboloom.json` に残す理由 |
 | 共通のoption | — | — | [共通のoption](#common-options)（dataset名を決める `--with`・`--without`・`--experiment`） |
 
-記録中か保存待ちのepisodeがあるdatasetと，`problems` のあるdatasetは拒否します．ただし，除くepisodeの動画の長さが合わないだけなら受け付けます．すべてのepisodeを除くこともできません．
+記録中か保存待ちのepisodeがあるdatasetと，`problems` のあるdatasetは拒否します．ただし，除くepisodeの動画の長さが合わないだけなら受け付けます．すべてのepisodeを除くこともできません．いちばん新しいepisodeの記録を書く前にrecorderのprocessが強制終了していた場合も拒否し，成否，メモ，項目が残っているfileを示します．そのdatasetに次の記録をする前に，[`label`](#label) でepisodeに付け直してください．残すepisodeが10を超え，1行だけのepisodeとそれより長いepisodeが混ざっていると，LeRobotが書き込めないことがあります．そのときは，あわせて除くべき1行だけのepisodeの番号を示します．
 
 ```bash
 uv run roboloom delete-episodes --with digit 2 5 --output datasets/clean --reason "dropped the cup"
@@ -390,7 +390,7 @@ roboloom label [robot | DATASET_DIR] <episode | last> [success|failure] [--note 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 対象のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
-| `episode` | intか `last` | 必須 | datasetでのepisode番号．`last` はいちばん新しいepisodeで，そのtaskと保存した時刻を表示する．それより新しいepisodeがまだ保存待ちの間は拒否する <span class="status status--mock">模擬のみ</span> |
+| `episode` | intか `last` | 必須 | datasetでのepisode番号．`last` はいちばん新しい保存済みのepisodeで，そのtaskと保存した時刻を表示する．記録中のepisodeと，停止したまま保存も破棄もしていないepisodeは数えない．`save` が受け付けたepisodeの書き込みが終わるまでは拒否する <span class="status status--mock">模擬のみ</span> |
 | `verdict` | `success`，`failure` | — | 成否．`--note` も `--field` もなければ必須 |
 | `--note TEXT` | str | — | 成否と一緒に残すメモ |
 | `--field NAME=VALUE` | str | — | episodeに残す名前と値．繰り返して指定できる．`NAME=` はその項目を消す <span class="status status--mock">模擬のみ</span> |

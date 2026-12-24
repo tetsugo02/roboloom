@@ -373,7 +373,7 @@ roboloom delete-episodes [robot | DATASET_DIR] <episode> [<episode> ...] --outpu
 | `--reason TEXT` | str | — | Kept in the new dataset's `meta/roboloom.json` |
 | Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
 
-It refuses a dataset with an episode still being recorded or saved, a dataset with other `problems` than a wrong video length of an episode to leave out, and leaving out every episode.
+It refuses a dataset with an episode still being recorded or saved, a dataset with other `problems` than a wrong video length of an episode to leave out, and leaving out every episode. When the recorder was killed before it wrote the newest episode's record, the command refuses too and names the file that still holds the verdict, note and fields; give them to the episode with [`label`](#label) before you record into the dataset again. LeRobot cannot write every mixture of one-row and longer episodes when more than ten are kept; the command then names the one-row episodes to delete too.
 
 ```bash
 uv run roboloom delete-episodes --with digit 2 5 --output datasets/clean --reason "dropped the cup"
@@ -390,7 +390,7 @@ roboloom label [robot | DATASET_DIR] <episode | last> [success|failure] [--note 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset; select a dataset whose name an option changes with `--with` |
-| `episode` | int or `last` | required | The episode's index in the dataset. `last`: its newest episode, whose task and time of saving are printed; refused while a newer one is still to be saved <span class="status status--mock">Mock only</span> |
+| `episode` | int or `last` | required | The episode's index in the dataset. `last`: the newest saved episode, whose task and time of saving are printed. An episode that is being recorded, or that is stopped and not yet saved or discarded, is not counted. Refused while an episode accepted by `save` is not written yet <span class="status status--mock">Mock only</span> |
 | `verdict` | `success`, `failure` | — | The verdict; required without `--note` and `--field` |
 | `--note TEXT` | str | — | Free text kept with the verdict |
 | `--field NAME=VALUE` | str | — | A named value kept with the episode; may be repeated. `NAME=` removes the field <span class="status status--mock">Mock only</span> |
