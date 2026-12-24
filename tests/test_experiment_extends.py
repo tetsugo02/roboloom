@@ -4,8 +4,10 @@ besides its nodes: the dataset's rate and the recorder's settings."""
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import asdict, replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -20,7 +22,8 @@ from roboloom.recording.recorder import EpisodeRecorder
 from roboloom.recording.schema import features
 from roboloom.runtime.node import config_from_env
 from roboloom.runtime.session import Session, config_env
-from roboloom.ui.launcher import LaunchPlan, save_last
+from roboloom.ui.launcher import LauncherApp, LaunchPlan, save_last
+from roboloom.ui.models import LogEvent
 
 POLICY = "controllers.policy"
 
@@ -453,6 +456,89 @@ def test_validate_says_whose_dataset_a_child_records_into(write, tmp_path, capsy
     assert notes("child") == notes("grandchild")[1:] == []
     write(extends="drawer.yaml", without=["dataset"])
     assert notes("child") == []  # the robot's
+    # the robot's directory, too: only the name is the base's
+    write(extends="drawer.yaml", without=["dataset.root"])
+    assert notes("child") == []
+    robots = tmp_path / ".roboloom" / "rakuda2" / "datasets" / "rakuda2-eval"
+    write("grandchild", extends="child.yaml", seconds=3)
+    note = f"note: dataset local/drawer ({robots}) comes from child.yaml"
+    assert notes("grandchild") == [note]  # where the child's episodes go
+
+
+COMMANDS = [["run"], ["record"], ["infer"], ["infer", "--task", ""]]
+
+
+@pytest.mark.parametrize("words", COMMANDS, ids=" ".join)
+def test_a_plain_run_says_whose_dataset_it_records_into(
+    write, tmp_path, monkeypatch, capsys, words
+):
+    from roboloom.ui import record
+
+    session = Mock(save_failures=[])
+    session.process.returncode = 0
+    said: list[list[str]] = []
+
+    def launch(*_, **__):
+        out = capsys.readouterr().out  # before a node starts
+        said.append([line for line in out.splitlines() if "comes from" in line])
+        return session
+
+    monkeypatch.setattr(Session, "launch", launch)
+    monkeypatch.setattr(record, "record", Mock())
+    monkeypatch.setattr(cli, "_plain_loop", Mock())
+    command, *more = words
+    write(extends="drawer.yaml", dataset={"repo_id": "local/other"})
+    for name in ("child", "drawer"):
+        cli.main([command, "--plain", "--mock", "--experiment", name, *more])
+    root = tmp_path / "data" / "drawer"
+    note = f"note: dataset local/other ({root}) comes from drawer.yaml"
+    # without a task `infer` saves nothing
+    assert said == [[] if more else [note], []]
+
+
+@pytest.mark.parametrize("words", COMMANDS, ids=" ".join)
+def test_the_operator_screen_says_whose_dataset_it_records_into(
+    write, tmp_path, monkeypatch, words
+):
+    from roboloom.ui import app
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    screen = Mock(return_value="quit")
+    monkeypatch.setattr(app, "run_backend", screen)
+    command, *more = words
+    write(extends="drawer.yaml", dataset={"repo_id": "local/other"})
+    root = tmp_path / "data" / "drawer"
+    note = f"note: dataset local/other ({root}) comes from drawer.yaml"
+    for name, expected in (("child", [] if more else [note]), ("drawer", [])):
+        cli.main([command, "--mock", "--experiment", name, *more])
+        backend = screen.call_args.args[0]
+        backend.launch = Mock(side_effect=ConfigError("nothing is launched here"))
+        notices: list = []
+        backend.start(notices.append)
+        backend.shutdown()
+        logs = [n.text for n in notices if isinstance(n, LogEvent)]
+        assert [text for text in logs if "comes from" in text] == expected
+
+
+@pytest.mark.asyncio
+async def test_the_launcher_says_whose_dataset_a_child_records_into(write, tmp_path):
+    from textual.widgets import Static
+
+    write(extends="drawer.yaml", dataset={"repo_id": "local/other"})
+    config = tmp_path / ".roboloom" / "rakuda2" / "config.yaml"
+    plan = LaunchPlan("infer", ("policy",), task="creep", seconds=1)
+    root = tmp_path / "data" / "drawer"
+    note = f"note: dataset local/other ({root}) comes from drawer.yaml"
+    for name, repo_id, notes in (
+        ("child", "local/other", [note]),
+        ("drawer", "local/drawer", []),
+    ):
+        app = LauncherApp(config, plan, experiment=load_experiment(name))
+        async with app.run_test(size=(120, 50)):
+            lines = str(app.query_one("#summary", Static).render()).splitlines()
+        assert f"dataset: {repo_id}" in lines
+        assert [line for line in lines if line.startswith("note:")] == notes
 
 
 def test_an_extending_experiment_runs_like_any_other(write, monkeypatch):

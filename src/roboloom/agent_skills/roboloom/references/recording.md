@@ -233,9 +233,9 @@ class Bench(Hook):
   `requests: [stop]` in the YAML entry; `teleop` only makes sense with a policy
   ([policy.md](policy.md#local-hooks-mock-only)).
 - `link.record(name=value)` belongs to the episode of the event being handled. Values given
-  with the save win over the same names. 2048 bytes per episode: values are kept one by one in
-  their order, a note names those that do not fit; `name=None` takes one back. A discarded
-  episode has none.
+  with the save win over the same names. 2048 bytes per episode, with the experiment's `fields`:
+  values are kept one by one in their order, a note names those that do not fit; `name=None`
+  takes one back. A discarded episode has none.
 - Handler errors never stop an episode: `hooks.log`, and `errors`/`last_error` in the node's
   status. The hooks have 10 s after the last episode.
 - `InProcessSession` refuses a configuration with `hooks:`.

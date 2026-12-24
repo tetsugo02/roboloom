@@ -216,9 +216,11 @@ nodes:
 `nodes` and `dataset` merge key by key (plain lists as a whole, a node file's name replaces
 the base's entry), `fields` and `field_choices` by the field's name (`null` takes one away),
 `seconds` / `steps` replace the base's length in either unit, the other
-keys are replaced. Without a `dataset` of its own the file records into the base's
-(`validate` prints `note: dataset ... comes from drawer.yaml`): ask whether the episodes
-should mix. `without` takes `<role>.<node>[.<key>]`, `recorder.<key>`, `dataset.<key>`,
+keys are replaced. The episodes go into `dataset.root`: without a `root` of its own, even
+with another `repo_id`, the file records into the base's directory (`validate`, the start of
+`run`, `record` and `infer`, and the launcher say `note: dataset ... comes from
+drawer.yaml`). Ask whether the episodes should mix; if not, give both keys.
+`without` takes `<role>.<node>[.<key>]`, `recorder.<key>`, `dataset.<key>`,
 `fields.<name>` or a top-level key. A mapping over a node to which the base gives a node file is refused: use a
 node file that extends that one. Python mappings cannot have `extends`. For one run, `--set
 controllers.policy.rate_hz=5` changes a value without a file ([cli.md](cli.md)); in Python,

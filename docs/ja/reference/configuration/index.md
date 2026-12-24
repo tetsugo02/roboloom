@@ -327,7 +327,7 @@ nodes:
 | `seconds`，`steps` | ここに書いた方が，土台の長さを（どちらの単位でも）置き換える |
 | そのほか | 置き換える．`null` は土台の値をなくす |
 
-- **保存先**：`dataset` を書かないfileは，土台のdatasetに記録します．両方のepisodeが1つのdatasetに入ります．`roboloom validate --experiment drawer_20000` がそのことを表示します（`note: dataset ... comes from drawer.yaml`）．
+- **保存先**：episodeは `dataset.root` のdirectoryに入ります．`root` を書かないfileは，別の `repo_id` を書いても土台のdirectoryに記録するので，両方のepisodeが1つのdatasetに入ります．`roboloom validate --experiment drawer_20000` がそのことを表示します（`note: dataset ... comes from drawer.yaml`）．`run`，`record`，`infer` の開始時と，launcherの要約にも表示します．datasetを分けるには，`root` と `repo_id` の両方を書きます．
 - `without` には，`<role>.<node>`，`<role>.<node>.<key>`，`recorder.<key>`，`dataset.<key>`，`fields.<name>`，または `task` のようなfileのkeyを書きます．外すのは土台のfileに書いた内容で，robotのnode fileの値ではありません．土台にないkeyは拒否します．
 - 土台がnode fileを指定しているnodeに，mappingは重ねられません．そのfileを `extends` するnode fileを作って指定するか，`without: [inputs.leader]` で土台の指定を外します．
 - 中身のない `nodes:`，`dataset:`，`fields:`，`field_choices:` では，土台の内容がそのまま残ります．

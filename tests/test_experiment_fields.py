@@ -63,6 +63,21 @@ def test_the_nodes_get_the_fields_of_the_experiment(tmp_path, monkeypatch):
     assert load_config("rakuda2").field_choices == {}  # nor without an experiment
 
 
+def test_a_dollar_sign_is_escaped_on_the_way_to_the_nodes(tmp_path, monkeypatch):
+    """dora refuses a dataflow with a `$` in a value of its environment."""
+    price = {"price": "$5", "text $": '${HOME} \\$ \\u0024 \\\\ "$"'}
+    _project(tmp_path, monkeypatch, fields=price, field_choices={"c": ["$1", "\\$2"]})
+    run = load_experiment("drawer")
+    step = "controllers.policy.kwargs.step"
+    run = with_changes(run, [(step, "$HOME")])  # `--set`
+    cfg = load_config("rakuda2", options=run.options, experiment=run)
+    env = config_env(cfg)
+    assert "$" not in env["ROBOLOOM_EXPERIMENT"]
+    child = config_from_env(cfg.path, env)
+    assert child.experiment == cfg.experiment and child.episode_fields == price
+    assert child.controllers["policy"].cfg["kwargs"] == {"step": "$HOME"}
+
+
 @pytest.mark.parametrize(
     ("keys", "problem"),
     [
@@ -614,3 +629,23 @@ async def test_a_mock_experiment_records_its_fields_and_the_answer(tmp_path: Pat
     assert entry["label"] == "failure" and entry["fields"] == {**FIELDS, "tries": 2}
     (run,) = episodes.read_aborted(cfg.output)
     assert run["ended"] == "estop" and run["fields"] == FIELDS
+
+
+@pytest.mark.e2e
+def test_a_dollar_sign_reaches_the_policy_and_the_record(tmp_path, monkeypatch):
+    fields, kwargs = {"price": "$5"}, {"text": '${HOME} \\$5 \\u0024 "$"'}
+    _project(tmp_path, monkeypatch, fields=fields)
+    (tmp_path / ".roboloom" / "rakuda2" / "told.py").write_text(
+        "from policies import creep\n\n\ndef load(text):\n    return creep()\n"
+    )
+    with Session.launch(
+        experiment="drawer", mock=True, policy="told:load", policy_kwargs=kwargs
+    ) as s:
+        s.wait_ready(30)
+        policy = s.status()["policy"]["fields"]["policy"]
+        s.record("creep", 0.5)
+        (result,) = s.wait_saves()
+    assert result.saved and policy["kwargs"] == kwargs
+    (entry,) = episodes.read(tmp_path / "data" / "drawer").values()
+    assert entry["fields"] == fields
+    assert entry["controllers"]["policy"]["policy"]["kwargs"] == kwargs

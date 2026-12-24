@@ -530,6 +530,7 @@ def read_experiment(file: str | Path, _seen: tuple[Path, ...] = ()) -> dict:
     base = read_experiment(base_file, (*_seen, path.resolve()))
     built_on = [str(base_file), *base.pop("__extends__", [])]
     dataset_from = base.pop("__dataset_from__", base_file.name)
+    rooted = "root" in (base.get("dataset") or {})
     for dotted in dropped:
         _without(base, dotted, str(path), "controllers.policy.hooks", _entry)
     out = {**base, **data}
@@ -544,10 +545,19 @@ def read_experiment(file: str | Path, _seen: tuple[Path, ...] = ()) -> dict:
             out[key] = laid
     own = data.get("dataset") or {}
     dataset = {**(base.get("dataset") or {}), **own}
-    place = "root" if "root" in dataset else "repo_id"
+    # without the base's root the episodes go elsewhere, whatever their repo_id
+    place = "root" if rooted or "root" in dataset else "repo_id"
     if place in dataset and place not in own:
         out["__dataset_from__"] = dataset_from
     return {**out, "nodes": nodes, "dataset": dataset, "__extends__": built_on}
+
+
+def dataset_note(cfg: RobotConfig, run: Experiment | None) -> str:
+    """Whose dataset the episodes go into, when `cfg` was loaded with an experiment that
+    has it from a file it extends (else ""): the episodes of both are then in one."""
+    if run is None or not run.dataset_from:
+        return ""
+    return f"note: dataset {cfg.repo_id} ({cfg.output}) comes from {run.dataset_from}"
 
 
 def declared_options(config: str | Path, raw: object = None) -> dict[str, Option]:

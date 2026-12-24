@@ -131,7 +131,7 @@ class SessionHooks:
             self._held = None
         events = self._events.command(request, status, why)
         if (ident := self._events.starting) is not None:
-            self._records.setdefault(ident, _Record())
+            self._records.setdefault(ident, self._record_of_one())
         self._tell(events)
 
     def reported(self, report: Mapping) -> None:
@@ -170,7 +170,7 @@ class SessionHooks:
         event = self._events.ask(request, status)
         self._publish("episode_event", asdict(event))
         assert event.episode_id is not None
-        self._records[event.episode_id] = _Record()
+        self._records[event.episode_id] = self._record_of_one()
         deadline = time.monotonic() + self._timeout_s + MARGIN_S
         self._held = _Held(request, event.episode_id, deadline)
         return True
@@ -235,6 +235,10 @@ class SessionHooks:
             log.warning("hook %s: unknown request %r", hook, command)
 
     # -- the fields hooks record -----------------------------------------------------
+
+    def _record_of_one(self) -> _Record:
+        """For a new episode: the experiment's fields take their room from the start."""
+        return _Record(written=dict(self._constants))
 
     def _record(self, messages: Iterable[Mapping]) -> None:
         """Keep what hooks recorded, value by value in their order, as far as the record

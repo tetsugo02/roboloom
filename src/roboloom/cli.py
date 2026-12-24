@@ -22,6 +22,7 @@ from .config import (
     Experiment,
     Option,
     RobotConfig,
+    dataset_note,
     declared_options,
     is_configuration,
     load_config,
@@ -1032,12 +1033,8 @@ def _dispatch(args: argparse.Namespace) -> None:
             + (f"; video codec: {codec}" if codec else "")
             + ")"
         )
-        experiment = _experiment(args)
-        if experiment is not None and experiment.dataset_from:  # episodes of both
-            print(
-                f"note: dataset {cfg.repo_id} ({cfg.output}) comes from "
-                f"{experiment.dataset_from}"
-            )
+        if whose := dataset_note(cfg, _experiment(args)):
+            print(whose)
         for controller in cfg.controllers.values():
             for note in getattr(controller, "notes", list)():
                 print(f"note: {note}")
@@ -1288,6 +1285,7 @@ def _start(
     # a task names an `infer` run and keeps it; without one nothing is saved
     saves = plan.mode != "infer" or bool(plan.task.strip())
     task = plan.task if saves else "inference"
+    whose = dataset_note(cfg, _experiment(args)) if saves else ""
     if live:
         from .ui.app import run_backend
         from .ui.backend import RecordingPlan, SessionBackend
@@ -1314,6 +1312,7 @@ def _start(
             mode=plan.mode,
             recording=recording,
             reselect=reselect,
+            note=whose,
         )
         outcome = run_backend(
             backend,
@@ -1325,6 +1324,8 @@ def _start(
         if backend.session is not None:
             print(f"logs: {backend.session.log_dir}")
         return outcome
+    if whose:
+        print(whose, flush=True)
     try:
         session = Session.launch(
             cfg, policy=policy, policy_kwargs=policy_kwargs, screen=False

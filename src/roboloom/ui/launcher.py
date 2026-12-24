@@ -43,6 +43,7 @@ from ..config import (
     Option,
     RobotConfig,
     check_options,
+    dataset_note,
     dataset_suffix,
     declared_options,
     load_config,
@@ -949,6 +950,8 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
                 else f"{self.repo_id}{dataset_suffix(self.options, plan.options)}"
             )
         )
+        if cfg is not None and (whose := dataset_note(cfg, self.experiment)):
+            lines.append(whose)
         lines.append(
             "video codec: "
             + (

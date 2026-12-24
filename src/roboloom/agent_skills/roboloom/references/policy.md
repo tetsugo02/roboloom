@@ -99,7 +99,8 @@ command_deadline_ms: 300
   `server: {address: "127.0.0.1:18765"}` (also `timeout_s`, `connect_timeout_s`,
   `authkey_env`). Start the server in the model's environment and directory with
   `roboloom serve-policy --from <that YAML>` (or, when an experiment file gives the
-  policy, `--experiment <file>`, with the files it `extends` next to it; also
+  policy, `--experiment <file>`, with the files it `extends` next to it; it refuses
+  unknown keys, `followers.*` and `recorder.max_age_ms` in them, as a launch does; also
   `python -m roboloom.policy.remote --from ...`; needs only numpy + roboloom without extras). `--policy`/`--policy-kwargs` are
   refused with `backend: server`. The older `factory: roboloom.policy.remote:connect`
   with `kwargs: {address: ...}` still works.

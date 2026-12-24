@@ -98,12 +98,14 @@ class SessionBackend:
         mode: str = "run",
         recording: RecordingPlan | None = None,
         reselect: bool = False,
+        note: str = "",
     ):
         """`reselect`: the quit dialog also offers to close and choose the launch options
-        again (the run then ends with the outcome "reselect")."""
+        again (the run then ends with the outcome "reselect"). `note`: said at the start."""
         self.launch, self.mode, self.recording = launch, mode, recording
         self._saves = recording is None or recording.save
         self.reselect = reselect
+        self._note = note
         self._reselected = False
         self.session: Session | None = None
         self._publish: Publish = lambda _: None
@@ -155,6 +157,8 @@ class SessionBackend:
         publish(self._snapshot())
         if not self._saves:
             self._log(NOT_SAVED, "warn")
+        if self._note:
+            self._log(self._note)
         emergency = threading.Thread(target=self._emergency_loop, name="operator-estop")
         worker = threading.Thread(target=self._work, name="operator-session")
         self._threads = [worker, emergency]

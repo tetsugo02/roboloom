@@ -338,14 +338,18 @@ def aborted_by(exc: BaseException, estop: bool = False) -> dict[str, str] | None
     return None
 
 
+def _env_json(value: object) -> str:
+    """`value` as JSON for `dora run --env`, which refuses a `$`. In JSON one is always
+    inside a string, so its escape reads back as the same text."""
+    return json.dumps(value).replace("$", "\\u0024")
+
+
 def config_env(cfg: RobotConfig) -> dict[str, str]:
     """The choices the nodes need to reload `cfg` from `cfg.path` as the parent loaded
     it (read back by `runtime.node.config_from_env`)."""
     return {
         **(
-            {"ROBOLOOM_EXPERIMENT": json.dumps(cfg.experiment)}
-            if cfg.experiment
-            else {}
+            {"ROBOLOOM_EXPERIMENT": _env_json(cfg.experiment)} if cfg.experiment else {}
         ),
         "ROBOLOOM_OPTIONS": ",".join(cfg.options) or NO_OPTIONS,
         "ROBOLOOM_MODE": cfg.mode,
@@ -561,7 +565,7 @@ class Session:
         if policy:
             env["ROBOLOOM_POLICY"] = policy
         if policy_kwargs is not None:
-            env["ROBOLOOM_POLICY_KWARGS"] = json.dumps(policy_kwargs)
+            env["ROBOLOOM_POLICY_KWARGS"] = _env_json(policy_kwargs)
         if answers is not None:
             env[latest_samples.SOCKET_ENV] = answers
         command = [dora, "run", "--log-level", "error"]

@@ -327,7 +327,7 @@ nodes:
 | `seconds`, `steps` | The one given here replaces the base's length, in either unit |
 | The others | Replaced. `null` takes the base's value away |
 
-- **Dataset**: a file that does not name a `dataset` of its own records into the base's, so the episodes of both mix. `roboloom validate --experiment drawer_20000` says so (`note: dataset ... comes from drawer.yaml`).
+- **Dataset**: the episodes go into the directory `dataset.root`. A file without a `root` of its own records into the base's directory, even when it gives another `repo_id`, so the episodes of both mix. `roboloom validate --experiment drawer_20000` says so (`note: dataset ... comes from drawer.yaml`), as do `run`, `record` and `infer` when they start and the launcher's summary. For a dataset of its own, give both `root` and `repo_id`.
 - `without` names keys as `<role>.<node>`, `<role>.<node>.<key>`, `recorder.<key>`, `dataset.<key>`, `fields.<name>` or a key of the file such as `task`. It drops what the base file says, not what the robot's node file says. A key the base does not have is refused.
 - A mapping for a node to which the base gives a node file is refused. Give a node file that `extends` that one, or drop the base's with `without: [inputs.leader]`.
 - An empty `nodes:`, `dataset:`, `fields:` or `field_choices:` keeps the base's.
