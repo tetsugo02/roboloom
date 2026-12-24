@@ -2,6 +2,8 @@
 
 <span class="status status--mock">Mock only</span>
 
+policy node の hook の `step` は，次の図のように control loop の中で動きます．[episodeのhook](#episode-hooks) は，loop の外の，専用の process で動きます．使い分けは [Hooks](../policy/hooks.md) にあります．
+
 ```mermaid
 flowchart TD
     Q[queue.popleft: one action period] --> H[hold substitution]
@@ -26,7 +28,7 @@ node は先に hold を置換し，hook に完全で有限な target を渡し�
 
 policy step は pop した action に 1 回だけ実行し，lookahead action には実行しません．変えた entry の lookahead は filtered value にそろえ，拒否した値に向かう pchip slope を避けます．interpolation 中の tick にもその周期の follower 別 filtered flag を渡します．`max_speed`，command deadline，FollowerSafety はその後も適用されます．
 
-policy node 内の teleop step は pickup/alignment の後，joint controller の speed limit の前です．context の names はその follower だけで，`chunk` は None です．他の joint controller の seam は無効です．follower effort signal，one-follower controller，input-side current law は置き換えず，将来の effort feedback の経路を残しています．
+policy node 内の teleop step は pickup/alignment の後，joint controller の speed limit の前です．context の names はその follower だけで，`chunk` は None です．[`teleop_hold`](../policy/intervention.md#teleop-hold) を使うと，保持する joint は hook の後に保持値へ戻ります．他の joint controller の seam は無効です．follower effort signal，one-follower controller，input-side current law は置き換えず，将来の effort feedback の経路を残しています．
 
 ## Local execution and observations { #local }
 
@@ -36,7 +38,7 @@ bind 時に declare した observation key を，対応する source の feature
 
 ## Threading and barriers { #threading }
 
-event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は最大 `budget_ms * 10`，default では 5000 / rate_hz ms（10 Hz で 500 ms）待ちます．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
+event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は最大 `budget_ms * 10`，default では 5000 / rate_hz ms（10 Hz で 500 ms）待ちます．event-only hook は control を待たせません．前の EpisodeEnded の処理が続いているときなど，60 s を超えた start は，on_error に関係なく拒否します．他の barrier の timeout は on_error に従います．
 
 step を持つ hook はすべて同時に待ち，待つ時間はそれぞれの `budget_ms` の 10 倍までです．時間は足し合わされず，そのうち最も長いものが，1 つの event で待つ時間の上限になります．
 
@@ -52,7 +54,7 @@ handback で待つ間，画面にはまだ leader が動かす側として表示
 
 EpisodeEnded は control を待たせず queue に入れます．worker は先にその episode の orphaned inference を待ちます（SETTLE_S，最大 10 s）．次の start barrier は同じ queue の end event の後に入ります．shutdown では running episode を reason shutdown で終え，worker を最大 60 s drain して close します．drain 中の worker は終了後に close し，handler と close を同時実行しません．event handler の例外は traceback を log に記録し，その event が属する episode の `hook_errors` に数えます．on_error には渡さず，episode を失敗させません．
 
-policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `500 / rate_hz` ms（teleop は実際の input period）です．超過は count と warning だけで，Python を中断しません．
+policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `500 / rate_hz` ms，つまり行動の周期の半分です（teleop では，測った input period の半分）．超過は count と warning だけで，Python を中断しません．
 
 ## Recorded notes { #record }
 

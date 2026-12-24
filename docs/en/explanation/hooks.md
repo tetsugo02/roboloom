@@ -2,6 +2,8 @@
 
 <span class="status status--mock">Mock only</span>
 
+A hook of the policy node runs its `step` in the control loop, as the diagram shows. [Episode hooks](#episode-hooks) run outside it, in a process of their own. Which one to use for what is in [Hooks](../policy/hooks.md).
+
 ```mermaid
 flowchart TD
     Q[queue.popleft: one action period] --> H[hold substitution]
@@ -26,7 +28,7 @@ The node replaces held entries first, so hooks receive complete finite targets. 
 
 A policy step runs once per popped action, never on the lookahead action. Changed lookahead entries use the filtered value, avoiding a pchip slope toward a value the hook already rejected. Interpolated ticks retain the period’s per-follower filtered flag. `max_speed`, command deadlines and FollowerSafety still apply.
 
-Teleop steps in the policy node run after pickup/alignment and before the joint controller’s speed limit. Their context names contain only that follower; `chunk` is None. Other joint controllers have the seam disabled. The seam does not replace follower effort signals, one-follower controllers or input-side current laws; future effort feedback remains possible.
+Teleop steps in the policy node run after pickup/alignment and before the joint controller’s speed limit. Their context names contain only that follower; `chunk` is None. With [`teleop_hold`](../policy/intervention.md#teleop-hold), the held joints get their kept targets back after the hooks. Other joint controllers have the seam disabled. The seam does not replace follower effort signals, one-follower controllers or input-side current laws; future effort feedback remains possible.
 
 ## Local execution and observations { #local }
 
@@ -36,7 +38,7 @@ At bind, each declared observation key is mapped to the source features or joine
 
 ## Threading and barriers { #threading }
 
-Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait up to `budget_ms * 10`, by default 5000 / rate_hz ms (500 ms at 10 Hz). Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
+Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait up to `budget_ms * 10`, by default 5000 / rate_hz ms (500 ms at 10 Hz). Event-only hooks never delay control. A start that waits longer, for example behind an earlier EpisodeEnded, is refused whatever on_error says. The timeout of another barrier follows on_error.
 
 All hooks with a step are waited for at the same time, each for up to 10 times its own `budget_ms`. The waits do not add up: the longest of them bounds the wait for an event.
 
@@ -52,7 +54,7 @@ While a handback waits, the screen still shows the leader as the driver. `t` the
 
 EpisodeEnded is queued without blocking control. Its worker first waits for the episode’s orphaned inferences (SETTLE_S, 10 s cap). The next start barrier queues behind that end event. At shutdown a running episode gets reason shutdown; workers drain for at most 60 s and then close. A worker still draining closes its hook when it finishes; close never races a handler. Event handler exceptions are logged with their traceback and counted in `hook_errors` of the episode the event belongs to; they never go through on_error and do not fail the episode.
 
-A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `500 / rate_hz` ms (teleop: actual input period); exceeding it increments counters and warns, without interrupting Python.
+A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `500 / rate_hz` ms, half an action period (teleop: half the measured input period); exceeding it increments counters and warns, without interrupting Python.
 
 ## Recorded notes { #record }
 

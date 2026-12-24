@@ -4,7 +4,14 @@
 
 A hook is a local extension of a policy node: gate releases, correct residual actions, or observe lifecycle events without changing the policy implementation. Hooks are **mock only**; this example is not a validated tactile detector.
 
-For the events of an episode in collection too, with the result of its save and a check before the start, use [episode hooks](../data/episode-hooks.md).
+There are two kinds of hooks. Both are listed under a key named `hooks:`, but in different files:
+
+| What you want | Kind of hook | Where to list it |
+| --- | --- | --- |
+| Check or change the commands of a policy in every action period, or keep a value in every row | A hook of the policy node with a `step` (this page) | `hooks:` in the policy controller's YAML |
+| Act when any episode starts, ends, is saved or discarded, in collection too, or refuse a start | An [episode hook](../data/episode-hooks.md) | `hooks:` in `config.yaml`, with the path of a node file |
+
+A hook of the policy node gets [events](../explanation/hooks.md#lifecycle) as well, but only those of the policy: the start and end of its episodes, takeover and handback, restarts, stale observations. It is not told whether an episode was saved.
 
 ## 1. Write a local hook { #write }
 
@@ -175,9 +182,9 @@ hooks:
 
 ## 6. Check the mock run { #verify }
 
-1. Validate the configuration with `roboloom validate <robot> --with policy --with policy_teleop --mock`.
-2. Launch a mock policy episode and try takeover and handback. Steps run only during an episode; plain joint teleop/record nodes keep hooks disabled.
-3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen, and `hooks` (each hook's counts and notes) in the details of the policy node. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
+1. Validate the configuration with `roboloom validate <robot> --with policy_teleop,digit --mock`. The example needs `digit` for its two sensors; `policy_teleop` turns on `policy`, too.
+2. Launch a mock policy episode with the same options and try takeover and handback. Steps run only during an episode of the policy, not in plain teleoperation or collection: `hooks:` of any other controller is refused at load.
+3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen, and `hooks` (each hook's counts and notes) in the details of the policy node. For a saved episode, the same `hooks` are in its [record](../data/recording.md#episode-records), under `controllers.<policy>.hooks`. The policy's [log file](custom.md#output), `<policy>.log`, has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors, those of event handlers included. `<policy>` is the name of the controller.
 4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`. Check the columns of `record`, too.
 
 To see in which rows a hook changes the action, give it a recorded episode with [`roboloom check-policy`](evaluation.md#check-policy). It needs no robot and no dataflow.

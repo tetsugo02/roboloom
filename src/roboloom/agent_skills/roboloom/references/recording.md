@@ -194,7 +194,8 @@ uv run lerobot-train \
 For a signal, a notification, conditions in the record or a check before the start, in
 collection and inference alike: a class named in `nodes/hooks.yaml`
 ([configuration.md](configuration.md#episode-hooks-mock-only)). It runs in its own process and
-gets no images, observations or commands.
+gets no images, observations or commands: to check or change a policy's commands, use a
+[hook of the policy node](policy.md#local-hooks-mock-only).
 
 ```python
 # .roboloom/<robot>/bench.py

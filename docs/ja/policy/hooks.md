@@ -2,9 +2,16 @@
 
 <span class="status status--mock">Mock only</span>
 
-hook は policy node のlocalな extension です．policy を変えずに release gate，residual action の補正，lifecycle event の記録を追加できます．hooks は **mock only** です．以下の例は検証済みの tactile detector ではありません．
+hook は policy node のlocalな extension です．policy の実装を変えずに，release gate を付ける，residual action を補正する，lifecycle event を受け取る，といったことができます．hooks は **mock only** です．以下の例は検証済みの tactile detector ではありません．
 
-収集でも使える episode 単位の event，保存の結果，開始前の点検には，[episodeのhook](../data/episode-hooks.md) を使います．
+hook には2種類あります．どちらも `hooks:` という key に書きますが，書く file が違います．
+
+| したいこと | hook の種類 | 書く場所 |
+| --- | --- | --- |
+| 方策の指令を行動の周期ごとに確かめる，変える．行ごとに値を残す | `step` を持つ policy node の hook（このページ） | policy controller の YAML の `hooks:` |
+| 収集も含めて，どの episode でも，開始・終了・保存・破棄のときに処理をする．開始を断る | [episodeのhook](../data/episode-hooks.md) | `config.yaml` の `hooks:`（node file の path を書く） |
+
+policy node の hook にも [event](../explanation/hooks.md#lifecycle) は届きますが，方策に関するものだけです（方策の episode の開始と終了，takeover と handback，方策のやり直し，古くなった観測）．episode が保存されたかどうかは届きません．
 
 ## 1. Write a local hook { #write }
 
@@ -175,9 +182,9 @@ hooks:
 
 ## 6. Check the mock run { #verify }
 
-1. `roboloom validate <robot> --with policy --with policy_teleop --mock` で configuration を確かめます．
-2. mock の policy episode を起動し，takeover と handback を試します．step は episode 中だけです．通常の joint teleop/record node では無効です．
-3. 画面で `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_error`，`hook_over`，`filtered` を，policy node の詳細で `hooks`（hook ごとの回数と note）を確かめます．方策の [log file](custom.md#output) には，episode の終わりに hook ごとの1行（`ms`，`max_ms`，`errors`，`last_error`，`over`，`changed`，`notes`）が入り，error の traceback も残ります．
+1. `roboloom validate <robot> --with policy_teleop,digit --mock` で configuration を確かめます．`digit` は，この例が使う2つの sensor のために要ります．`policy_teleop` は `policy` も有効にします．
+2. 同じ option で mock の policy episode を起動し，takeover と handback を試します．step が動くのは方策の episode 中だけです．方策のない teleop や収集では動かず，ほかの controller の `hooks:` は load 時に拒否します．
+3. 画面で `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_error`，`hook_over`，`filtered` を，policy node の詳細で `hooks`（hook ごとの回数と note）を確かめます．保存した episode では，同じ `hooks` が [記録](../data/recording.md#episode-records) の `controllers.<policy>.hooks` に残ります．方策の [log file](custom.md#output)（`<policy>.log`）には，episode の終わりに hook ごとの1行（`ms`，`max_ms`，`errors`，`last_error`，`over`，`changed`，`notes`）が入り，event の handler のものも含めて，error の traceback が残ります．`<policy>` は controller の名前です．
 4. dataset の `action.filtered` を確かめます．float32 `[1]` で，行内の全 command/follower の OR です．YAML に空でない hook `writes` がある場合だけ column が存在します．`record` の column も確かめます．
 
 hook がどの行で行動を変えるかは，記録した episode を [`roboloom check-policy`](evaluation.md#check-policy) で渡すと分かります．robot も dataflow も要りません．

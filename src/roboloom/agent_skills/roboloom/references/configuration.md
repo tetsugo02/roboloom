@@ -335,7 +335,7 @@ most 16, needs name; adds dataset columns), requests (`teleop`, `stop`: what the
 the session for; `teleop` needs `teleop:` and is refused with `teleop_sync`). Policy slots occur at most once.
 Factory/policy-declared writes must fit the YAML claim. Writing policy hooks without a
 slot refuse load with the exact two YAML lines to add. sources: [teleop] requires teleop:.
-from: policy with writes or requests + backend: server is refused before connecting.
+from: policy with writes, record or requests + backend: server is refused before connecting.
 
 ## Episode hooks (mock only)
 

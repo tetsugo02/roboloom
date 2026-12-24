@@ -82,14 +82,14 @@
 
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
-| `hooks` | list[mapping] | `[]` | — | Mock only. Policy controllers only; YAML order. [How-to](../../policy/hooks.md), [execution](../../explanation/hooks.md) |
+| `hooks` | list[mapping] | `[]` | — | Mock only. Policy controllers only; YAML order. [How-to](../../policy/hooks.md), [execution](../../explanation/hooks.md). Not the `hooks` of `config.yaml`, which are [episode hooks](hooks.md) |
 | `hooks[].factory` | text | `—` | — | module:callable; exactly one of factory or from |
 | `hooks[].from` | text | `—` | — | policy only, at most once; required for policy-contributed writes and requests |
 | `hooks[].kwargs` | mapping | `{}` | — | Factory arguments; cannot be used with from |
 | `hooks[].writes` | list[text] | `[]` | — | Unique valid follower.joint names; limit containing all declared writes; nonempty enables action.filtered |
 | `hooks[].sources` | list[text] | `requirements.sources` | — | Subset of declared policy/teleop; may only narrow; teleop requires teleop: |
 | `hooks[].on_error` | text | `requirements or fail/pass` | — | fail: fail episode; hold: writable entries use held; pass: unchanged. Writing defaults fail, observe-only defaults pass |
-| `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | Positive finite; a step is only measured, overruns warn/count; teleop uses input period. At ControlChanged and PolicyRestarted the hook is waited for up to [10 times this](../../explanation/hooks.md#threading) |
+| `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | Positive finite; a step is only measured, overruns warn/count; default during teleop: half the measured input period. At ControlChanged and PolicyRestarted the hook is waited for up to [10 times this](../../explanation/hooks.md#threading) |
 | `hooks[].name` | text | `Class:index` | — | Nonempty log/stats name; required with record |
 | `hooks[].record` <span class="status status--mock">Mock only</span> | mapping | `{}` | — | Note name → `float32` or `int64`, at most 16; each is a dataset column `hook.<name>.<note>`, plus `hook.<name>.valid` ([Record what a hook noted](../../policy/hooks.md#record)) |
 | `hooks[].requests` <span class="status status--mock">Mock only</span> | list[text] | `[]` | — | What the hook may ask the session for: `teleop`, `stop` ([Hand over or end the episode](../../policy/hooks.md#requests)). `teleop` needs `teleop:` and is refused with `teleop_sync` |
