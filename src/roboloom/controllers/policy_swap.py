@@ -111,6 +111,8 @@ class Load:
             self.error = f"{type(exc).__name__}: {exc}"
         finally:
             node_log.recapture()  # a policy may have set up logging for itself
+            if self.error:
+                gc.collect()  # what was built: only now does no traceback hold it
             self.done.set()
 
     @property
@@ -120,7 +122,14 @@ class Load:
     def close_with(self, close: Callable[[], None]) -> None:
         """The candidate is in use now; `close` ends the policy it replaced."""
         self._deadline = time.monotonic() + SETTLE_S + DRAIN_TIMEOUT_S
-        self._closer = threading.Thread(target=close, daemon=True, name="retire-policy")
+        last = [close]  # the only reference to the replaced policy
+        del close
+
+        def end() -> None:
+            last.pop()()
+            gc.collect()  # a policy and its hooks may refer to each other
+
+        self._closer = threading.Thread(target=end, daemon=True, name="retire-policy")
         self._closer.start()
 
     @property

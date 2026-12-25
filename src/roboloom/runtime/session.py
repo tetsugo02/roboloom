@@ -53,7 +53,7 @@ from ..ui.client import SessionClient
 from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
 from .flow import write_flow
-from .policy_load import policy_node, refusal
+from .policy_load import load_warning, policy_node, refusal
 
 
 @dataclass(frozen=True)
@@ -193,6 +193,7 @@ RECORDER_COMMANDS = ("stop", "discard", "save")
 ERROR_LINE = re.compile(r"^[A-Za-z_.]*(Error|Exception): ")  # a traceback's last line
 WAIT_WARNING_DELAY_S = 1.0
 WAIT_WARNING_INTERVAL_S = 5.0
+SILENT_S = 30.0  # `load_policy` waits this long for a status during an inference
 
 
 def log_dir_for(cfg: RobotConfig) -> Path:
@@ -1381,7 +1382,9 @@ class Session:
         Only between episodes: the last one is saved or discarded and nobody
         teleoperates. The new policy is built and checked (`options`, `bind`, its hooks)
         beside the present one, which is replaced only when that succeeds. The devices
-        stay connected and the followers hold.
+        stay connected and the followers hold. An inference that still runs when this is
+        called (`record` does not wait for it) is waited for first, within `timeout` and
+        for at most 30 s; after that the load is refused.
 
         - `kwargs` are laid over the arguments the present policy was loaded with, nested
           mappings key by key. Without any, the same policy is loaded again.
@@ -1403,6 +1406,16 @@ class Session:
         if kwargs is not None:
             extra["kwargs"] = dict(kwargs)
         deadline = time.monotonic() + timeout
+        # `record` may return while the last inference still holds the policy node, which
+        # then reports nothing, and the session node would refuse. The status has to stay
+        # recent until the command is there: hence 0.2 s ahead
+        silent = min(deadline, time.monotonic() + SILENT_S)
+        while time.monotonic() < silent and "no recent status" in (
+            load_warning(self.cfg, self.status(), time.monotonic_ns() + 200_000_000)
+            or ""
+        ):
+            self._check_alive()
+            time.sleep(0.05)
         ident = self.send("load_policy", **extra)
         self.wait_report(ident)
         while True:

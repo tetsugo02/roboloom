@@ -9,8 +9,8 @@ import numpy as np
 class Creep:
     """Moves the first joint up by `step` counts per action, in chunks of `horizon`."""
 
-    def __init__(self, step: float = 5.0, horizon: int = 4):
-        self.step, self.horizon = step, horizon
+    def __init__(self, step: float = 5.0, horizon: int = 4, infer_s: float = 0.0):
+        self.step, self.horizon, self.infer_s = step, horizon, infer_s
 
     def reset(self) -> None:
         pass
@@ -21,15 +21,18 @@ class Creep:
         )
         if missing or observation["task"] != "creep":
             raise ValueError(f"unexpected observation: missing {missing}")
+        time.sleep(self.infer_s)
         state = np.asarray(observation["observation.state"], dtype=float)
         chunk = np.repeat(state[None, :], self.horizon, axis=0)
         chunk[:, 0] += self.step * np.arange(1, self.horizon + 1)
         return chunk
 
 
-def creep(step: float = 5.0, horizon: int = 4, load_s: float = 0.0) -> Creep:
+def creep(
+    step: float = 5.0, horizon: int = 4, load_s: float = 0.0, infer_s: float = 0.0
+) -> Creep:
     time.sleep(load_s)  # a model that takes a while to load
-    return Creep(step, horizon)
+    return Creep(step, horizon, infer_s)
 
 
 class Wide(Creep):

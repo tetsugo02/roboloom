@@ -418,6 +418,8 @@ def _session(node, cfg: RobotConfig):
     recorder_closed = False
     external_save_ids = itertools.count(-1, -1)
     awaited: AwaitedLoad | None = None  # a load_policy the policy node has not ended
+    # what the policy node runs, by the commands sent: an episode? or nothing any more?
+    episode = stopped = False
 
     def report(payload: dict) -> None:
         print(payload, flush=True)
@@ -515,6 +517,8 @@ def _session(node, cfg: RobotConfig):
                         continue
                 # the index the episode gets if saved, for episode lifecycle events
                 index = next_episode_index(latest.get("recorder", {}).get("fields", {}))
+                if cmd == "start":
+                    awaited = None  # if any, a lost one: shown until now
                 if cmd == "start" and index is not None:
                     request["episode_index"] = index
                 if cmd in ("teleop", "policy", "stop_teleop"):
@@ -540,6 +544,8 @@ def _session(node, cfg: RobotConfig):
                     policy = policy_node(cfg)
                     assert policy is not None  # checked by load_warning
                     awaited = AwaitedLoad(policy, request["id"], latest, now)
+                    if stopped:
+                        request["stopped"] = True
                 if cmd == "save":
                     # nothing is saved under a mistyped verdict
                     try:
@@ -558,6 +564,12 @@ def _session(node, cfg: RobotConfig):
                         for name in cfg.controllers
                         if name in latest
                     }
+                if cmd in ("start", "teleop"):
+                    episode, stopped = episode or cmd == "start", False
+                elif cmd in ("stop", "discard"):
+                    episode, stopped = False, True
+                elif cmd == "stop_teleop" and not episode:
+                    stopped = True
                 _send(node, "control", p.make("session", request))
                 # progress shows in the robot, leader and policy status
                 if cmd in ("home", "teleop", "policy", "stop_teleop", "load_policy"):
@@ -584,10 +596,11 @@ def _session(node, cfg: RobotConfig):
                     latest[name] = {**msg.payload, "t_ns": msg.t_ready_ns}
                     if awaited is not None and name == awaited.node:
                         fields = latest[name]["fields"]
-                        if awaited.seen(fields):
+                        if awaited.seen(fields, msg.t_ready_ns):
                             if awaited.ident < 0:  # typed: nobody waits for the end
                                 report(awaited.note(fields))
-                            awaited = None
+                            if not awaited.lost:
+                                awaited = None
             now = time.monotonic_ns()
             if (
                 status_path and latest and now - written_ns > 200_000_000
@@ -1272,6 +1285,10 @@ def _policy(node, controller: PolicyController):
                     elif command == "policy" and controller.policy is not None:
                         controller.resume_policy()
                     elif command == "load_policy":
+                        if msg.payload.get("stopped") and (
+                            controller.running or controller.control
+                        ):  # that `stop` or `stop_teleop` never arrived here
+                            controller.stop()
                         controller.begin_load(
                             msg.payload.get("factory"),
                             msg.payload.get("kwargs"),

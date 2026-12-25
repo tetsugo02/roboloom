@@ -1,9 +1,13 @@
 """The session command `load_policy`: its words, when it is refused, and what the session
 node makes of the policy's status until the policy node has seen the command.
 
-Session node -> policy node: {"id", "command": "load_policy", "factory"?, "kwargs"?}. The
-policy node answers in its status: `policy_load: {"id", "state": loading | loaded |
-refused, "error"}` (`PolicyController.begin_load`)."""
+Session node -> policy node: {"id", "command": "load_policy", "factory"?, "kwargs"?,
+"stopped"?}. The policy node answers in its status: `policy_load: {"id", "state": loading |
+loaded | refused, "error"}` (`PolicyController.begin_load`).
+
+dora drops most of what is sent while a synchronous inference holds the policy node. A lost
+load is refused (`AwaitedLoad`). `stopped` says that the last episode was ended: when that
+`stop` was lost, the policy node ends the episode now, or it would refuse every load."""
 
 from __future__ import annotations
 
@@ -20,6 +24,8 @@ if TYPE_CHECKING:
     from ..config import RobotConfig
 
 MAX_KWARGS = 200  # characters of them in the operator's log
+LOST_NS = 1_000_000_000  # a status made this long after a command should report it.
+LOST_STATUSES = 3  # An inference may delay that by one or two, not by this many
 USAGE = "[factory=<module:callable>] [kwargs.<key>=<value> ...]"
 
 
@@ -91,20 +97,34 @@ def load_warning(
 class AwaitedLoad:
     """A `load_policy` the session node has sent. A status of the policy node from before
     it took the command still says `ready`: until one reports this load, the policy
-    counts as loading, so no `start` gets through."""
+    counts as loading, so no `start` gets through. When several made clearly later still
+    do not report it, the node never took the command: the load is refused."""
 
     def __init__(self, node: str, ident: int, latest: dict[str, dict], now_ns: int):
-        self.node, self.ident = node, ident
+        self.node, self.ident, self.sent_ns = node, ident, now_ns
+        self.silent = 0  # statuses that should report this load and do not
         latest[node]["fields"]["state"] = "loading"
         latest[node]["t_ns"] = now_ns
 
-    def seen(self, fields: dict) -> bool:
-        """Correct `fields` of the policy node's status; True once the load has ended."""
+    @property
+    def lost(self) -> bool:
+        return self.silent >= LOST_STATUSES
+
+    def seen(self, fields: dict, t_ns: int) -> bool:
+        """Correct `fields` of the policy node's status, made at `t_ns`; True once the
+        load has ended. A lost one stays in the later statuses, which a waiting Session
+        polls, until the next `start` or `load_policy`."""
         load = fields.get("policy_load") or {}
-        if load.get("id") != self.ident:
+        if load.get("id") == self.ident:
+            self.silent = 0  # also when it comes after all
+            return load.get("state") != "loading"
+        self.silent += t_ns - self.sent_ns > LOST_NS
+        if not self.lost:
             fields["state"] = "loading"
             return False
-        return load.get("state") != "loading"
+        error = "the policy node did not take the command; retry load_policy"
+        fields["policy_load"] = {"id": self.ident, "state": "refused", "error": error}
+        return self.silent == LOST_STATUSES
 
     def note(self, fields: dict) -> dict:
         """The report of an ended load, for a command nobody waits for."""

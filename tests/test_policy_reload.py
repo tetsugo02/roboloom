@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import gc
 import json
+import math
 import re
 import threading
 import time
+import weakref
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -20,11 +23,12 @@ from test_policy_takeover import _project as _teleop_project
 
 from roboloom import cli
 from roboloom.config import load_config, parse_change
+from roboloom.controllers import policy_swap
 from roboloom.core.protocol import Envelope, Publisher
 from roboloom.errors import ConfigError
 from roboloom.hooks import Hook, HookChain, Requirements
 from roboloom.runtime import node as runtime
-from roboloom.runtime.policy_load import parse_words
+from roboloom.runtime.policy_load import AwaitedLoad, parse_words
 from roboloom.runtime.session import Session, SessionError
 from roboloom.ui.backend import SessionBackend
 from roboloom.ui.models import LogEvent
@@ -411,6 +415,43 @@ def test_a_policy_that_is_its_own_hook_is_closed_once(tmp_path):
     assert [m.closed for m in Model.made] == [1, 1, 0]
 
 
+class Cyclic(Recorder):
+    """Refers to itself, as a policy that keeps one of its bound methods does."""
+
+    alive: weakref.WeakSet[Cyclic] = weakref.WeakSet()
+
+    def __init__(self, fail=False):
+        super().__init__(horizon=4)
+        self.fail, self.call = fail, self.infer
+        Cyclic.alive.add(self)
+
+    def bind(self, spec) -> None:
+        if self.fail:
+            raise ValueError("trained on other sensors")
+
+
+def test_a_policy_that_refers_to_itself_is_freed_before_the_load_ends(
+    tmp_path, monkeypatch
+):
+    """Else the next episodes run with two models in the GPU's memory."""
+    # pytest keeps log records, and with a traceback the policy that failed
+    monkeypatch.setattr(policy_swap.log, "disabled", True)
+    _, controller = _controller(tmp_path)
+    gc.collect()
+    gc.disable()  # nothing else frees it by chance
+    try:
+        controller.load("test_policy_reload:Cyclic", {})
+        for _ in range(2):
+            controller.begin_load()
+            assert _finish(controller)["state"] == "loaded"
+            assert list(Cyclic.alive) == [controller.policy]
+        controller.begin_load(kwargs={"fail": True})
+        assert _finish(controller)["state"] == "refused"
+        assert list(Cyclic.alive) == [controller.policy]
+    finally:
+        gc.enable()
+
+
 def test_a_factory_that_returns_the_loaded_policy_is_refused(tmp_path, monkeypatch):
     _, controller = _controller(tmp_path)
     same = Model()
@@ -675,6 +716,182 @@ def test_a_typed_load_gets_an_id_and_a_note_about_its_end(
 
 
 @pytest.mark.parametrize(
+    ("load", "after"),
+    [
+        ('{"id": 5, "command": "load_policy"}', "load_policy"),
+        ("load_policy", "start"),  # typed
+    ],
+)
+def test_a_load_the_policy_node_never_reports_is_refused(
+    tmp_path, monkeypatch, load, after
+):
+    """E.g. a lost command: without an end nothing could start before a new launch."""
+    lines = {2: load, 15: "start early", 21: after, 26: "quit"}
+    reads = [(lines[k] + "\n").encode() if k in lines else b"" for k in range(28)]
+    turn = iter(range(28))
+    shown = {}
+
+    def events(node, now):  # 0.125 s per turn: a policy status every 0.25 s
+        k = next(turn)
+        if k in (20, 25):
+            text = (tmp_path / "work" / "status.json").read_text()
+            shown[k] = json.loads(text)["nodes"]["policy"]["fields"]
+        if k > 26:
+            return "report", Envelope(
+                "report", "recorder", "b", 0, now, now, {"command": "quit"}
+            )
+        name, fields = ("recorder", IDLE) if k % 2 else ("policy", READY)
+        payload = {"role": "x", "level": "ok", "fields": dict(fields)}
+        return f"{name}_status", Envelope("status", name, "b", 0, now, now, payload)
+
+    sent, reports, *_ = run_session_node(
+        tmp_path,
+        monkeypatch,
+        reads,
+        cfg=_policy_cfg(tmp_path),
+        events=events,
+        step_ns=S // 8,
+    )
+    assert [r["command"] for r in sent] == ["load_policy", after, "quit"]
+    (early,) = (r for r in reports if "warning" in r)  # 1.6 s after the load
+    assert early["task"] == "early" and "controller is loading" in early["warning"]
+    # shown until the next attempt, so that a waiting Session cannot miss it
+    ended = shown[20]["policy_load"]
+    assert shown[20]["state"] == "ready"
+    assert (ended["id"], ended["state"]) == (sent[0]["id"], "refused")
+    assert "did not take the command" in ended["error"]
+    notes = [r["note"] for r in reports if "note" in r]
+    assert len(notes) == (load == "load_policy")  # once; a Session reads the status
+    assert all("the previous policy stays" in note for note in notes)
+    if after == "start":
+        assert shown[25] == READY  # not in the episode's record
+    else:
+        assert shown[25]["state"] == "loading"  # the new one
+
+
+def test_a_load_says_whether_the_episode_was_stopped(tmp_path, monkeypatch):
+    """Without a `stop` before it the policy node refuses it: the recorder's status may be
+    from before the `start`."""
+    lines = ["start x", "load_policy", "stop", "load_policy", "quit"]
+    reads = [b"", b"", *(f"{line}\n".encode() for line in lines), b"", b""]
+    refused = {"id": -1, "state": "refused", "error": "stop the episode first"}
+    script = iter(
+        [
+            ("recorder", IDLE, 0),
+            ("policy", READY, 0),
+            None,
+            ("policy", {**READY, "policy_load": refused}, 0),
+            None,
+            None,
+            "closed",
+            "closed",
+        ]
+    )
+    sent, *_ = run_session_node(
+        tmp_path,
+        monkeypatch,
+        reads,
+        cfg=_policy_cfg(tmp_path),
+        events=_session_events(script),
+        step_ns=S // 20,
+    )
+    assert [r["command"] for r in sent] == [line.split()[0] for line in lines]
+    assert "stopped" not in sent[1] and sent[3]["stopped"] is True
+
+
+@pytest.mark.parametrize(
+    ("before", "stopped"),
+    [
+        ("teleop", False),
+        ("teleop, stop_teleop", True),
+        # an episode ends with `stop` or `discard`; the recorder's status still says idle
+        ("start x, stop_teleop", False),
+        ("start x, teleop, stop_teleop", False),
+        ("start x, stop, discard, teleop, stop_teleop", True),
+    ],
+)
+def test_a_load_says_whether_the_teleoperation_was_stopped(
+    tmp_path, monkeypatch, before, stopped
+):
+    cfg = load_config(_teleop_project(tmp_path), options=OPTIONS)
+    lines = [*before.split(", "), "load_policy", "quit"]
+    script = [("recorder", IDLE, 0), ("policy", READY, 0), *[None] * len(lines)]
+    sent, *_ = run_session_node(
+        tmp_path,
+        monkeypatch,
+        [b"", b"", *(f"{line}\n".encode() for line in lines), b"", b"", b""],
+        cfg=cfg,
+        events=_session_events(iter([*script, "closed", "closed"])),
+        step_ns=S // 20,
+    )
+    assert [r["command"] for r in sent] == [line.split()[0] for line in lines]
+    assert sent[-2].get("stopped", False) is stopped
+
+
+@pytest.mark.parametrize("lost", ["stop", "stop_teleop"])
+def test_a_load_ends_what_the_policy_node_was_not_told_to_stop(
+    tmp_path, monkeypatch, lost
+):
+    """dora drops a `stop` sent while an inference holds the policy node, which then runs
+    the episode the operator has ended: it refused every load, however often sent."""
+    _, controller = _controller(tmp_path)
+    controller.load(MODEL)
+    if lost == "stop_teleop":
+        controller.control = "teleop"
+    publisher = Publisher("session")
+    start = [{"id": 1, "command": "start", "task": "x"}] if lost == "stop" else []
+    commands = iter(
+        [
+            *start,
+            {"id": 2, "command": "load_policy"},
+            {"id": 3, "command": "load_policy", "stopped": True},
+            None,  # the turn in which its end is reported
+        ]
+    )
+    statuses, deadline = [], time.monotonic() + 5
+
+    def events(node):
+        if controller.loading is not None:
+            assert time.monotonic() < deadline
+            time.sleep(0.001)
+        elif command := next(commands, {"command": "quit"}):
+            return [("session", publisher.make("session", command))]
+        return [(None, None)]
+
+    monkeypatch.setattr(runtime, "_prepare", lambda *a, **kw: True)
+    monkeypatch.setattr(runtime, "_events", events)
+    monkeypatch.setattr(
+        runtime, "_send", lambda _, port, msg: statuses.append(msg.payload["fields"])
+    )
+    runtime._policy(object(), controller)
+    first, last = (
+        next(f for f in reversed(statuses) if f.get("policy_load", {}).get("id") == i)
+        for i in (2, 3)
+    )
+    assert first["policy_load"]["state"] == "refused"
+    assert "stop the episode" in first["policy_load"]["error"]
+    assert last["policy_load"] == {"id": 3, "state": "loaded", "error": ""}
+    assert not last["running"] and not controller.control and Model.made[0].closed == 1
+    if lost == "stop":
+        assert first["running"] and last["ended"] == "stopped"
+        assert Model.made[0].trace.events == ["episode_started", "episode_ended"]
+
+
+def test_a_load_reported_after_it_was_given_up_counts():
+    """The policy node was held for longer than any status in between could tell."""
+    latest = {"policy": {"t_ns": 0, "fields": dict(READY)}}
+    awaited = AwaitedLoad("policy", 5, latest, S)
+    # one second after the command, only then do the silent statuses count
+    ends = [awaited.seen(dict(READY), S + k * S // 4) for k in range(9)]
+    assert ends == [False] * 7 + [True, False] and awaited.lost
+    loading = {"id": 5, "state": "loading", "error": ""}
+    assert not awaited.seen({**READY, "policy_load": loading}, 4 * S)
+    fields = {**READY, "policy_load": {**loading, "state": "loaded"}}
+    assert awaited.seen(fields, 5 * S) and not awaited.lost
+    assert fields["policy_load"]["state"] == "loaded"
+
+
+@pytest.mark.parametrize(
     ("line", "recorder", "policy", "warning"),
     [
         ("load_policy", {"state": "recording"}, READY, "being recorded"),
@@ -828,13 +1045,16 @@ def _answering(cfg, tmp_path, monkeypatch, *loads, **fields):
         session._reports.append({**request, "ok": True})
 
     def status():
-        load = next(answers, loads[-1])
+        load = next(answers, loads[-1]) if sent else None
         policy = {**READY, **fields, **({"policy_load": load} if load else {})}
-        return {"nodes": {"policy": {"t_ns": 0, "fields": policy}}}
+        now = time.monotonic_ns()
+        nodes = {"policy": policy, "recorder": IDLE}
+        return {"nodes": {n: {"t_ns": now, "fields": f} for n, f in nodes.items()}}
 
     session.client.send = send
     session.client.status = status
-    monkeypatch.setattr("roboloom.runtime.session.time.sleep", lambda _: None)
+    naps = iter(range(100))  # an answer that is not understood has to fail, not to hang
+    monkeypatch.setattr("roboloom.runtime.session.time.sleep", lambda _: next(naps))
     return session, sent
 
 
@@ -880,6 +1100,61 @@ def test_session_load_policy_says_why_it_was_refused(tmp_path, monkeypatch):
         session.load_policy(timeout=0)
     with pytest.raises(ConfigError, match="no `type: policy` controller"):
         make_fake_session(tmp_path).load_policy()
+
+
+def test_session_load_policy_waits_for_an_inference_that_still_runs(
+    tmp_path, monkeypatch
+):
+    """`record` returns while the last inference holds the policy node, which reports
+    nothing meanwhile; the session node would refuse the load."""
+    loaded = {"id": 1, "state": "loaded", "error": ""}
+    session, sent = _answering(_policy_cfg(tmp_path), tmp_path, monkeypatch, loaded)
+    fresh, alive = session.client.status, Mock()
+    ages = [1.5, 1.4, 0.95]  # s; the last would be too old when the command arrives
+
+    def status():
+        nodes = fresh()
+        if ages:
+            assert not sent
+            nodes["nodes"]["policy"]["t_ns"] -= int(ages.pop(0) * S)
+        return nodes
+
+    session.client.status = status
+    monkeypatch.setattr(session, "_check_alive", alive)
+    session.load_policy()
+    assert [r["command"] for r in sent] == ["load_policy"] and not ages
+    assert alive.call_count == 5  # three old ones, then the command and the load
+
+
+@pytest.mark.parametrize(("timeout", "waited"), [(2.0, 2.0), (math.inf, 30.0)])
+def test_session_load_policy_gives_up_on_a_silent_policy_node(
+    timeout, waited, tmp_path, monkeypatch
+):
+    """The session node then says why. `infer --plain` gives no time limit, and takes no
+    other line meanwhile."""
+    session, _ = _answering(_policy_cfg(tmp_path), tmp_path, monkeypatch, {})
+    fresh, now, sent = session.client.status, [0.0], []
+
+    def status():
+        nodes = fresh()
+        nodes["nodes"]["policy"]["t_ns"] -= 2 * S
+        return nodes
+
+    def sleep(seconds):
+        now[0] += seconds
+        assert now[0] < 60
+
+    session.client.status = status
+    session.client.send = lambda line, attempts=30: sent.append(now[0])
+    monkeypatch.setattr(session, "_check_alive", Mock())
+    monkeypatch.setattr(
+        session, "wait_report", Mock(side_effect=SessionError("no recent status"))
+    )
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    with pytest.raises(SessionError, match="no recent status"):
+        session.load_policy(timeout=timeout)
+    assert sent == [pytest.approx(waited, abs=0.1)]
 
 
 def test_the_operator_screen_loads_another_policy(tmp_path, monkeypatch):
@@ -1041,3 +1316,38 @@ def test_two_episodes_with_two_checkpoints_in_one_run(tmp_path, tests_pythonpath
     index = np.asarray(rows["episode_index"])
     moved = [np.ptp(action[index == k]) for k in range(3)]
     assert moved[1] > 1.3 * moved[0], moved  # the second one steps further
+
+
+@pytest.mark.e2e
+def test_no_load_blocks_for_good_while_inferences_hold_the_policy_node(
+    tmp_path, tests_pythonpath
+):
+    """dora drops what is sent in the middle of a synchronous inference: here the `stop`,
+    the `discard` and the first `load_policy`. Sent again, the load succeeds."""
+    project = mock_project(tmp_path / ".roboloom")
+    with Session.launch(
+        project / "config.yaml",
+        options=["policy"],
+        sensors=["camera"],
+        policy="policies:creep",
+        policy_kwargs={"horizon": 8, "infer_s": 1.0},
+        log_dir=tmp_path / "logs",
+        screen=False,
+    ) as s:
+        s.wait_ready(60)
+        s.start("creep")
+        time.sleep(0.25)
+        s.stop()
+        s.discard()
+        refused = []
+        for _ in range(10):  # each may be lost again while the episode goes on
+            try:
+                s.load_policy({"infer_s": 0.0}, timeout=15)
+                break
+            except SessionError as exc:
+                refused.append(str(exc))
+        else:
+            pytest.fail("\n".join(refused))
+        s.record("creep", 0.5)
+        (result,) = s.wait_saves()
+    assert result.saved, result

@@ -71,6 +71,7 @@ for checkpoint in checkpoints:  # absolute paths
 | episode の途中と，保存も破棄もしていない間 | 先に保存か破棄をする |
 | teleop 中 | 先に `stop_teleop` を送る |
 | `backend: server` | 方策を読み込むのは方策の server．別の方策で [server を起動し直す](remote.md#restart) |
+| 方策 node が command を受け取らなかったとき．同期の推論の間は届かないことがある | もう一度送る |
 
 - `observe`，`rate_hz`，`hooks:` とその `writes`，dataset は起動時のままです．`options()` が返さなかった設定は，YAML の値に戻ります．別の sensor や別の周期が要る方策では，起動し直してください．
 - episode ごとの記録には，その episode で使った方策が入ります（`controllers.<controller>.policy`）．`meta/roboloom.json` の `sessions[].policy` にあるのは，起動時の指定だけです．
