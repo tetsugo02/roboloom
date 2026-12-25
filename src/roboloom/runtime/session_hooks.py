@@ -12,8 +12,9 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -23,21 +24,33 @@ from ..hooks.config import check_timeout_s
 from ..hooks.events import EpisodeDiscarded, EpisodeSaved, EpisodeSaveFailed, Event
 from ..hooks.link import COMMANDS
 from ..recording import episodes
-from ..recording.episodes import Field, check_fields
+from ..recording.episodes import FIELDS_BYTES, Field, check_fields, lay_over
 from .episode_events import EpisodeEvents, Why
 from .flow import HOOKS, REQUEST_PREFIX, SESSION_EVENTS
-from .hook_requests import told
+from .hook_requests import recorded, told
 
 log = logging.getLogger("roboloom.runtime.session_hooks")
 CLOSING = "closing"  # after the last event: the hooks node ends once all are handled
 START_CHECK = "start_check"  # its answer to `episode_starting`
 DRAIN_S = 10.0  # how long the hooks may still work after the recorder has ended
 MARGIN_S = 2.0  # ... and how much later than it should the hooks node may answer
+MAX_NAMES = 10  # of values that did not fit, in a note
 REQUESTS = f"{REQUEST_PREFIX}{HOOKS}"
 REQUESTS_CLOSED = f"{REQUESTS}_closed"
 ENDED = "hooks: their node has ended (see its log): restart required"
 
 Values = dict[str, Field | None]
+
+
+def _not_recorded(whose: str, names: Iterable[str]) -> str:
+    """The note on values that did not fit. The log has the names of all."""
+    names = list(dict.fromkeys(names))
+    log.warning("%s: no room for %s", whose, ", ".join(names))
+    more = f" and {len(names) - MAX_NAMES} more" if len(names) > MAX_NAMES else ""
+    return (
+        f"{whose}: not recorded, the fields of an episode take at most {FIELDS_BYTES} "
+        f"bytes: {', '.join(names[:MAX_NAMES])}{more}"
+    )
 
 
 @dataclass
@@ -56,6 +69,17 @@ class _Record:
             for name, value in self.values.items()
             if name not in self.given and self.written.get(name) != value
         }
+
+    def add(self, fields: list[tuple[str, Field | None]]) -> list[str]:
+        """Take these values in their order; returns the names of those that do not fit."""
+        room = {**self.written, **self.late()}
+        room, left_out = lay_over(room, (f for f in fields if f[0] not in self.given))
+        for name, value in fields:
+            if name in self.given:  # it may be missing in another `save`
+                self.values[name] = value
+            elif name in room:
+                self.values[name] = room[name]
+        return left_out
 
 
 @dataclass
@@ -195,7 +219,7 @@ class SessionHooks:
     def _ask(self, message: Mapping) -> None:
         hook, command = message["hook"], message["command"]
         if command == "record":
-            self._record(hook, message["episode"], message["fields"])
+            self._record(recorded(message))
         elif command == "notify":  # after the recorder has ended; else `HookRequests`
             self._report(told(message))
         elif command in COMMANDS:
@@ -205,21 +229,31 @@ class SessionHooks:
 
     # -- the fields hooks record -----------------------------------------------------
 
-    def _record(self, hook: str, ident: int, fields: Values) -> None:
-        record = self._records.get(ident)
-        if record is None:  # it was not started, not saved, or never existed
-            log.info(
-                "hook %s: episode %s has no record; dropped %s", hook, ident, fields
-            )
-            return
-        values = {**record.values, **fields}
-        try:
-            check_fields(values)
-        except ValueError as exc:
-            self._report({"note": f"{hook}: not recorded: {exc}", "level": "warn"})
-            return
-        record.values = values
-        if record.index is not None:
+    def _record(self, messages: Iterable[Mapping]) -> None:
+        """Keep what hooks recorded, value by value in their order, as far as the record
+        of the episode has room."""
+        saved: dict[int, _Record] = {}
+        left_out: dict[str, list[str]] = {}  # by hook
+        for (hook, ident), run in groupby(
+            messages, lambda m: (m["hook"], m["episode"])
+        ):
+            added = [field for message in run for field in message["fields"].items()]
+            record = self._records.get(ident)
+            if record is None:  # it was not started, not saved, or never existed
+                log.info(
+                    "hook %s: episode %s has no record; dropped %s",
+                    hook,
+                    ident,
+                    dict(added),
+                )
+                continue
+            if names := record.add(added):
+                left_out.setdefault(hook, []).extend(names)
+            if record.index is not None:
+                saved[ident] = record
+        for hook, names in left_out.items():
+            self._report({"note": _not_recorded(hook, names), "level": "warn"})
+        for record in saved.values():
             self._write(record)
 
     def fields(self, given: Mapping[str, Field | None] | None) -> dict[str, Field]:
@@ -232,7 +266,8 @@ class SessionHooks:
             return named
         record.given = frozenset(given or ())
         try:
-            named = check_fields({**record.values, **(given or {})})
+            values = {**record.values, **(given or {})}
+            named = check_fields({n: v for n, v in values.items() if v is not None})
         except ValueError as exc:
             note = f"what the hooks recorded is left out: {exc}"
             self._report({"note": note, "level": "warn"})
@@ -261,8 +296,8 @@ class SessionHooks:
                 now = episodes.read(self._root).get(index, {}).get("fields") or {}
                 # what `roboloom label` has changed in the meantime is the operator's
                 fields = {n: v for n, v in late.items() if now.get(n) == before[n]}
-                if fields:
-                    episodes.label(self._root, index, fields=fields)
+                if names := episodes.add_fields(self._root, index, fields):
+                    self._problems.put(_not_recorded(f"episode {index}", names))
             except Exception as exc:  # noqa: BLE001 - told; the episode itself is saved
                 self._problems.put(
                     f"episode {index}: not recorded what its hooks added: {exc}"

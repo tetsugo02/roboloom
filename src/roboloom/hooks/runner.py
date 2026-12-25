@@ -337,7 +337,8 @@ class HookChain:
         rate_hz: float = 1.0,
         settle: Callable[[], None] | None = None,
     ) -> None:
-        """Queue for every event hook; barriers wait only for hooks with a step."""
+        """Queue for every event hook; barriers wait only for hooks with a step: for each up
+        to 10 times its `budget_ms`, counted for all of them from the same moment."""
         deliveries: list[tuple[_Entry, _Delivery]] = []
         for entry in self.entries:
             link = entry.bound.link
@@ -350,18 +351,20 @@ class HookChain:
                 deliveries.append((entry, delivery))
             elif link is not None and event.kind in EPISODE_EVENTS:
                 link.handling(event)
-        deadline = time.monotonic() + self.start_timeout_s
-        for entry, delivery in deliveries:
-            if event.kind not in BARRIERS or not callable(
-                getattr(entry.bound.hook, "step", None)
-            ):
-                continue
+        waiting = [
+            (entry, delivery)
+            for entry, delivery in deliveries
+            if event.kind in BARRIERS
+            and callable(getattr(entry.bound.hook, "step", None))
+        ]
+        start = time.monotonic()  # they work at the same time, each on its thread
+        for entry, delivery in waiting:
             timeout = (
-                max(0.0, deadline - time.monotonic())
+                self.start_timeout_s
                 if event.kind == "episode_started"
                 else 10 * _budget_ms(entry.bound.requirements, rate_hz) / 1000
             )
-            if not delivery.done.wait(timeout):
+            if not delivery.done.wait(max(0.0, start + timeout - time.monotonic())):
                 error = TimeoutError(
                     f"{event.kind} barrier timed out after {timeout:g} s"
                 )

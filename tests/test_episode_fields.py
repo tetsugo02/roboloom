@@ -81,6 +81,24 @@ def test_other_fields_are_refused(fields, message):
         episodes.check_fields(fields)
 
 
+def test_values_are_laid_over_the_fields_as_far_as_they_fit():
+    fields, left_out = episodes.lay_over({}, [])
+    assert (fields, left_out) == ({}, [])
+    # {"a": "xx..."} takes 9 bytes more than the text, {"b": 1} has 8
+    full = {"a": "x" * (2048 - 9 - 8), "b": 1}
+    assert episodes.check_fields(full) == full  # exactly 2048
+    assert episodes.lay_over({}, full.items()) == (full, [])
+    added = [("b", 12), ("c", 1), ("b", None), ("c", 2), ("a", "short"), ("b", 12)]
+    fields, left_out = episodes.lay_over(full, added)
+    assert fields == {"a": "short", "b": 12, "c": 2} and left_out == ["b", "c"]
+    assert episodes.lay_over(full, [("a", None), ("new", None)]) == (
+        {"a": None, "b": 1, "new": None},
+        [],
+    )
+    wide = [("a", "あ" * 300), ("b", "あ" * 100)]  # as it is stored, 6 bytes each
+    assert episodes.lay_over({}, wide) == (dict(wide[:1]), ["b"])
+
+
 # -- the record -----------------------------------------------------------------------
 
 

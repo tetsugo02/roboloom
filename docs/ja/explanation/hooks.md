@@ -36,7 +36,19 @@ bind 時に declare した observation key を，対応する source の feature
 
 ## Threading and barriers { #threading }
 
-event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は `budget_ms * 10`，default では 5000 / rate_hz ms（10 Hz で 500 ms）待ちます．その間 follower は hold します．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
+event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は最大 `budget_ms * 10`，default では 5000 / rate_hz ms（10 Hz で 500 ms）待ちます．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
+
+step を持つ hook はすべて同時に待ち，待つ時間はそれぞれの `budget_ms` の 10 倍までです．時間は足し合わされず，そのうち最も長いものが，1 つの event で待つ時間の上限になります．
+
+| 動かす側の切り替え | event | 待つ時間の上限（10 Hz，default の budget） |
+| --- | --- | --- |
+| takeover | ControlChanged | 500 ms |
+| handback | ControlChanged，続けて PolicyRestarted | 1000 ms |
+| stale observation からの回復 | PolicyRestarted | 500 ms |
+
+待つ間，follower は hold します．policy node は command を受け取らず，新しい status も出しません．そのため，`teleop` の直後に送った `policy` は，`the policy is already driving` と断られることがあります．この 2 つの event の handler は短くし，時間のかかる処理は自分の thread に渡してください．
+
+handback で待つ間，画面にはまだ leader が動かす側として表示されます．このとき `t` を押しても，`policy` をもう一度送るだけで，takeover は始まりません．動かす側の表示が変わってから，もう一度押してください．ESTOP はいつでも効きます．
 
 EpisodeEnded は control を待たせず queue に入れます．worker は先にその episode の orphaned inference を待ちます（SETTLE_S，最大 10 s）．次の start barrier は同じ queue の end event の後に入ります．shutdown では running episode を reason shutdown で終え，worker を最大 60 s drain して close します．drain 中の worker は終了後に close し，handler と close を同時実行しません．event handler の例外は traceback を log に記録し，その event が属する episode の `hook_errors` に数えます．on_error には渡さず，episode を失敗させません．
 

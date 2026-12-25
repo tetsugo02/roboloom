@@ -137,7 +137,8 @@ class HookLink:
 
     def record(self, episode_id: int | None = None, **fields: Scalar) -> None:
         """Add named values (text, finite numbers, booleans) to the `fields` of an
-        episode's record, up to 2048 bytes as JSON. By default the episode is that of the
+        episode's record, up to 2048 bytes as JSON: values are kept in their order as long
+        as they fit, and a note names the others. By default the episode is that of the
         event being handled; `episode_id` names another one. A value given when the episode
         is saved wins over the hook's of the same name; None takes back an own one. Only
         for episode hooks: a policy's hook keeps values with `StepContext.note`."""

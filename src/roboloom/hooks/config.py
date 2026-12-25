@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -283,6 +284,22 @@ def _steps(hook: object) -> bool:
 Connect = Callable[[str, Sequence[str]], HookLink]  # a hook's name, its `requests`
 
 
+def _keeps_link(hook: object, name: str) -> bool:
+    """Whether a `Hook` uses the name `link` for something of its own. That stays, so the
+    hook is not connected. One that is built again has the HookLink of the last time."""
+    if not isinstance(hook, Hook) or isinstance(
+        inspect.getattr_static(hook, "link"), HookLink
+    ):
+        return False
+    log.warning(
+        "hook %s: it has a `link` of its own, so roboloom does not call its connect and "
+        "it gets no HookLink. link and connect are reserved names of Hook; rename the "
+        "hook's to use self.link.notify, request or record",
+        name,
+    )
+    return True
+
+
 def _check_requests(hook: str, wanted: Sequence[str], allowed: Sequence[str]) -> None:
     _names(wanted, f"hook {hook}: requests", set(COMMANDS))
     if missing := [command for command in wanted if command not in allowed]:
@@ -335,6 +352,8 @@ def build_episode_hooks(
                 )
             link = connect(name, allowed)
             for method, argument in (("connect", link), ("bind", spec)):
+                if method == "connect" and _keeps_link(hook, name):
+                    continue
                 if callable(call := getattr(hook, method, None)):
                     call(argument)
             result.append(BoundHook(hook, name, req, link=link))
@@ -472,7 +491,7 @@ def build_hooks(
                 else connect(name, allowed)
             )
             # not of another class, whose `connect` may be something of its own
-            if isinstance(hook, Hook):
+            if isinstance(hook, Hook) and not _keeps_link(hook, name):
                 hook.connect(link)
             bind = getattr(hook, "bind", None)
             if callable(bind):

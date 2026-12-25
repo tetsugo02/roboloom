@@ -36,11 +36,12 @@ from roboloom.hooks.events import EVENTS, episode_event
 from roboloom.hooks.link import HookOutbox
 from roboloom.loaded import changed_settings
 from roboloom.recording import episodes, manifest
-from roboloom.runtime import episode_hooks, node
+from roboloom.runtime import episode_hooks, hook_requests, node
 from roboloom.runtime.episode_events import EpisodeEvents
 from roboloom.runtime.factory_check import check_factories
 from roboloom.runtime.flow import build_flow
 from roboloom.runtime.session import Session, SessionError
+from roboloom.runtime.session_hooks import SessionHooks
 from roboloom.ui.models import NodeSnapshot
 from roboloom.ui.presenters import present
 
@@ -57,8 +58,9 @@ from roboloom.hooks import Hook
 
 
 class Diary(Hook):
-    def __init__(self, path, raises=(), slow_s=0.0):
+    def __init__(self, path, raises=(), slow_s=0.0, values=0):
         self.path, self.raises, self.slow_s = Path(path), raises, slow_s
+        self.values = values  # recorded at once, each by itself
 
     def write(self, **entry):
         with self.path.open("a") as out:
@@ -78,6 +80,10 @@ class Diary(Hook):
         if event.kind in self.raises:
             raise RuntimeError(f"no {event.kind} today")
         super().on_event(event)
+
+    def on_episode_started(self, event):
+        for k in range(self.values):
+            self.link.record(**{f"k{k}": k})
 
     def on_episode_ended(self, event):
         self.link.record(ended=event.reason)
@@ -849,17 +855,22 @@ def test_what_hooks_record_goes_into_the_episodes_record(tmp_path, monkeypatch, 
     }
     assert record["label"] == "failure" and record["task"] == "pick"
     late = [line for line in episodes.lines(root) if "saved" not in line]
-    assert late and all({"label", "labelled"} <= set(line) for line in late)
+    assert late and late[-1]["fields"] == record["fields"]
+    # nobody has labelled it: the verdict is the one of the save
+    assert all(line["label"] == "failure" for line in late)
+    assert not any("labelled" in line for line in late)
     assert not any("note" in r for r in reports)
 
 
 def test_what_the_operator_labelled_since_the_save_stays(tmp_path, monkeypatch, cfg):
     root = _dataset(cfg)
+    times = (f"{n} o'clock" for n in range(1, 13))
+    monkeypatch.setattr(episodes, "_now", lambda: next(times))
 
     def labelled():  # `roboloom label`, while the hook still looks at the episode
         fields = {"grip": 9, "light": None}
         episodes.saved(root, 0, "pick", 3, {}, None, None, None, {"grip": 1, "x": 1})
-        episodes.label(root, 0, "failure", fields=fields)
+        episodes.label(root, 0, "failure", "dropped it", fields)
         return recorder("saved", **saved(8))()
 
     drive(
@@ -882,7 +893,14 @@ def test_what_the_operator_labelled_since_the_save_stays(tmp_path, monkeypatch, 
     )
     record = episodes.read(root)[0]
     assert record["fields"] == {"grip": 9, "x": 2, "score": 0.5}
-    assert record["label"] == "failure"
+    # a reader may take the last line only: it has all the operator said, and when
+    assert episodes.lines(root)[-1] == {
+        "episode": 0,
+        "label": "failure",
+        "labelled": "2 o'clock",
+        "note": "dropped it",
+        "fields": record["fields"],
+    }
 
 
 def test_a_counted_run_that_ended_early_has_the_fields_of_its_hooks(
@@ -922,6 +940,155 @@ def test_hooks_cannot_make_a_save_fail(tmp_path, monkeypatch, cfg):
     notes = [r["note"] for r in reports if "note" in r]
     assert len(notes) == 2 and "diary: not recorded" in notes[0]
     assert "what the hooks recorded is left out" in notes[1]
+
+
+def burst(*records):
+    """What the hooks node sends for `record` calls made at once, each as (hook, values),
+    about episode 5."""
+    outbox = HookOutbox()
+    for hook, fields in records:
+        outbox.link(hook).record(5, **fields)
+    (message,) = hook_requests.messages(Publisher("hooks"), outbox)
+    return lambda: ("request_hooks", Envelope.decode(message.encode()))
+
+
+def many(prefix, count):
+    return [("diary", {f"{prefix}{k}": k}) for k in range(count)]
+
+
+def merged(records) -> dict:
+    return {name: value for _, fields in records for name, value in fields.items()}
+
+
+def _saved_with(tmp_path, monkeypatch, cfg, *before, given=None, late=()):
+    """The `save`, the notes and the dataset of an episode with these messages of its
+    hooks before and after it was saved with `given`."""
+    root, sent = _dataset(cfg), []
+    forward = SessionHooks.fields
+
+    def fields(self, given):
+        sent.append(forward(self, given))
+        return sent[-1]
+
+    monkeypatch.setattr(SessionHooks, "fields", fields)
+
+    def saved_now():
+        episodes.saved(root, 0, "pick", 3, {}, "success", "ok", None, sent[-1])
+        return recorder("saved", **saved(8))()
+
+    _, reports, _ = drive(
+        tmp_path,
+        monkeypatch,
+        cfg,
+        (command("start", 5, task="pick"), answer(5)),
+        (b"", recorder("start", id=5, ok=True)),
+        *((b"", message) for message in before),
+        (command("stop", 6), recorder("stop", id=6, ok=True)),
+        (command("save", 8, fields=given or {}), NOTHING),
+        (b"", recorder("save", id=8, ok=True, queued=True)),
+        end=[
+            (b"quit\n", NOTHING),
+            (None, saved_now),
+            *((None, message) for message in late),
+            (None, recorder("quit")),
+            (None, ENDED),
+        ],
+    )
+    return sent[-1], [r["note"] for r in reports if "note" in r], root
+
+
+def test_a_burst_of_values_is_kept_in_its_order(tmp_path, monkeypatch, cfg):
+    records = [
+        *many("k", 150),
+        ("diary", {"a": 1, "gone": 1}),
+        ("other", {"a": 2, "b": 1}),
+        ("diary", {"a": 3, "gone": None}),
+        ("other", {"b": 2}),
+    ]
+    kept, notes, _ = _saved_with(tmp_path, monkeypatch, cfg, burst(*records))
+    assert kept == {**merged(many("k", 150)), "a": 3, "b": 2}
+    assert notes == []
+
+
+def test_of_a_burst_that_is_too_long_the_values_that_fit_are_kept(
+    tmp_path, monkeypatch, cfg
+):
+    records = [
+        ("other", {"text": "x" * 502}),
+        *many("k", 200),
+        ("other", {"text": "y" * 2000}),  # the one before stays
+        ("diary", {"z": 1}),  # short enough
+        ("other", {"text": None}),  # makes room
+        ("diary", {"last": 1}),
+    ]
+    kept, (diary, other), _ = _saved_with(tmp_path, monkeypatch, cfg, burst(*records))
+    names = [name for name in merged(many("k", 200)) if name not in kept]
+    assert names and names == [f"k{k}" for k in range(200 - len(names), 200)]
+    assert kept == {**merged(many("k", 200 - len(names))), "z": 1, "last": 1}
+    full = {**merged(many("k", 200 - len(names) + 1)), "text": "x" * 502}
+    assert len(json.dumps(full)) > episodes.FIELDS_BYTES  # there was no room for more
+    assert diary.startswith("diary: not recorded") and "2048 bytes" in diary
+    assert f": {', '.join(names[:10])} and {len(names) - 10} more" in diary
+    assert other.startswith("other: not recorded") and other.endswith(": text")
+
+
+def test_a_burst_after_the_save_is_added_as_far_as_it_fits(tmp_path, monkeypatch, cfg):
+    given = {"mine": "x" * 1200}
+    late = [
+        burst(*many("k", 150), ("diary", {"big": "y" * 900}), ("diary", {"z": 1})),
+        burst(("diary", {"k0": None, "big": 1})),  # smaller now
+    ]
+    _, notes, root = _saved_with(tmp_path, monkeypatch, cfg, given=given, late=late)
+    first, last = episodes.lines(root)[1:]  # a line for each, not for each value
+    left_out = [name for name in merged(many("k", 150)) if name not in first["fields"]]
+    kept = 150 - len(left_out)
+    assert 0 < kept < 150
+    assert first["fields"] == {**given, **merged(many("k", kept)), "z": 1}
+    rest = {name: k for name, k in first["fields"].items() if name != "k0"}
+    assert last == {
+        "episode": 0,
+        "label": "success",
+        "note": "ok",
+        "fields": {**rest, "big": 1},
+    }
+    (note,) = notes
+    assert note.startswith("diary: not recorded") and "2048 bytes" in note
+    assert f": {', '.join(left_out[:10])} and {len(left_out) - 9} more" in note
+
+
+def test_what_does_not_fit_beside_the_operators_new_values_is_said(
+    tmp_path, monkeypatch, cfg
+):
+    """`roboloom label` ran in another process since the save."""
+    mine = {"mine": "x" * 1200}
+
+    def labelled():
+        episodes.label(Path(cfg.output), 0, fields=mine)
+        return burst(*many("k", 150))()
+
+    _, (note,), root = _saved_with(tmp_path, monkeypatch, cfg, late=[labelled])
+    fields = episodes.read(root)[0]["fields"]
+    left_out = [f"k{k}" for k in range(150) if f"k{k}" not in fields]
+    assert left_out and fields == {**mine, **merged(many("k", 150 - len(left_out)))}
+    assert note.startswith("episode 0: not recorded")
+    assert f": {', '.join(left_out[:10])} and {len(left_out) - 10} more" in note
+
+
+def test_a_value_the_save_had_is_kept_for_a_save_without_it(tmp_path, monkeypatch, cfg):
+    sent, *_ = drive(
+        tmp_path,
+        monkeypatch,
+        cfg,
+        (command("start", 5, task="pick"), answer(5)),
+        (b"", recorder("start", id=5, ok=True)),
+        (command("stop", 6), recorder("stop", id=6, ok=True)),
+        (command("save", 7, fields={"cause": "slip"}), NOTHING),
+        (b"", recorder("save", id=7, error="max_pending_saves reached; wait")),
+        (b"", burst(("diary", {"cause": "drop", "x": 1}))),
+        (command("save", 8), NOTHING),
+    )
+    saves = [m["fields"] for m in sent if m["command"] == "save"]
+    assert saves == [{"cause": "slip"}, {"cause": "drop", "x": 1}]
 
 
 def test_a_message_nobody_can_read_does_not_end_the_session_node(
@@ -969,6 +1136,51 @@ def test_the_link_queues_what_a_hook_sends():
     json.dumps([first, second, third])
     link.notify("x" * 999)
     assert len(outbox.take()[0]["text"]) == 256
+
+
+def test_a_run_of_records_is_one_message_in_its_place():
+    """The session's input takes 100 messages; dora drops the others."""
+    outbox = HookOutbox()
+    one, two = outbox.link("one"), outbox.link("two", ["stop"])
+    for k in range(150):
+        one.record(1, **{f"k{k}": k})
+        two.record(2, **{f"k{k}": k})
+    one.notify("half way")
+    one.record(1, k0="again")
+    two.request("stop")
+    two.record(2, end=1)
+    messages = hook_requests.messages(Publisher("hooks"), outbox)
+    payloads = [Envelope.decode(m.encode()).payload for m in messages]
+    said = ["record", "notify", "record", "stop", "record"]
+    assert [m["command"] for m in payloads] == said
+    records = list(hook_requests.recorded(payloads[0]))
+    assert len(records) == 300 and not list(hook_requests.recorded(payloads[1]))[1:]
+    assert [(m["hook"], m["episode"], m["fields"]) for m in records[-2:]] == [
+        ("one", 1, {"k149": 149}),
+        ("two", 2, {"k149": 149}),
+    ]
+    assert hook_requests.messages(Publisher("hooks"), outbox) == []
+
+
+def test_a_message_has_no_more_than_500_records():
+    """The session node reads it in one piece, and it forwards ESTOP."""
+    outbox = HookOutbox()
+    one, two = outbox.link("one"), outbox.link("two")
+    for k in range(600):
+        one.record(1, k=k)
+        two.record(2, k=k)
+    one.notify("half way")
+    for k in range(500):
+        one.record(3, k=k)
+    messages = hook_requests.messages(Publisher("hooks"), outbox)
+    payloads = [Envelope.decode(m.encode()).payload for m in messages]
+    said = ["record"] * 3 + ["notify", "record"]
+    assert [m["command"] for m in payloads] == said
+    records = [list(hook_requests.recorded(m)) for m in payloads]
+    assert [len(each) for each in records] == [500, 500, 200, 1, 500]
+    kept = [(m["hook"], m["fields"]["k"]) for each in records[:3] for m in each]
+    assert kept == [(hook, k) for k in range(600) for hook in ("one", "two")]
+    assert [m["fields"]["k"] for m in records[4]] == list(range(500))
 
 
 def test_the_link_refuses_what_cannot_be_kept():
@@ -1027,7 +1239,10 @@ class HooksNode:
 
     def messages(self, kind="hook_request") -> list[dict]:
         return [
-            m.payload for o, m in self.sent if o == "hook_request" and m.kind == kind
+            each
+            for o, m in self.sent
+            if o == "hook_request" and m.kind == kind
+            for each in hook_requests.recorded(m.payload)
         ]
 
     def wait(self, condition, timeout=5.0):
@@ -1326,8 +1541,8 @@ def test_the_screen_says_what_the_hooks_do():
 @pytest.mark.parametrize("options", [[], ["policy"]], ids=["collection", "inference"])
 def test_the_same_hook_in_collection_and_inference(project, tmp_path, options):
     path = tmp_path / "diary.jsonl"
-    entry = diary(path, check_start=True, kwargs={"raises": ["episode_discarded"]})
-    config = with_hooks(project, entry)
+    kwargs = {"raises": ["episode_discarded"], "values": 150}
+    config = with_hooks(project, diary(path, check_start=True, kwargs=kwargs))
     policy = {"policy": "roboloom.policy:hold"} if options else {}
     notes: list[dict] = []
     with Session.launch(
@@ -1367,7 +1582,7 @@ def test_the_same_hook_in_collection_and_inference(project, tmp_path, options):
     assert entries[-1]["kind"] == "close"
     records = episodes.read(root)
     assert sorted(records) == [0, 1]
-    base = {"light": "on", "ended": "stopped"}
+    base = {"light": "on", "ended": "stopped", **{f"k{k}": k for k in range(150)}}
     assert records[0]["fields"] == {
         **base,
         "object": "cup",

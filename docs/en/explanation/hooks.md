@@ -36,7 +36,19 @@ At bind, each declared observation key is mapped to the source features or joine
 
 ## Threading and barriers { #threading }
 
-Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait `budget_ms * 10`, by default 5000 / rate_hz ms (500 ms at 10 Hz). The followers hold meanwhile. Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
+Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait up to `budget_ms * 10`, by default 5000 / rate_hz ms (500 ms at 10 Hz). Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
+
+All hooks with a step are waited for at the same time, each for up to 10 times its own `budget_ms`. The waits do not add up: the longest of them bounds the wait for an event.
+
+| Change of control | Events | Longest wait at 10 Hz, with the default budget |
+| --- | --- | --- |
+| Takeover | ControlChanged | 500 ms |
+| Handback | ControlChanged, then PolicyRestarted | 1000 ms |
+| Recovery from stale observations | PolicyRestarted | 500 ms |
+
+Meanwhile the followers hold, and the policy node neither takes commands nor reports a new status. A `policy` sent right after a `teleop` can therefore be refused with `the policy is already driving`. Keep the handlers of these two events short, and hand slow work to a thread of your own.
+
+While a handback waits, the screen still shows the leader as the driver. `t` then asks for the policy once more and does not start a takeover: press it again when the driver has changed. ESTOP works at any time.
 
 EpisodeEnded is queued without blocking control. Its worker first waits for the episode’s orphaned inferences (SETTLE_S, 10 s cap). The next start barrier queues behind that end event. At shutdown a running episode gets reason shutdown; workers drain for at most 60 s and then close. A worker still draining closes its hook when it finishes; close never races a handler. Event handler exceptions are logged with their traceback and counted in `hook_errors` of the episode the event belongs to; they never go through on_error and do not fail the episode.
 

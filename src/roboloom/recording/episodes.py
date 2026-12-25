@@ -22,7 +22,7 @@ import os
 import shlex
 import time
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +91,29 @@ def check_fields(fields: Mapping[str, Field | None] | None) -> dict[str, Field]:
     if size > FIELDS_BYTES:
         raise ValueError(f"fields: expected at most {FIELDS_BYTES} bytes, not {size}")
     return {name: value for name, value in fields.items() if value is not None}
+
+
+def lay_over(
+    fields: Mapping[str, Field | None], added: Iterable[tuple[str, Field | None]]
+) -> tuple[dict[str, Field | None], list[str]]:
+    """`fields` with the names and values `added` laid over them one after another, and
+    the names of those left out: with them the fields would be longer than FIELDS_BYTES as
+    JSON. None is kept as such (it removes a field) and always fits."""
+
+    def length(name: str, value: Field | None) -> int:
+        # {"a": 1, "b": 2} is as long as {"a": 1} and {"b": 2}
+        return 0 if value is None else len(json.dumps({name: value}))
+
+    out, left_out = dict(fields), []
+    stored = {name: value for name, value in out.items() if value is not None}
+    size = len(json.dumps(stored)) if stored else 0
+    for name, value in added:
+        new = size - length(name, out.get(name)) + length(name, value)
+        if new > FIELDS_BYTES and value is not None:
+            left_out.append(name)
+        else:
+            out[name], size = value, new
+    return out, left_out
 
 
 def field_text(value: Field) -> str:
@@ -342,6 +365,24 @@ def label(
         entry["fields"] = check_fields(named)
     _append(root, entry)
     return read(root)[episode]
+
+
+def add_fields(
+    root: str | Path, episode: int, fields: Mapping[str, Field | None]
+) -> list[str]:
+    """Add what a hook recorded after `episode` was saved, in a line as `label` appends
+    it. Nobody has labelled the episode: `label`, `labelled` and `note` stay as they are,
+    the last two absent if the episode has none. Returns the names of those `fields` that
+    did not fit (`lay_over`)."""
+    current = read(root).get(episode, {})
+    named, left_out = lay_over(current.get("fields") or {}, fields.items())
+    if len(left_out) == len(fields):
+        return left_out
+    entry: dict[str, Any] = {"episode": int(episode), "label": current.get("label")}
+    entry |= {key: current[key] for key in ("labelled", "note") if current.get(key)}
+    entry["fields"] = {name: v for name, v in named.items() if v is not None}
+    _append(Path(root), entry)
+    return left_out
 
 
 def summary(root: str | Path, episodes: int) -> str | None:

@@ -170,6 +170,7 @@ hooks:
 - その step の action は，要求しても送ります．leader に渡るまで gripper を閉じておくには，action も変えます（`writes`）．
 - `requests: [teleop]` は [`teleop_sync`](intervention.md#teleop-sync) と一緒には使えず，load を拒否します．だれも操作していないのに，leader の腕が motor で動くからです．`notify` で知らせ，操作者が `t` を押してください．
 - `step` の外（event の handler や自分の thread）では，`self.link.notify(...)` と `self.link.request(...)` を使います．`Hook` を継承した class だけで使えます．
+- `link` と `connect` は `Hook` の予約名です．roboloom は `bind` の前に `connect(link)` を呼び，これが `self.link` を設定します．自分の `link` を持つ hook（`__init__` で設定したもの，class の属性，property）では，その `link` を残します．この hook には `connect` を呼ばず，log に warning を出します．`ctx.notify` と `ctx.request` は同じように使えます．自分の method には `connect` 以外の名前を付けてください．roboloom が link を渡して呼んでしまうためです．
 - [policy server](remote.md#hooks) の hook は session に要求できません．policy node の `hooks:` に書いてください．
 
 ## 6. Check the mock run { #verify }

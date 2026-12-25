@@ -12,7 +12,7 @@ an episode that had been stopped behind its back.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 
 from ..config import RobotConfig
@@ -23,16 +23,36 @@ from .flow import HOOK_REQUEST, HOOKS, REQUEST_PREFIX, hook_nodes
 
 log = logging.getLogger("roboloom.runtime.hook_requests")
 MAX_WAITING = 100  # requests not decided yet; more are dropped
+MAX_RECORDS = 500  # in one message: reading it must not hold up an ESTOP
 # the operator's commands an older request must not come after
 OPERATOR = ("teleop", "policy", "stop", "discard", "estop", "release", "home", "quit")
 
 
 def messages(publisher: Publisher, outbox: HookOutbox) -> list[Envelope]:
-    """What the hooks of a node have sent, with the time each did, for the session."""
-    return [
-        publisher.make(HOOK_REQUEST, message, sent_ns)
-        for sent_ns, message in outbox.stamped()
-    ]
+    """What the hooks of a node have sent, with the time each did, for the session.
+
+    dora drops what overflows the session's input (`flow.HOOK_QUEUE`), and a hook may
+    record many values at once. So up to MAX_RECORDS `record` messages in a row are one
+    here: the first, with the others as its `more` (`recorded`). The rate of all others is
+    limited (`hooks.link`)."""
+    out: list[Envelope] = []
+    first: dict | None = None
+    for sent_ns, message in outbox.stamped():
+        if message["command"] != "record":
+            first = None
+        elif first is not None and len(first.get("more", ())) < MAX_RECORDS - 1:
+            first.setdefault("more", []).append(message)
+            continue
+        else:
+            first = message
+        out.append(publisher.make(HOOK_REQUEST, message, sent_ns))
+    return out
+
+
+def recorded(message: Mapping) -> Iterator[Mapping]:
+    """The `record` messages in this one, in the order the hooks sent them."""
+    yield message
+    yield from message.get("more", ())
 
 
 def told(message: Mapping) -> dict:
@@ -147,13 +167,17 @@ class HookRequests:
                 self._waiting.append(request)
         elif node == HOOKS and self._cfg.hooks:
             return False  # `record` is for `SessionHooks`
-        elif request.key not in self._told:
-            self._told.add(request.key)
-            hook = msg.payload["hook"]
-            text = (
-                f"{hook}: {command} is for episode hooks; a policy's hook uses ctx.note"
-            )
-            self._report({"note": text, "level": "warn", "hook": hook})
+        else:
+            for each in recorded(msg.payload):
+                hook, key = each["hook"], (node, each["hook"], command)
+                if key in self._told:
+                    continue
+                self._told.add(key)
+                text = (
+                    f"{hook}: {command} is for episode hooks; a policy's hook uses "
+                    "ctx.note"
+                )
+                self._report({"note": text, "level": "warn", "hook": hook})
         return True
 
     def decide(

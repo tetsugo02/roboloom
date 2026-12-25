@@ -89,7 +89,7 @@
 | `hooks[].writes` | list[text] | `[]` | — | 有効で重複のない follower.joint name．全 declared write を含む limit．空でなければ action.filtered を追加 |
 | `hooks[].sources` | list[text] | `requirements.sources` | — | declared policy/teleop の subset．狭めることだけ可．teleop は teleop: が必要 |
 | `hooks[].on_error` | text | `requirements or fail/pass` | — | fail は episode failure，hold は writable entry を held にする，pass は変更なし．writing の default は fail，observe-only は pass |
-| `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | 正の有限値．測定だけで，超過を warning/count．teleop は input period |
+| `hooks[].budget_ms` | number | `requirements or 500 / rate_hz` | ms | 正の有限値．step は測定だけで，超過を warning/count．teleop は input period．ControlChanged と PolicyRestarted では，この hook を最大で [この値の 10 倍](../../explanation/hooks.md#threading) 待つ |
 | `hooks[].name` | text | `Class:index` | — | 空でない log/stats 用の name．record があれば必須 |
 | `hooks[].record` <span class="status status--mock">Mock only</span> | mapping | `{}` | — | note の名前 → `float32` か `int64`，最大 16 個．それぞれが dataset の column `hook.<name>.<note>` になり，`hook.<name>.valid` も加わる（[Record what a hook noted](../../policy/hooks.md#record)） |
 | `hooks[].requests` <span class="status status--mock">Mock only</span> | list[text] | `[]` | — | hook が session に要求できること：`teleop`，`stop`（[引き継ぐ・episode を終える](../../policy/hooks.md#requests)）．`teleop` には `teleop:` が必要で，`teleop_sync` と一緒なら拒否 |

@@ -8,6 +8,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -35,9 +36,11 @@ from roboloom.hooks import (
     HookLink,
     HookSpec,
     Requirements,
+    StepContext,
 )
 from roboloom.hooks.config import (
     BoundHook,
+    build_episode_hooks,
     build_hooks,
     parse_episode_hooks,
     parse_hooks,
@@ -180,8 +183,6 @@ def test_a_hook_that_wants_more_than_the_yaml_allows_is_refused_at_load(monkeypa
 
 
 def test_an_episode_hook_wants_no_more_than_the_yaml_allows(tmp_path):
-    from roboloom.hooks.config import build_episode_hooks
-
     entry = {"factory": "x:y", "kwargs": {}, "name": "door", "check_start": False}
 
     class Door(Hook):
@@ -209,8 +210,6 @@ def test_a_connect_of_ones_own_is_not_called():
 
     outbox = HookOutbox()
     (bound,) = build_hooks([], [Duck()], SPEC, connect=outbox.link)
-    from roboloom.hooks import StepContext
-
     chain = HookChain([bound])
     chain.emit(EpisodeStarted("pick", 0, None, 1.0, 7))  # it hears of no events, but
     ctx = StepContext("policy", 0, 0, 10, "pick", 0, NAMES)
@@ -231,6 +230,59 @@ def test_a_frozen_hook_gets_its_link_too():
     hook = Limit()
     (bound,) = build_hooks([], [hook], SPEC, connect=HookOutbox().link)
     assert hook.link is bound.link
+
+
+class Lamp(Hook):
+    """Has used the name `link` since before hooks got one: for its device."""
+
+    def __init__(self):
+        self.link = {"port": "lamp"}
+
+
+class ClassLamp(Hook):
+    link: ClassVar = {"port": "lamp"}
+
+
+class PropertyLamp(Hook):
+    @property
+    def link(self):
+        return {"port": "lamp"}
+
+
+class SlotLamp(Lamp):
+    __slots__ = ("link",)
+
+
+@pytest.mark.parametrize("kind", [Lamp, ClassLamp, PropertyLamp, SlotLamp])
+@pytest.mark.parametrize("where", ["policy", "hooks"])
+def test_a_hook_keeps_a_link_of_its_own(monkeypatch, caplog, kind, where):
+    def step(self, action, ctx):
+        ctx.notify(self.link["port"])
+
+    outbox = HookOutbox()
+    if where == "policy":
+        monkeypatch.setattr(kind, "step", step, raising=False)
+        (bound,) = build_hooks([], [kind()], SPEC, connect=outbox.link)
+        chain = HookChain([bound])
+        chain.run(np.zeros(2), StepContext("policy", 0, 0, 10, "pick", 0, NAMES))
+        chain.close()
+        assert [m["text"] for m in outbox.take()] == ["lamp"]  # `ctx` still has its own
+        assert chain.entries[0].stats.errors == 0
+    else:
+        monkeypatch.setattr("roboloom.hooks.config.load_reference", lambda *_: kind)
+        entries = parse_episode_hooks([{"factory": "x:y"}], "nodes/hooks.yaml")
+        (bound,) = build_episode_hooks(entries, SPEC, outbox.link)
+    assert bound.hook.link == {"port": "lamp"}
+    assert f"hook {kind.__name__}:0: it has a `link` of its own" in caplog.text
+
+
+def test_a_hook_that_is_built_again_gets_the_new_link(caplog):
+    """A policy may bring the same hooks each time they are bound."""
+    hook, outbox = Hook(), HookOutbox()
+    for connect in (HookOutbox().link, outbox.link):
+        build_hooks([], [hook], SPEC, connect=connect)
+    hook.link.notify("hello")
+    assert [m["text"] for m in outbox.take()] == ["hello"] and not caplog.records
 
 
 # -- the link ------------------------------------------------------------------------------
@@ -761,10 +813,12 @@ def test_what_a_hook_says_is_shown_at_any_time(tmp_path, monkeypatch, cfg):
 
 
 def test_a_policys_hook_keeps_values_with_its_notes(tmp_path, monkeypatch, cfg):
-    asks = _asks("record", fields={"score": 1})
+    more = [{"hook": hook, "command": "record"} for hook in ("grip", "gate")]
+    asks = _asks("record", fields={"score": 1}, more=more)  # several at once
     _, reports = _drive(tmp_path, monkeypatch, cfg, *START, *[(b"", asks)] * 3)
-    (note,) = [r for r in reports if "note" in r]
-    assert "uses ctx.note" in note["note"]
+    notes = [r["note"] for r in reports if "note" in r]
+    assert [note.split(":")[0] for note in notes] == ["grip", "gate"]
+    assert all("uses ctx.note" in note for note in notes)
 
 
 def test_a_message_nobody_can_read_does_not_end_the_node(tmp_path, monkeypatch, cfg):

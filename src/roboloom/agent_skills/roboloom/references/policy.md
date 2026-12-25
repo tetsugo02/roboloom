@@ -405,9 +405,13 @@ class SessionHook(Hook):
   default). Budget defaults to `500 / rate_hz` ms, using the input period for teleop;
   overruns count/warn only. V1 has no fallback or on_overrun. API = 1; newer refused.
 - Each hook has one ordered event worker; its methods never overlap. Start barrier
-  waits 60 s, ControlChanged/PolicyRestarted barriers budget_ms * 10 (by default
-  5000 / rate_hz ms: 500 ms at 10 Hz), for step hooks only. EpisodeEnded is async, after
-  orphaned inference waits (10 s cap). Next start queues behind it; a 60 s timeout
+  waits 60 s, ControlChanged/PolicyRestarted barriers up to budget_ms * 10 (by default
+  5000 / rate_hz ms: 500 ms at 10 Hz), for step hooks only: all at the same time (no
+  sum), each by its own budget. A handback is two events, so up to twice that. The policy
+  node takes no command meanwhile: keep these handlers short. During a handback the
+  screen still shows the leader as the driver, so `t` sends `policy` again, not a takeover:
+  press it again when the driver has changed (ESTOP always works). EpisodeEnded is async,
+  after orphaned inference waits (10 s cap). Next start queues behind it; a 60 s timeout
   refuses start. Event errors are logged and counted in `hook_errors`, not fatal.
   Shutdown drains 60 s then workers close when finished. Protect state shared with async
   infer using the policy's own lock (the hook lock does not serialize infer).
@@ -434,6 +438,9 @@ class SessionHook(Hook):
   **Ask the user before you give a hook `requests: [teleop]` or `[stop]`**: it then acts
   during a robot run without anybody pressing a key. Outside `step`:
   `self.link.notify/request` (class derived from `Hook`). `check-policy` only prints them.
+  `link` and `connect` are reserved names of `Hook` (roboloom calls `connect(link)` before
+  `bind`): never use them for a device. A hook with its own `link` keeps it, unconnected,
+  with a warning in the log; a `connect` of its own is called with the link.
 - `ctx.note(score=0.8)` keeps up to 16 scalars; the last value of each is in the status and
   the episode's record, per hook (`controllers.<policy>.hooks`). To have a note in every
   row, declare it: `name: gate` and `record: {score: float32, open: int64}` add the columns

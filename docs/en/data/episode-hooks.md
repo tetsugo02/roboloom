@@ -8,7 +8,7 @@ To change the commands of a policy, use a [hook of the policy node](../policy/ho
 
 ## 1. Write the hook { #write }
 
-Save the file next to the robot's configuration, or in an installed package. Define only the methods you need.
+Save the file next to the robot's configuration, or in an installed package. Define only the methods you need. `link` and `connect` are [reserved names](../policy/hooks.md#requests) of `Hook`: give attributes and methods of your own other names.
 
 ```python
 # .roboloom/<robot>/bench.py
@@ -93,9 +93,10 @@ With `check_start: true`, the session asks the hook after its own checks and bef
 
 - They belong to the episode of the event being handled. From a thread of your own, pass its id: `record(episode_id, name=value)`.
 - A value given when the episode is saved wins over the hook's value of the same name.
-- What a handler records after the save is added in a line of its own. A value that `roboloom label` has changed since the save stays as the operator set it.
+- What a handler records after the save is added in a line of its own, which leaves the verdict and the time it was given as they are. A value that `roboloom label` has changed since the save stays as the operator set it.
 - A discarded episode has no record. For a run that ended early, the values recorded before the discard are kept.
-- All values of an episode together take at most 2048 bytes as JSON. What does not fit is left out, with a note; the episode is saved all the same.
+- A handler may call `record` many times in a row, but a loop that never pauses can lose values without a note. All values of an episode, with those given at the save, take at most 2048 bytes as JSON; a single call with more raises `ValueError`. They are kept one by one, in the order they were recorded. A note names those that do not fit, and `session.log` has the names of all; the episode is saved all the same. `name=None` takes a value back and makes room.
+- If the values given at the save do not fit beside those of the hooks, only the given ones are kept, with a note.
 
 ## 6. Tell the operator or end the episode { #requests }
 

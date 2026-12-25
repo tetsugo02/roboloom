@@ -8,7 +8,7 @@ episodeのhookは，episodeの開始・終了・保存・破棄・保存の失�
 
 ## 1. hookを書く { #write }
 
-fileは，robotの設定の隣か，installしたpackageに置きます．methodは，使うものだけを定義します．
+fileは，robotの設定の隣か，installしたpackageに置きます．methodは，使うものだけを定義します．`link` と `connect` は `Hook` の [予約名](../policy/hooks.md#requests) です．自分の属性やmethodには別の名前を付けます．
 
 ```python
 # .roboloom/<robot>/bench.py
@@ -93,9 +93,10 @@ hookは，専用のprocessの中の，hookごとのthreadで動きます．処�
 
 - 値は，処理しているeventのepisodeに付きます．自分のthreadから呼ぶときは，`record(episode_id, name=value)` のようにidを渡します．
 - 保存のときに渡した値と名前が同じなら，保存のときの値が優先されます．
-- 保存のあとにhookが足した値は，別の行として追記されます．保存のあとに `roboloom label` で変えた値は，操作者が決めたまま残ります．
+- 保存のあとにhookが足した値は，別の行として追記されます．成否と，それを付けた時刻は変わりません．保存のあとに `roboloom label` で変えた値は，操作者が決めたまま残ります．
 - 破棄したepisodeには記録がありません．途中で終わった回では，破棄の前に足した値が残ります．
-- 1つのepisodeの値は，合わせてJSONで2048 byteまでです．入らない分は記録せずに知らせます．episodeの保存には影響しません．
+- `record` は続けて何度も呼べます．ただし，休みなく呼び続けるloopでは，値が知らせなしに失われることがあります．1つのepisodeの値は，保存のときに渡した値と合わせて，JSONで2048 byteまでです．1回の呼び出しだけでこれを超えると `ValueError` になります．値は記録した順に1つずつ残し，入らない値は名前を知らせます．すべての名前は `session.log` にあります．episodeの保存には影響しません．`name=None` は値を取り消し，その分の空きを作ります．
+- 保存のときに渡した値とhookの値が合わせて入らなければ，渡した値だけを残して知らせます．
 
 ## 6. 操作者に知らせる・episodeを終える { #requests }
 

@@ -251,7 +251,7 @@ Episode hooks (`hooks:` of the configuration) have on_event/on_<kind>, `check_st
 -> str | None` and `self.link: HookLink` with `record(episode_id=None, **values)`,
 `notify(text, level="info")` and `request("teleop" | "stop", reason="")`; see
 [recording](recording.md#episode-hooks-mock-only). A policy's hook has `self.link`, too, without
-`record` (use `ctx.note`).
+`record` (use `ctx.note`). `link` and `connect` are reserved names of `Hook`.
 
 StepContext has source, step, t_ns, rate_hz, task, episode_index, names, index(name),
 held, previous (last command sent), state, hold_mask, writable_mask, chunk (None during

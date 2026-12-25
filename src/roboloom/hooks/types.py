@@ -56,6 +56,10 @@ class Hook:
     ``check_start: true`` its ``check_start(event: EpisodeStarting)`` returns None to let
     the episode start, or the reason (text) why not.
 
+    ``link`` and ``connect`` are reserved names: before ``bind``, roboloom calls
+    ``connect(link)``, which sets ``self.link``. A hook with a ``link`` of its own keeps it
+    and is not connected; a warning in the log says so.
+
     A class of your own without this base gets ``connect`` as an episode hook only; in a
     policy node it has ``ctx.notify`` and ``ctx.request``.
     """

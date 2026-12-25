@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -305,32 +306,114 @@ def test_no_concurrent_methods_and_barrier_timeout_uses_on_error():
     c.close()
 
 
+class Waits:
+    """A clock that stands still, but for the waits for a hook's event: one in `stuck` is
+    never done, so the whole timeout passes."""
+
+    def __init__(self, monkeypatch, stuck=()):
+        self.now, self.timeouts, self.stuck = 0.0, [], stuck
+        put = runner._Entry.put
+
+        def put_watched(entry, *args, **kwargs):
+            delivery = put(entry, *args, **kwargs)
+            done = delivery.done
+
+            def wait(timeout):
+                self.timeouts.append(timeout)
+                if entry.bound.hook.name not in self.stuck:
+                    return done.wait(2)
+                self.now += timeout
+                return False
+
+            delivery.done = SimpleNamespace(wait=wait, set=done.set)
+            return delivery
+
+        monkeypatch.setattr(runner._Entry, "put", put_watched)
+        monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: self.now))
+
+
+class Both(Hook):
+    """Events and a step."""
+
+    def __init__(self, name="", budget_ms=None, on_error=None):
+        self.name, self.budget_ms, self.on_error = name, budget_ms, on_error
+
+    def requirements(self):
+        return Requirements(budget_ms=self.budget_ms, on_error=self.on_error)
+
+    def step(self, action, ctx):
+        return None
+
+
+TAKEOVER = ControlChanged("policy", "teleop", "takeover")
+
+
 @pytest.mark.parametrize("rate_hz", [5, 10, 15, 30])
 @pytest.mark.parametrize("budget_ms", [None, 3.0])
 def test_event_barriers_wait_for_ten_budgets(monkeypatch, rate_hz, budget_ms):
-    waited = []
-
-    class Done(threading.Event):
-        def wait(self, timeout=None):
-            waited.append(timeout)
-            return super().wait(2)
-
-    class Both(Hook):
-        def requirements(self):
-            return Requirements(budget_ms=budget_ms)
-
-        def step(self, action, ctx):
-            return None
-
-    delivery = runner._Delivery
-    monkeypatch.setattr(runner, "_Delivery", lambda *args: delivery(*args, done=Done()))
-    c = chain([Both()], [])
-    c.emit(ControlChanged("policy", "teleop", "takeover"), rate_hz=rate_hz)
+    waits = Waits(monkeypatch)
+    c = chain([Both(budget_ms=budget_ms)], [])
+    c.emit(TAKEOVER, rate_hz=rate_hz)
     c.emit(PolicyRestarted("handback"), rate_hz=rate_hz)
-    c.close()
     # by default half an action period, 500 / rate_hz ms
     expected = 5 / rate_hz if budget_ms is None else 0.03
-    assert waited == pytest.approx([expected] * 2)
+    assert waits.timeouts == pytest.approx([expected] * 2)
+    monkeypatch.undo()
+    c.close()
+
+
+@pytest.mark.parametrize("stuck", ["abc", "a", "c"])
+def test_all_hooks_of_an_event_share_one_wait(monkeypatch, stuck):
+    waits = Waits(monkeypatch, stuck)
+    hooks = [Both("a"), Both("b", budget_ms=3.0), Both("c")]
+    c = chain(hooks, [])
+    c.emit(TAKEOVER, rate_hz=10)
+    assert waits.now == pytest.approx(0.5)  # not 0.5 + 0.03 + 0.5
+    c.emit(PolicyRestarted("handback"), rate_hz=10)  # a handback is two events
+    assert waits.now == pytest.approx(1.0)
+    assert (
+        len(waits.timeouts) == 6
+    )  # each of them was looked at, also past the deadline
+    for hook, entry in zip(hooks, c.entries, strict=True):
+        assert (entry.pending is not None) == (hook.name in stuck)
+        assert entry.stats.errors == (2 if hook.name in stuck else 0)
+        if hook.name in stuck:  # its whole wait, not what the others left of it
+            seconds = 0.03 if hook.name == "b" else 0.5
+            said = f"policy_restarted barrier timed out after {seconds} s"
+            assert said in str(entry.pending)
+    monkeypatch.undo()
+    c.close()
+
+
+@pytest.mark.parametrize("order", ["ab", "ba"])
+def test_a_small_budget_is_not_stretched_by_a_large_one(monkeypatch, order):
+    waits = Waits(monkeypatch, "a")
+    a, b = Both("a", budget_ms=3.0, on_error="fail"), Both("b", budget_ms=100.0)
+    c = chain([a, b] if order == "ab" else [b, a], [])
+    with pytest.raises(HookError, match="control_changed barrier timed out after 0.03"):
+        c.emit(TAKEOVER, rate_hz=10)
+    assert waits.now == pytest.approx(0.03)
+    monkeypatch.undo()
+    c.close()
+
+
+def test_a_start_waits_as_long_for_every_hook(monkeypatch):
+    waits = Waits(monkeypatch)
+    c = chain([Both("a", budget_ms=3.0), Both("b")], [], start_timeout_s=7.0)
+    c.emit(EpisodeStarted("pick", 0, "out", 1.0), rate_hz=10)
+    assert waits.timeouts == pytest.approx([7.0] * 2)
+    monkeypatch.undo()
+    c.close()
+
+
+def test_the_first_hook_that_may_not_fail_ends_the_wait(monkeypatch):
+    waits = Waits(monkeypatch, "ab")
+    c = chain([Both("a", on_error="fail"), Both("b", on_error="fail")], [])
+    with pytest.raises(HookError, match="control_changed barrier timed out"):
+        c.emit(TAKEOVER, rate_hz=10)
+    assert waits.now == pytest.approx(0.5) and len(waits.timeouts) == 1
+    monkeypatch.undo()
+    c.close()
 
 
 def test_a_handler_shorter_than_the_default_wait_does_not_fail_the_episode():

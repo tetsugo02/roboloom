@@ -142,7 +142,8 @@ streaming_encoding: false
   finite numbers or booleans; typed ones are text. Names have no `=` and at most 64
   characters, all fields together at most 2048 bytes as JSON; anything else is refused
   before saving. The key is absent when no field was given. An annotation line always
-  holds the complete verdict, note and fields.
+  holds the complete verdict, note and fields. `labelled` is when a person last gave any of
+  them after the save; a value an episode hook adds late does not set it.
 - A run that ended early (ESTOP, FAULT, a failed policy, controller or node, Ctrl-C) is
   discarded, and its outcome is appended to **another file**, `meta/roboloom_aborted.jsonl`
   (Mock only): `aborted` (when), `ended` (`estop` / `fault` / `policy` / `controller` /
@@ -229,7 +230,9 @@ class Bench(Hook):
   `requests: [stop]` in the YAML entry; `teleop` only makes sense with a policy
   ([policy.md](policy.md#local-hooks-mock-only)).
 - `link.record(name=value)` belongs to the episode of the event being handled. Values given
-  with the save win over the same names. 2048 bytes per episode; a discarded episode has none.
+  with the save win over the same names. 2048 bytes per episode: values are kept one by one in
+  their order, a note names those that do not fit; `name=None` takes one back. A discarded
+  episode has none.
 - Handler errors never stop an episode: `hooks.log`, and `errors`/`last_error` in the node's
   status. The hooks have 10 s after the last episode.
 - `InProcessSession` refuses a configuration with `hooks:`.

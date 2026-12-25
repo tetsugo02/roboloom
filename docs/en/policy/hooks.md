@@ -170,6 +170,7 @@ hooks:
 - The action of the step is sent all the same. To keep the gripper closed until the leader has it, change the action as well (`writes`).
 - `requests: [teleop]` is refused together with [`teleop_sync`](intervention.md#teleop-sync): the leader's arms would move by their motors although nobody pressed anything. Use `notify`, and press `t` yourself.
 - Outside `step`, in an event handler or a thread of your own, use `self.link.notify(...)` and `self.link.request(...)`. This needs the base class `Hook`.
+- `link` and `connect` are reserved names of `Hook`: roboloom calls `connect(link)` before `bind`, and that sets `self.link`. A hook that has a `link` of its own (set in `__init__`, on the class or as a property) keeps it. It is then not connected, and a warning in the log says so; `ctx.notify` and `ctx.request` work all the same. Give a method of your own another name than `connect`: roboloom would call it with the link.
 - Hooks on a [policy server](remote.md#hooks) cannot reach the session: name them in `hooks:` of the policy node.
 
 ## 6. Check the mock run { #verify }
