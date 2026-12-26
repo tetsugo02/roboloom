@@ -144,8 +144,10 @@ def test_plain_output_shows_the_index(tmp_path, monkeypatch, capsys, saves):
     session.screen = None
     monkeypatch.setattr(record_ui, "PLAIN_PROGRESS_S", 0)
     monkeypatch.setattr(session, "wait_saves", Mock(return_value=[]))
+    left = iter(range(2))
 
     def run(task, seconds, *, on_tick, **_):
+        next(left)  # a third one fails
         on_tick({})
         count = session.recorder["episodes"]
         assert isinstance(count, int)
@@ -172,6 +174,7 @@ def test_the_plain_prompt_names_the_episode_it_asks_about(tmp_path, monkeypatch)
 
     def answer(prompt: str) -> str:
         prompts.append(prompt)
+        assert len(prompts) <= 2
         session.recorder.update(pending_saves=0)  # the save queued before it failed
         return "discard" if len(prompts) == 1 else "save"
 

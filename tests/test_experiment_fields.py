@@ -383,7 +383,7 @@ def test_a_run_that_does_not_ask_says_so(tmp_path, plan, choices, said, capsys):
         session = FakeSession(tmp_path)
         _with(session.cfg, None, choices)
         session.screen = None
-        session.record = Mock(return_value=EpisodeResult("task", True, 1, 0))
+        session.record = Mock(side_effect=[EpisodeResult("task", True, 1, 0)])
         session.wait_saves = Mock(return_value=[])
         record(session, "task", 0, confirm=plan.confirm, saves=plan.save)
         assert ("cause, tries" in capsys.readouterr().out) == said
@@ -396,7 +396,8 @@ def test_the_plain_prompt_names_the_choices(tmp_path, monkeypatch, capsys):
     save = Mock(return_value=EpisodeResult("task", True, 10, 0))
     monkeypatch.setattr(session, "save", save)
     monkeypatch.setattr(session, "wait_saves", Mock(return_value=[]))
-    monkeypatch.setattr("builtins.input", lambda _: "save failure cause=slip tries=2")
+    typed = iter(["save failure cause=slip tries=2"])
+    monkeypatch.setattr("builtins.input", lambda _: next(typed))
     record(session, "task", 0, confirm=True)
     out = capsys.readouterr().out
     assert "  cause: slip, red cup's rim\n  tries: 1, 2\n" in out

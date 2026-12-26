@@ -532,6 +532,7 @@ def test_an_estop_while_saving_does_not_count_a_run_that_had_ended(tmp_path):
         notices.wait(lambda n: isinstance(n, Snapshot) and n.phase == "cancelled")
         assert session.aborted == [None] and session.saved == 0
     finally:
+        session.save_gate.set()
         backend.shutdown()
 
 

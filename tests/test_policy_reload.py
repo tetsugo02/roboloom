@@ -535,7 +535,9 @@ def test_the_policy_node_goes_on_while_it_loads(tmp_path, monkeypatch):
         assert len(statuses) >= count + 2
         assert {s["state"] for s in statuses[count:]} == {"loading"}
         GO.set()
+        end = time.monotonic() + 5
         while statuses[-1]["state"] == "loading":
+            assert time.monotonic() < end
             yield [(None, None)]
         yield [command("quit")]
 
@@ -569,7 +571,9 @@ def test_a_refused_load_names_the_log(tmp_path, monkeypatch):
 
     def feed():
         yield [("session", message)]
+        end = time.monotonic() + 5
         while statuses[-1]["state"] == "loading":
+            assert time.monotonic() < end
             yield [(None, None)]
         yield [("session", Publisher("s").make("session", {"command": "quit"}))]
 

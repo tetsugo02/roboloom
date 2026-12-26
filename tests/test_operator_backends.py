@@ -681,6 +681,8 @@ def test_monitor_and_emergency_bypass_blocked_operations(tmp_path, operation: st
         notices.wait(lambda n: isinstance(n, LogEvent) and "ESTOP confirmed" in n.text)
         assert session.client.sent == ["estop"]
     finally:
+        session.save_gate.set()
+        session.home_gate.set()
         backend.shutdown()
     assert session.closed == [False]
 
@@ -1180,6 +1182,7 @@ def test_estop_during_finish_leaves_the_episode_to_the_operator(tmp_path, plan):
         notices.wait(lambda n: isinstance(n, LogEvent) and "labelled failure" in n.text)
         assert session.saved == 1
     finally:
+        session.save_gate.set()
         backend.shutdown()
 
 

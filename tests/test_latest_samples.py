@@ -187,7 +187,9 @@ def running(tmp_path, monkeypatch):
         "ROBOLOOM_LATEST", str(latest_samples.socket_path(session._workdir.name))
     )
     node = _Node()
-    thread = threading.Thread(target=latest_samples.run, args=(node, session.cfg))
+    thread = threading.Thread(
+        target=latest_samples.run, args=(node, session.cfg), daemon=True
+    )
     yield session, node, thread
     if thread.is_alive():
         node.give("session", Publisher("session").make("control", {"command": "quit"}))
