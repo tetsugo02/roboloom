@@ -5,6 +5,75 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/tetsugo02/roboloom/releases/tag/v0.3.0) - 2026-12-26
+
+### Features
+
+- **config, recording, runtime, ui**: give an experiment's episodes fields, and ask for others when saving ([`9ebcd00`](https://github.com/tetsugo02/roboloom/commit/9ebcd004908aa5a14974d36473fb11a17c86c60b))
+- **cli, config, ui**: change one value of a node on the command line (`--set PATH=VALUE`) ([`b51b459`](https://github.com/tetsugo02/roboloom/commit/b51b45933290699afd44c8edfd239f0aada0892e))
+- **config, policy, cli**: build an experiment file on another, and set its dataset rate and recorder ([`a6cdeac`](https://github.com/tetsugo02/roboloom/commit/a6cdeacfdb9b4d389fcdf1b831f753fc2334dea0))
+- **hooks, runtime, ui**: let a hook tell the operator, hand over to the leader or end the episode ([`d4983c5`](https://github.com/tetsugo02/roboloom/commit/d4983c5afcf17e6f7963e622bbe02acd1752d152))
+- **hooks, runtime, config**: tell hooks of every episode, in collection too ([`c7e6fbd`](https://github.com/tetsugo02/roboloom/commit/c7e6fbdb72e9019ff90d31a896c4fa0b828e6d4a))
+- **hooks, recording, runtime**: keep what each hook did and noted ([`ff96785`](https://github.com/tetsugo02/roboloom/commit/ff96785cf9d5d072509325b4eda2153c1f64fa28))
+- **ui, config**: ring the terminal's bell when an episode starts, ends or fails ([`1100be7`](https://github.com/tetsugo02/roboloom/commit/1100be7402e1f1010803d74c91fc280412a27fe9))
+- **ui, config**: save with a verdict, stop and save, and choose the keys of the operator screen ([`e390df3`](https://github.com/tetsugo02/roboloom/commit/e390df3d819333a1914ed57717f4c38bb20528ee))
+- **ui**: keep the quality warnings of the last saved episode in the banner ([`85c3e7a`](https://github.com/tetsugo02/roboloom/commit/85c3e7a05bbf95bd3bc1b88ba2eed9482b583580))
+- **robots, inputs, drivers**: let Rakuda2 use only some of its 17 joints ([`316d364`](https://github.com/tetsugo02/roboloom/commit/316d364f737da90d130ff5f98052d814fd222374))
+- **sensors**: add DerivedSensor, a sensor computed from other nodes ([`87af74d`](https://github.com/tetsugo02/roboloom/commit/87af74d165c2875f7a7e0343de65d0577c8c9008))
+- **controllers**: pass observed samples to every controller and run input-less ones on a timer ([`aca1203`](https://github.com/tetsugo02/roboloom/commit/aca1203c687e3db1d48eb309c9a73f46a7c767a9))
+- **session**: read the newest samples from Python and end an episode from on_tick ([`fc40a9b`](https://github.com/tetsugo02/roboloom/commit/fc40a9b65d3222b1e32c85d37e34b3f64cb1ea47))
+- **cli, recording**: delete episodes and keep the others' verdicts and records (`roboloom delete-episodes`) ([`102909a`](https://github.com/tetsugo02/roboloom/commit/102909aa988b3a4ecd46f71ba3b61c5f2d5d67a2))
+- **ui, cli, recording**: show an episode's index in the dataset, and label the last one ([`12d5616`](https://github.com/tetsugo02/roboloom/commit/12d5616cd0606820756625a06d3708d35ea37278))
+- **cli, recording**: count an evaluation's results by task, policy and field (`roboloom results`) ([`360eef1`](https://github.com/tetsugo02/roboloom/commit/360eef184833960112d6bef292791ed3c22118ad))
+- **recording, runtime, ui**: keep the outcome of runs that ended early (ESTOP, FAULT, failures) ([`a92b720`](https://github.com/tetsugo02/roboloom/commit/a92b720dd500372746bf65c04bb6a1c46e0502dd))
+- **recording, runtime, cli**: keep named values (fields) with an episode ([`10ddc5d`](https://github.com/tetsugo02/roboloom/commit/10ddc5d36374d5a68ef3bd49f78ecdbd1624d7fb))
+- **cli, ui**: say at the start and on the screen that infer without a task saves nothing ([`6d5408f`](https://github.com/tetsugo02/roboloom/commit/6d5408f3ad391b627d9333a6a7d9549f5fac1ff1))
+- **inputs, mock**: let a mock Rakuda-mini leader move by itself ([`c0d85fe`](https://github.com/tetsugo02/roboloom/commit/c0d85fe687e692fc6b72b3a1ea910f1c7036a599))
+- **policy, cli**: check a policy and its hooks on a recorded episode ([`fc05d2a`](https://github.com/tetsugo02/roboloom/commit/fc05d2a3bf3119aa06b060abf1c2fc978fadd0bc))
+- **policy, runtime, ui, cli**: load another policy into the running dataflow ([`019e3bf`](https://github.com/tetsugo02/roboloom/commit/019e3bf2dae47b9c3c0ef3baf4446a94235d6f05))
+- **policy, controllers**: give a policy the times of its observation when it asks ([`110e290`](https://github.com/tetsugo02/roboloom/commit/110e2909d8e5323e3e5a1589a16313c8b4061a55))
+- **policy, hooks, runtime**: keep each node's output and tracebacks in &lt;node>.log ([`ccda4b3`](https://github.com/tetsugo02/roboloom/commit/ccda4b3a049e8c5c010fc583b4ab846549ee76e2))
+- **Breaking:** **sensors**: read DIGIT through V4L2 by default on Linux, drop band frames, survive failed reads ([#106](https://github.com/tetsugo02/roboloom/pull/106)) ([`16b479e`](https://github.com/tetsugo02/roboloom/commit/16b479ed5c77843e6b0a3a1330ece674e304d82e))
+
+### Bug Fixes
+
+- **examples, docs**: restart the example filter after an input gap, and do not claim that the example arm holds ([`0f26ab3`](https://github.com/tetsugo02/roboloom/commit/0f26ab3b838426bfef497d0a592f535874dc912e))
+- **config, cli**: say into whose dataset a derived experiment records, and let a dollar sign through ([`d604a0f`](https://github.com/tetsugo02/roboloom/commit/d604a0fb6e409a532e7580e72941ea6e329e58d6))
+- **hooks, runtime**: bound the wait for hooks per event, and keep what they record ([`f65ba7d`](https://github.com/tetsugo02/roboloom/commit/f65ba7d4a1f889ca9c5c2e8111320d1134ddb366))
+- **hooks, runtime**: wait for a hook's event as long as intended at a takeover ([`f739b23`](https://github.com/tetsugo02/roboloom/commit/f739b23792874e141100632ffe5b59fbb4340eb2))
+- **runtime, ui**: wait for the followers' stop before home and teleop instead of assuming it ([`3492cf2`](https://github.com/tetsugo02/roboloom/commit/3492cf27bd5504a8a54cfeda9d16aa54f02a7f71))
+- **ui**: ignore a status that arrives while the operator screen closes ([`0418a68`](https://github.com/tetsugo02/roboloom/commit/0418a68af807311233826919b92e8c9cff6652a0))
+- **runtime**: take home and teleop sent right after a stop ([`1905407`](https://github.com/tetsugo02/roboloom/commit/19054079d4b174cd0bdffbff83d095f53a70dcdc))
+- **cli, ui**: open the launcher for `launch` whatever options are given ([`e53863b`](https://github.com/tetsugo02/roboloom/commit/e53863b3665ceaf4c04e79d4e6d58bc9939afa79))
+- **ui**: use the task typed after `start` in record and infer ([`f210e71`](https://github.com/tetsugo02/roboloom/commit/f210e71e45696ee36da04065be46c26438b64471))
+- **robots**: check the goals of the used joints, too, before `unused: hold` gives torque ([`a95b911`](https://github.com/tetsugo02/roboloom/commit/a95b911b083fbff7c26f85ff7cb86f7c7f8837e3))
+- **recording, ui**: treat a subclass of the policy controller like the built-in one ([`ac0b4bc`](https://github.com/tetsugo02/roboloom/commit/ac0b4bcd5d0c755a72d6e69456565720e616a274))
+- **runtime, recording**: keep a running episode when a second start is refused, and correct the review findings ([`0e66632`](https://github.com/tetsugo02/roboloom/commit/0e66632b05573013539e8705aa25e8829ab6bd60))
+- **cli, config, recording**: find a misspelled factory and a wrong sensor class before recording ([`c5135e5`](https://github.com/tetsugo02/roboloom/commit/c5135e529ed533b8c14135c556d063de9157a0cd))
+- **config, session**: refuse a loaded configuration that was changed ([`875fbf3`](https://github.com/tetsugo02/roboloom/commit/875fbf325919f7406337937d207edf8fbe757132))
+- **session**: refuse mock and options for a loaded configuration ([`eb602e3`](https://github.com/tetsugo02/roboloom/commit/eb602e38cae9c2a92f4858e7ab69f1ac62a67c74))
+- **recording, docs**: correct the review findings on label last and delete-episodes ([`d71185b`](https://github.com/tetsugo02/roboloom/commit/d71185bad299455dda496cedfeca524e483edac5))
+- **config, recording**: read dataset_fps as a whole number and explain a decimal fps in an existing dataset ([`4ccaea0`](https://github.com/tetsugo02/roboloom/commit/4ccaea04eb60ea6f4a8030b5a1fa5dd5202852ce))
+- **policy, runtime**: refuse a load_policy that was lost, and free the policy it replaced ([`90cbf71`](https://github.com/tetsugo02/roboloom/commit/90cbf7189009f86069e549ff35c8a839bed82b2f))
+- **policy, controllers, runtime, ui**: connect again to a restarted policy server ([`2adf9d0`](https://github.com/tetsugo02/roboloom/commit/2adf9d0b5fefde5a55325c481a5bf53043057578))
+- **policy, core**: say where a module was looked for and which import failed ([`3324bed`](https://github.com/tetsugo02/roboloom/commit/3324bedfac61c8b92186d88d4ac6ded6d9f5be5f))
+- **ui**: end Move home when the pose is reached instead of waiting for leader alignment ([#107](https://github.com/tetsugo02/roboloom/pull/107)) ([`81c17d2`](https://github.com/tetsugo02/roboloom/commit/81c17d2bde28f2c5d4d3f99b3a2a6422cba943b2))
+
+### Documentation
+
+- **hooks**: correct the check command and say which hook is for what ([`5668c43`](https://github.com/tetsugo02/roboloom/commit/5668c43987094b3062f446db333c6bda37177464))
+- **contribution, examples, config**: say what a sensor, input or controller class needs, with two working examples ([`4607ee6`](https://github.com/tetsugo02/roboloom/commit/4607ee6ef7474228ecf21a44be40dc86ca20d27a))
+- **skill, api**: correct what the Agent Skill says about templates, leaders and own types ([`116c122`](https://github.com/tetsugo02/roboloom/commit/116c122fde309813617608d7f1926a7bef06cb40))
+- **policy, recording**: give a policy's paths as absolute paths and complete the statistics command ([`8a5ad6d`](https://github.com/tetsugo02/roboloom/commit/8a5ad6d00b11f25e7282546e3737a8f6b3939dd1))
+- **robots, sensors**: match the templates, the extras and the safety traits ([`8aef7ca`](https://github.com/tetsugo02/roboloom/commit/8aef7cae3b0f76255436cbe6ff4b3636682db30c))
+- **cli, ui**: remove a command that does not exist and correct the operator screen pages ([`10be5a7`](https://github.com/tetsugo02/roboloom/commit/10be5a74482f8929ca3f534de9860501f68ca1fd))
+- **config, viewer**: correct the experiment example and the tables with shifted columns ([`d534921`](https://github.com/tetsugo02/roboloom/commit/d534921a07b7adf0a91d393191999a019eed34b7))
+
+### Tests & Tuning
+
+- let the new tests fail, not hang, when the code they test breaks ([`6a78bde`](https://github.com/tetsugo02/roboloom/commit/6a78bdec9ac237d387f4d243050b3bd38dcb6dcf))
+- **viewer**: wait until the stopped server has closed its ports ([`c152909`](https://github.com/tetsugo02/roboloom/commit/c152909d28a37220dae15a7809831ab892ad74b1))
+
 ## [0.2.4](https://github.com/tetsugo02/roboloom/releases/tag/v0.2.4) - 2026-12-15
 
 ### Features
@@ -160,7 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Claude PR Assistant workflow" ([`56d98cb`](https://github.com/tetsugo02/roboloom/commit/56d98cba19bf3b43efb8fd4047e6580467f15910))
 - Enhance live session management and user prompts ([`6a88548`](https://github.com/tetsugo02/roboloom/commit/6a8854857500d1f9406d053a0bb3c8df21f6561a))
 - rakuda2 lab unit: gravity tuning from tune-gravity (both arms) ([`ea3390a`](https://github.com/tetsugo02/roboloom/commit/ea3390a47d2eb9f6a79c4e02a9698f4b7dc0ba43))
-- roboloom init: per-robot templates in .roboloom/<robot>/, the lab Rakuda-2 moved there ([`87683f3`](https://github.com/tetsugo02/roboloom/commit/87683f309b911183e5a71f07d6e68f0371292288))
+- roboloom init: per-robot templates in .roboloom/&lt;robot>/, the lab Rakuda-2 moved there ([`87683f3`](https://github.com/tetsugo02/roboloom/commit/87683f309b911183e5a71f07d6e68f0371292288))
 - breakaway hold; leader example gains from gravity-check ([`bc31a25`](https://github.com/tetsugo02/roboloom/commit/bc31a25aa4693065ff128808de4d4150c8c0a53d))
 - try several multiples of the configured gains per pose ([`e017279`](https://github.com/tetsugo02/roboloom/commit/e017279a778918197cdde18dd7939825aab27aa0))
 - show pose, g(q) and sent current at the release; save a trace ([`99be4db`](https://github.com/tetsugo02/roboloom/commit/99be4dbb04f58b1c007031802451689e6e057344))
