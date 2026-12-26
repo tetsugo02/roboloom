@@ -42,7 +42,7 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `stop_teleop` | End teleop and hold the followers outside an episode. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop). |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Between episodes, load another policy into the running dataflow. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | Stop following and release actuated inputs and followers after confirming support |
-| `home [NAME]` | Move slowly to the configured default poses or the named pose. An actuated leader moves with its follower and returns to its normal laws after arrival |
+| `home [NAME]` | Move slowly to the configured default poses or the named pose. An actuated leader moves with its follower and returns to its normal laws after arrival. Refused while a follower follows or has reported nothing for 1 s. A follower reports four times a second, so a `home` typed in `run --plain` or sent with `roboloom session` right after `stop` can be refused: send it again |
 | `estop` | Emergency stop |
 | `quit` | Open the exit confirmation: Cancel, follower hold, choose options again, or supported release |
 

@@ -137,9 +137,9 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 # nodes/session.yaml
 type: terminal
 keys:
-  primary: f13            # one pedal: start and stop ...
-  success: [y, f13]       # ... then save as a success; `y` still does it
-  finish_failure: f14     # another: stop and save as a failure at once
+  primary: f13            # one pedal: start and stop
+  success: [y, f14]       # another: save as a success; `y` still does it
+  finish_failure: f15     # a third: stop and save as a failure at once
 ```
 
 | Operation | Default | Applies in | Request |
@@ -155,7 +155,7 @@ keys:
 | Value | A key or a list of keys. It replaces the operation's default keys; `[]` leaves it without a key |
 | Key names | One character (`y`, `"="`), `f1`, `f3`-`f5`, `f7`-`f11`, `f13`-`f24`, `pageup`, `pagedown` |
 | Fixed keys | `e`, Ctrl-G and F12 (ESTOP), Space, Enter, Esc, Tab, the arrow keys, Home, End, F2, F6 and every Ctrl or Shift combination cannot be given to an operation |
-| One key for two operations | Allowed when they never apply in the same state, as `primary` and `success` above. Otherwise the configuration is refused |
+| One key for two operations | Allowed when they never apply in the same state, e.g. `primary: f13` with `success: [y, f13]`. Otherwise the configuration is refused. With these two on one key, a double tap saves the episode as a success before anyone has judged it, and so does a Stop pressed just as the time or the steps of a run with `--confirm` end. Give such runs separate keys, as above |
 | Where they work | A character key works like the default ones. The other keys also work while the command input has the focus. No mapped key works in a dialog or in `tune-gravity` |
 | `run` | Start opens the task input, so the task is still typed |
 | A key held down | It repeats, as Space does, and each repetition is a press. Tap a pedal that has several operations, or turn its repetition off |
@@ -244,6 +244,7 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 | Unavailable pose | Disabled with a reason |
 | `Moves:` | Devices that will move |
 | Enter / Esc / `e` | Move to the selected pose / cancel / ESTOP |
+| Right after a stop | Before the move the screen waits, at most 1 s, until every follower's status confirms the stop. When a follower has latched, still follows or has reported nothing for 1 s, the move is refused and nothing moves |
 | After the move | The operation ends when every moving device reaches the pose; it does not wait for the leader and the follower to match. While the leader is farther from the follower than `alignment_tolerance`, Start and Teleop stay disabled and their reason names the joint and its difference. Move the leader to the follower, then start |
 | First planned move after launch | With `--home [NAME]` or the launcher's `Move home before every episode` enabled, the dialog opens with the planned pose selected. Esc skips that first move and proceeds to readiness. If Home is unavailable when you confirm, the screen skips the move and logs the reason. Press `h` to move home when available. Later planned moves run automatically |
 

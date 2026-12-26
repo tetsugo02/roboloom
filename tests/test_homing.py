@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from conftest import mock_project, rakuda2_tree, run_session_node
+from conftest import mock_project, rakuda2_tree
 from test_control_laws import GRAVITY, FlatGravity
 
 from roboloom.config import parse_config
@@ -23,11 +23,9 @@ from roboloom.control.homing import (
     load_pose,
 )
 from roboloom.controllers.joint import JointController
-from roboloom.core.protocol import Envelope
 from roboloom.drivers.mock import MockBus
 from roboloom.errors import ConfigError, SetupError
 from roboloom.robots.safety import FollowerSafety
-from roboloom.runtime.flow import STATUS_SUFFIX
 from roboloom.runtime.node import home_warning, start_warning
 from roboloom.setup import capture_pose
 
@@ -398,49 +396,6 @@ def test_session_refuses_home_while_recording_and_start_while_moving(tmp_path):
     assert "moving home" in start_warning(cfg, moving, now)
     moving["follower"] = status(now, home="ready", home_state="reached")
     assert start_warning(cfg, moving, now) is None
-
-
-@pytest.mark.parametrize("ended", ["stop", "discard", "stop_teleop"])
-def test_home_and_teleop_right_after_a_stop_are_not_refused(
-    tmp_path, monkeypatch, ended
-):
-    """The followers' last status, up to 250 ms old, still says that they follow."""
-    cfg = parse_config(home_tree(tmp_path))
-    follows = {"follower": {"armed": True, "mode": "ACTIVE"}}
-    ready = {"controller": {"state": "following", "worst_diff": 0, "tolerance": 300}}
-    statuses = iter([follows, ready, {}, {}, follows, {}, ready])
-
-    def events(node, now):
-        if (status := next(statuses, None)) is None:  # after `quit`
-            payload = {"command": "quit"}
-            return "report", Envelope("report", "recorder", "b", 1, now, now, payload)
-        for name, fields in status.items():
-            payload = {"node": name, "level": "ok", "fields": fields}
-            msg = Envelope("status", name, "b", 1, now, now, payload)
-            return f"{name}{STATUS_SUFFIX}", msg
-        return None, None
-
-    end = f"{ended}\n".encode()
-    sent, reports, _, _, _ = run_session_node(
-        tmp_path,
-        monkeypatch,
-        [
-            b"",
-            b"",
-            b"home\nteleop\n",  # the operator still teleoperates: refused
-            end + b"home\n",
-            b"",  # sent before the follower took the stop, this status still says armed
-            b"home stow\n" + end + b"teleop\nhome\n",  # ... and following again
-            b"quit\n",
-        ],
-        cfg=cfg,
-        events=events,
-    )
-    assert [m["command"] for m in sent] == [ended, "home", ended, "teleop", "quit"]
-    refused = [(r["command"], r["warning"]) for r in reports if "warning" in r]
-    assert [c for c, _ in refused] == ["home", "teleop", "home", "home"]
-    assert "is following" in refused[0][1] and "already" in refused[1][1]
-    assert "unknown home pose" in refused[2][1] and "is following" in refused[3][1]
 
 
 @pytest.mark.e2e

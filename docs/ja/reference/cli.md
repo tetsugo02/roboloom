@@ -42,7 +42,7 @@
 | `stop_teleop` | episodeの外でteleopを終え，followerを保持する．[episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | episode の外で，動いている dataflow に別の方策を読み込む．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | 支持確認後に追従を止め，通電している入力機器とfollowerを脱力する |
-| `home [NAME]` | 設定の既定姿勢または指定した姿勢へゆっくり動く．駆動する leader は follower と一緒に動き，到着後に通常の制御へ戻る |
+| `home [NAME]` | 設定の既定姿勢または指定した姿勢へゆっくり動く．駆動する leader は follower と一緒に動き，到着後に通常の制御へ戻る．追従中の follower や，1秒以上報告のない follower があれば拒否する．follower の報告は1秒に4回なので，`run --plain` や `roboloom session` で `stop` の直後に送った `home` は拒否されることがある．そのときはもう一度送る |
 | `estop` | 非常停止する |
 | `quit` | 終了確認を開く．Cancel・follower保持・optionを選び直す・支持確認後の脱力から選ぶ |
 

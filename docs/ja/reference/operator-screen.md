@@ -137,9 +137,9 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 # nodes/session.yaml
 type: terminal
 keys:
-  primary: f13            # one pedal: start and stop ...
-  success: [y, f13]       # ... then save as a success; `y` still does it
-  finish_failure: f14     # another: stop and save as a failure at once
+  primary: f13            # one pedal: start and stop
+  success: [y, f14]       # another: save as a success; `y` still does it
+  finish_failure: f15     # a third: stop and save as a failure at once
 ```
 
 | 操作 | 既定値 | 使える状態 | 要求 |
@@ -155,7 +155,7 @@ keys:
 | 値 | key，または key のリスト．その操作の既定の key と置き換わる．`[]` なら key なしにする |
 | key の名前 | 1文字（`y`，`"="`），`f1`，`f3`〜`f5`，`f7`〜`f11`，`f13`〜`f24`，`pageup`，`pagedown` |
 | 変えられない key | `e`・Ctrl-G・F12（ESTOP），Space，Enter，Esc，Tab，矢印 key，Home，End，F2，F6 と，Ctrl・Shift との組み合わせは，操作に割り当てられない |
-| 1つの key に2つの操作 | 上の `primary` と `success` のように，同じ状態で使うことがなければ割り当てられる．それ以外は設定を断る |
+| 1つの key に2つの操作 | `primary: f13` と `success: [y, f13]` のように，同じ状態で使うことがなければ割り当てられる．それ以外は設定を断る．この2つを1つの key にすると，続けて2度押しただけで，成否を判断する前の episode を `success` として保存する．`--confirm` を付けた実行では，時間や step 数で終わるのとほぼ同時に停止を押したときも同じ．このような実行では，上の例のように key を分ける |
 | 使える場所 | 文字 key は既定の key と同じ．それ以外の key は，command 欄に focus があるときも使える．dialog の中と `tune-gravity` では，割り当てた key は使えない |
 | `run` | Start は task 入力欄を開くので，task の入力は残る |
 | 押し続けた key | Space と同じく繰り返し入力になり，1回ごとに押したことになる．複数の操作を割り当てた pedal は短く踏むか，pedal の側で繰り返しを切る |
@@ -244,6 +244,7 @@ keys:
 | 利用できない姿勢 | 理由を表示し，選択を無効にする |
 | `Moves:` | 動く機器 |
 | Enter / Esc / `e` | 選択した姿勢へ動かす / cancel / ESTOP |
+| 停止の直後 | すべての follower の状態が停止を伝えるまで，最大1秒待ってから動かす．latch した follower，まだ追従している follower，1秒以上報告のない follower があれば移動を断り，どの機器も動かない |
 | 移動の後 | 動く機器がすべて姿勢に着いた時点で操作を終える．leader と follower が揃うまでは待たない．leader が follower から `alignment_tolerance` より離れている間は Start と Teleop を無効にし，理由にその関節と差を出す．leader を follower に合わせてから開始する |
 | 起動後の初回移動 | `--home [NAME]` または launcher の `Move home before every episode` を有効にすると，指定した姿勢を選択した状態で dialog が開く．Esc を押すと初回の移動を省略して準備状態を確認する．確定時に Home が使えない場合は移動を省略し，理由を log に出す．移動できる状態に戻ったら `h` を押す．以降の予定された移動は自動で行う |
 

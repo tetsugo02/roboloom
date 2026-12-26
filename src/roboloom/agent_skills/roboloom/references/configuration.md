@@ -272,8 +272,8 @@ AV1 generally gives smaller files at the same quality; H.264 plays in almost eve
 type: terminal
 keys:                     # operation: a key or a list; replaces its default keys, [] = none
   primary: f13            # start / stop; Space always does it too
-  success: [y, f13]       # the same pedal saves a stopped episode as a success
-  finish_failure: f14     # stop and save as a failure at once
+  success: [y, f14]       # another pedal saves a stopped episode as a success
+  finish_failure: f15     # stop and save as a failure at once
 bell: true                # default false; see cli.md, "Operator screen"
 ```
 
@@ -284,7 +284,9 @@ asked to), `save` `s`, `discard` `d`, `home` `h`, `teleop` `t`, `policy` `p`, `r
 `ConfigError`: an unknown operation, a fixed key (`e`, Space, Enter, Esc, Tab, arrows, F2, F6, F12,
 Ctrl/Shift combinations: ESTOP cannot be moved), or one key for two operations that apply in the
 same state. `primary` applies in hold, teleop, complete and recording; `finish_*` while recording;
-`success`, `failure` and `save` while stopped; the others always. An older roboloom refuses `keys` and `bell`.
+`success`, `failure` and `save` while stopped; the others always. `primary` and `success` may share
+a key, but then a double tap, or a Stop pressed just as the time or the steps of a run with
+`--confirm` end, saves a success nobody judged: give such runs separate keys. An older roboloom refuses `keys` and `bell`.
 
 ## Hooks (mock only)
 

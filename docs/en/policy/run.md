@@ -107,7 +107,7 @@ home:
 - With several followers, write one per follower: `home: {left: {...}, right: {...}}`. Followers left out do not move.
 - `roboloom infer --home [NAME]` plans a move before each episode. Omit `NAME` for the configured default. In the launcher, enable `Move home before every episode` and choose a pose. On a TTY, confirm or skip the first move in [Move home](../reference/operator-screen.md#move-home) or at the [plain prompt](../reference/cli.md#infer). In Python, use `Session.home(pose=...)` or `Session.record(..., home=...)`. <span class="status status--mock">Mock only</span>
 - Arrival is checked with the measured joints, not the sent target. After the move, `reached` means every joint is within `tolerance`. If one is still out after 2 s, the screen shows `short` with the joint and its difference; `home` fails and `start` is refused.
-- As with teleoperation, `home` is refused while recording or following, and `start` is refused while moving home.
+- As with teleoperation, `home` is refused while recording or following, and `start` is refused while moving home. `home` is also refused when a follower has reported nothing for 1 s.
 - With `teleop:`, `home` moves the leader too ([Teleoperation and interventions](intervention.md#behavior)).
 
 ## Running from Python { #python }

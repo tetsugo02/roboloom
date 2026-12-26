@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import queue
 import sys
 import time
 from collections import deque
@@ -434,7 +435,7 @@ def test_the_keys_of_the_session_screen(tmp_path, monkeypatch, key, ended):
     keys = Mock()
     keys.__enter__ = lambda _: keys
     keys.__exit__ = lambda *_: None
-    keys.keys.get_nowait.side_effect = ["\r", key]
+    keys.keys.get_nowait.side_effect = ["\r", queue.Empty, key]
     monkeypatch.setattr("roboloom.ui.record.KeyReader", lambda: keys)
     with pytest.raises(Cancelled):
         record(session, "pick", 2)
