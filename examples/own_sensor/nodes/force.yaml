@@ -1,0 +1,3 @@
+type: my_force:ForceSensor  # module:Class, imported from this project directory
+port: SET_FORCE_PORT
+fps: 50  # how often the node reads the device

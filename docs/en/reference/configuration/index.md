@@ -238,7 +238,7 @@ options:
 # configs/roboloom/drawer.yaml
 help: evaluation of the drawer policy
 robot: rakuda2                       # .roboloom/rakuda2 is used; a robot on the command line wins
-options: [policy, digit]             # launch options to enable
+options: [policy_teleop, digit]      # launch options to enable; policy_teleop enables policy too
 dataset:                             # where the episodes go; left out: as the robot's configuration says
   root: data/roboloom/drawer
   repo_id: local/rakuda2-drawer
@@ -248,11 +248,11 @@ nodes:                               # what the nodes are given on top of their 
     kwargs: {checkpoint: /path/to/project/outputs/drawer/last.ckpt}
     rate_hz: 10
     action_horizon: 8
-  inputs.leader: nodes/leader_fixed_head.yaml   # text: another node file of the robot's directory
+  inputs.leader: nodes/leader_fixed_head.yaml   # text: another node file of the robot's directory (one you wrote)
 task: open the drawer
 steps: 200                           # or seconds: 40
 episodes: 10
-home: true
+home: true                           # needs home: in the policy's settings
 confirm: true
 fields: {object: cup}                # in the record of every episode
 field_choices: {cause: [slip, drop]} # asked for when an episode is saved
@@ -283,7 +283,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 
 - **Name or path**: `--experiment drawer` is `configs/roboloom/drawer.yaml` under the directory the command runs in. A word with `/` or ending in `.yaml` is read as a path.
 - **Relative paths**: `dataset.root` is seen from the directory the command runs in (the project's root), text under `nodes` from the robot's directory.
-- **Nodes that can be named**: those present after the options are applied. `followers.*` cannot be changed (a follower's range, speed and jump limits are the last check of every command), nor can the recorder's `max_age_ms` (a policy, too, stops on samples older than that).
+- **Nodes that can be named**: those present after the options are applied. In the Rakuda2 template, `policy` alone leaves no leader node, so `inputs.leader` is refused; `policy_teleop` brings the leader back. `followers.*` cannot be changed (a follower's range, speed and jump limits are the last check of every command), nor can the recorder's `max_age_ms` (a policy, too, stops on samples older than that).
 - **`dataset.fps`**: at most each follower's `control_hz`. A dataset that exists already with another rate is refused, as after a change of `dataset_fps`.
 - What the file does not say stays as the robot's node files say (the policy's `max_speed`, `command_deadline_ms`, ...).
 - Values on the command line win (`--experiment drawer --seconds 10`). The command is refused when neither has `seconds` or `steps`.

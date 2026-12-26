@@ -29,7 +29,8 @@ flowchart LR
 class MyArm(Follower):
     model = "my_arm"
     keys = (*FOLLOWER_KEYS, "address")
-    safety_traits = SafetyTraits(torque_off="falls", unattended="holds")
+    # `unattended` is unknown until `roboloom check-hold` measures it on the hardware
+    safety_traits = SafetyTraits(torque_off="falls", unattended="unknown")
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg, JOINTS, "rad")
@@ -42,7 +43,7 @@ class MyArm(Follower):
 ```
 
 - `keys` は，YAMLで読むkeyです．それ以外のkeyは読み込みのときに拒否します．
-- `safety_traits` は必ず宣言します．脱力したとき（`torque_off`）と指令が来なくなったとき（`unattended`）の性質で，確かめていないものは `unknown` にします．
+- `safety_traits` は必ず宣言します．脱力したとき（`torque_off`）と指令が来なくなったとき（`unattended`）の性質です．確かめていなければ，`unattended` は `unknown` にします．`torque_off` に `unknown` は書けないので，悪い方の場合（この腕なら `falls`）にします（[値の意味](../reference/configuration/followers.md#torque-off-and-unattended)）．
 
 ## 2. projectを作る
 
@@ -67,9 +68,9 @@ uv run roboloom check-dataset lab_arm --mock
 
 1. `open_bus` の `mock` でない側で，自分の機器のbus（`read_positions`，`write_positions`，`enable_torque`，`close`）を返します．
 2. `nodes/follower.yaml` の `SET_ARM_ADDRESS` を実際の値にし，`limits` を実測した安全な範囲にします．
-3. 入力機器（leader）を足すなら，`roboloom.inputs.base.JointInput` を継承したclassと `joint` controllerを足します．
+3. 入力機器（leader）を足すなら，`roboloom.inputs.base.JointInput` を継承したclassと `joint` controllerを足します（例：`examples/own_controller/` の `MyLeader`）．
 
-ほかの役割（sensor，controller）を足す規則は [自分のpackageから足す](../contribution/index.md#own-types) にあります．
+sensor，入力機器，controllerのclassに書くものと動く例は，[自作のclassに要るもの](../contribution/own-classes.md) にあります．
 
 ## 次へ
 

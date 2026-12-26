@@ -83,7 +83,7 @@ followerは `type: rakuda2_follower`，操作入力（`leader` の役割）はRa
 - `gravity` の有無でleaderのOperating Modeが変わります．端末から実機で起動するとき，CLIはEEPROMの差分を表示し，確認してから書きます．
 - `policy` はDIGITなしで使えます．DIGITを方策に渡すときは，`digit` を有効にし，`nodes/policy.yaml` の `observe` を `[camera, digit_left, digit_right]` に変更します．`digit` の有効化だけでは方策の入力は変わりません．学習時の入力と一致させてください．DIGITが必要なLeRobot checkpointをDIGITなしで読み込むと，開始前に拒否します．
 - 関節状態のみの方策は `observe: []` にします．sensorを開かない場合は，`config.yaml` の `sensors` から該当nodeも外します．
-- `policy_teleop` の `nodes/policy_teleop.yaml` は，`nodes/policy.yaml` に `teleop: [controller.yaml]` を足したものです．方策の設定を変えるときは，両方を同じにしてください．
+- `policy_teleop` の `nodes/policy_teleop.yaml` は，`nodes/policy.yaml` を土台（[`extends`](../../reference/configuration/index.md#extends)）にして `teleop: [controller.yaml]` を足したものです．方策の設定は `nodes/policy.yaml` だけを変えます．
 - `policy` はleaderを使わないため `gravity` とは同時に使えません．`gravity` を必要とする `bilateral` とも併用できません．
 - `gravity` はdataset名を変えません．記録するfeatureが通常leaderと同じためです．通常leaderと重力補償付きleaderのepisodeは同じdatasetに入ります．
 - 画像featureが変わるため，`digit` の有無でdatasetが分かれます．RealSenseだけの既存datasetへDIGITのepisodeは追記しません．

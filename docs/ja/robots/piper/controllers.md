@@ -3,7 +3,7 @@
 !!! warning "状態：開発中"
     <span class="status status--dev">開発中</span> PiPER，Pika Gripper，Pika Senseのdriverは，どれも実機で動かしていません．ここの構成は，repositoryの模擬の構成 `.roboloom/piper-mock/` で確かめたものです．
 
-PiPER 2台とPika Gripper 2台を動かすcontrollerの一覧です．`roboloom init` のtemplateはまだないので，`.roboloom/piper-mock/` を写して使います（[PiPER＋Pikaを模擬で](../../tutorials/piper-pika/mock.md)）．
+PiPER 2台とPika Gripper 2台を動かすcontrollerの一覧です．実機用の設定は `roboloom init piper-pika` で作ります（[PiPER＋Pikaの道筋](../../tutorials/piper-pika/index.md)）．このtemplateにあるのはPika SenseとIKの構成だけで，option `policy` はありません．下の例は `.roboloom/piper-mock/` のものです（[PiPER＋Pikaを模擬で](../../tutorials/piper-pika/mock.md)）．
 
 | Controller | 入力 | option | 状態 |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ command_deadline_ms: 300
 ```bash
 uv run roboloom run piper-mock --with policy
 uv run roboloom infer piper-mock --seconds 20 \
-  --policy roboloom.policy.lerobot:load --policy-kwargs '{"path": "<checkpoint>"}'
+  --policy roboloom.policy.lerobot:load --policy-kwargs "{\"path\": \"$PWD/outputs/act/pretrained_model\"}"
 ```
 
 - 観測と行動は14要素（腕6＋6，gripper 1＋1）で，単位はradです（[観測と行動](index.md#observation-and-action)）．

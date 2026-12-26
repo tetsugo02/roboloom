@@ -10,6 +10,7 @@ sensorは，cameraや触覚などの観測を取得するnodeです．recorder�
 | [Pikaの手首camera](pika-cameras.md) | `v4l2_rgb`，`realsense_rgb` | 魚眼とD405のRGB画像 | <span class="status status--dev">開発中</span> |
 | [Web camera](webcam.md) | `opencv_rgb` | RGB camera画像 | <span class="status status--dev">開発中</span> |
 | [ほかのnodeからの計算](#derived) | `module:Class` | 自分のclassが計算した値 | <span class="status status--mock">模擬のみ</span> |
+| [自作のsensor](../contribution/own-classes.md#sensor) | `module:Class` | 自分のclassが読んだ値 | <span class="status status--mock">模擬のみ</span> |
 
 ## 機体ごとの対応 { #by-robot }
 
@@ -123,7 +124,7 @@ max_age_ms:
 
 ## Recorderの設定 { #recorder }
 
-どのsensorも，`nodes/recorder.yaml` の `max_age_ms` にnode名をkeyとした項目が必要です．datasetの行に使えるsampleの古さの上限（ms）で，それより古いものは欠測として記録します（`valid` は0．値は直前の有効なsampleを繰り返し，まだ一度も届いていないときだけ0）．inputとfollowerにも必要です．項目が無いと，設定の読み込みが `max_age_ms.<name>: expected positive finite number`（例：`max_age_ms.digit_left: expected positive finite number`）で失敗します．
+どのsensorも，`nodes/recorder.yaml` の `max_age_ms` にnode名をkeyとした項目が必要です．datasetの行に使えるsampleの古さの上限（ms）で，それより古いものは欠測として記録します（`valid` は0．値は直前の有効なsampleを繰り返し，まだ一度も届いていないときだけ0）．inputとfollowerにも必要です．項目が無いと，設定の読み込みが `max_age_ms.<name>: expected positive finite number`（例：`max_age_ms.digit_left: expected positive finite number`）で失敗し，直すfileを示します．
 
 ```yaml
 max_age_ms:

@@ -40,7 +40,7 @@ and shutdown. Set `torque: true` only after validating the follower's limits and
 | --- | --- | --- |
 | `config.yaml` | the one configuration: leader teleop + RealSense, and the launch `options:` below | — |
 | `nodes/policy.yaml` | the policy that drives the follower (option `policy`) | your policy |
-| `nodes/policy_teleop.yaml` | `policy.yaml` plus leader teleoperation and interventions (option `policy_teleop`) | keep it the same as `policy.yaml` |
+| `nodes/policy_teleop.yaml` | `policy.yaml` plus leader teleoperation and interventions (option `policy_teleop`) | — (it extends `policy.yaml`; change the policy there) |
 | `nodes/audio.yaml` | the microphone (sensor `audio`, off by default) | step 1 |
 | `nodes/follower.yaml`, `nodes/leader*.yaml` | port, EEPROM registers | step 1 |
 | `nodes/camera.yaml`, `nodes/digit_*.yaml` | sensor serials | step 1 |
@@ -69,8 +69,8 @@ Real hardware is the default; `--mock` uses mock devices (`--hardware` is gone a
 `uv run roboloom` alone opens the launcher: pick the robot (from the robots under
 `.roboloom/`; Back returns to this list), then run, record or infer, tick the options,
 choose mock or hardware, and see the dataset name before starting. `run`, `record` and
-`infer` in a terminal show it first too, unless `--with a,b`, `--without a,b` or `--plain`
-is given. The last choice is kept in `logs/last_launch.yaml`. Options are not switched
+`infer` in a terminal show it first too, unless `--with a,b`, `--without a,b`,
+`--experiment` or `--plain` is given. The last choice is kept in `logs/last_launch.yaml`. Options are not switched
 while running; quit the operator screen with "Quit and choose options again" to return to
 the launcher. With only one robot under `.roboloom/`, the configuration name can be left
 out (`uv run roboloom run` or `uv run roboloom run rakuda2`).
@@ -222,7 +222,7 @@ is **not verified on hardware**; check every step with the arms supported. Files
 8. `uv run roboloom infer --seconds 20` (turns on the `policy` option, uses joint state
    and RealSense by default, and turns `gravity` off) first runs the
    template's `hold` policy, which keeps the arm where it is: it checks the inference path.
-   Then pass yours: `--policy my_lab.policies:load --policy-kwargs '{"checkpoint": "..."}'`
+   Then pass yours: `--policy my_lab.policies:load --policy-kwargs '{"checkpoint": "/absolute/path"}'`
    (or set `factory`/`kwargs` in `nodes/policy.yaml`). Add `--task` to record the run into
    `datasets/rakuda2-eval` (`datasets/rakuda2-digit-eval` with `--with digit`).
    Keep each run's verdict with `uv run roboloom label --with policy <episode> success`
@@ -255,7 +255,7 @@ dataset: {root: data/roboloom/drawer, repo_id: local/rakuda2-drawer}
 nodes:
   controllers.policy:               # laid over nodes/policy.yaml
     factory: my_lab.policies:load
-    kwargs: {checkpoint: outputs/drawer/last.ckpt}
+    kwargs: {checkpoint: /path/to/project/outputs/drawer/last.ckpt}  # an absolute path
     rate_hz: 10
 task: open the drawer               # with a task the runs are saved
 steps: 200                          # actions of the policy (or seconds: 40)
@@ -269,7 +269,8 @@ Values on the command line win (`--experiment drawer --seconds 10`).
 
 Interactive run, record, infer, and tune-gravity use Textual: Ctrl-L command input,
 Tab/Shift-Tab completion, Up/Down history, Ctrl-N/Ctrl-P panes, Ctrl-G emergency stop,
-and Ctrl-C/Ctrl-Q exit confirmation. Logs always has its own tab; Operations stays visible with more space.
+and Ctrl-Q exit confirmation. Ctrl-C sends ESTOP at once and quits with the followers
+holding (mock only); in `tune-gravity` it opens the Save / Discard dialog. Logs always has its own tab; Operations stays visible with more space.
 Below 100 columns, the node list and details use separate tabs. Drag the vertical
 divider between nodes and details, or the horizontal divider above Operations,
 to resize panes. Double-click a divider to reset it. Ctrl-N/Ctrl-P can focus

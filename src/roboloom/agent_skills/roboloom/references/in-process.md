@@ -60,6 +60,7 @@ hardware values. An external bus is treated as `torque_off: falls`, `unattended:
 - One follower only. Refuses configurations with a motor-controlling leader (trigger
   spring, gravity compensation), policy controllers, and controllers of your own that run
   on a timer or observe sensors – use `Session` for those, and for the real Rakuda2. Also
-  refuses a `DerivedSensor` unless `sensors` holds a callable for it. Does not handle estimators. Mock configurations open the leader
-  automatically.
-- Extra sensors: `sensors={"camera": fn, "digit_left": fn, ...}`.
+  refuses a `DerivedSensor` unless `sensors` holds a callable for it. Does not handle estimators.
+- The follower and the leader are opened automatically, on hardware too. The YAML's sensors
+  are opened only with mock devices: on hardware pass a callable for each,
+  `sensors={"camera": fn, "digit_left": fn, ...}`.

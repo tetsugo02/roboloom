@@ -69,7 +69,7 @@ fps: 30
 
 `.roboloom/piper-mock/` には，Pika Gripperの魚眼camera `left_wrist` と `right_wrist` が入っています．模擬では黒い画像です．
 
-`.roboloom/piper-mock/` はroboloomのrepositoryにあり，installしたpackageには入っていません（`roboloom init` のtemplateは `rakuda2` だけです）．下のcommandは，cloneしたrepositoryのrootで実行します．自分のprojectでは，[repository](https://github.com/tetsugo02/roboloom) からこのdirectoryを自分の `.roboloom/` にコピーして使えます．`ik` extraが要ります（[Pika SenseとIKによる遠隔操作](../controllers/pose-ik.md)）．値（cameraのpathと大きさを含む）は模擬のためのものなので，実機に使い回さないでください．
+`.roboloom/piper-mock/` はroboloomのrepositoryにあり，installしたpackageには入っていません（`roboloom init` が同梱するのは `rakuda2` と `piper-pika` のtemplateで，`piper-mock` はrepositoryだけにあります）．下のcommandは，cloneしたrepositoryのrootで実行します．自分のprojectでは，[repository](https://github.com/tetsugo02/roboloom) からこのdirectoryを自分の `.roboloom/` にコピーして使えます．`ik` extraが要ります（[Pika SenseとIKによる遠隔操作](../controllers/pose-ik.md)）．値（cameraのpathと大きさを含む）は模擬のためのものなので，実機に使い回さないでください．
 
 ```bash
 uv run roboloom run piper-mock

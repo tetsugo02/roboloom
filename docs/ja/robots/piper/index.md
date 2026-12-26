@@ -60,7 +60,7 @@ limits:                  # rad．各関節はPiPERの範囲の内側に
 | `torque_off` | `falls`（motorを無効にすると落ちる） |
 | `unattended` | `unknown`（指令が来なくなったときに保持するかは，確かめていない） |
 
-`unknown` のため，終了の確認に「保持したまま終了」は出ません．終了の確認では，支えてから脱力して終了するか，脱力せずに終了する（腕は落ちるかもしれない）かを選びます．値の意味は [設定](../../reference/configuration/index.md) の「脱力したときと放置したときの性質」にあります．
+`unknown` のため，終了の確認に「保持したまま終了」は出ません．終了の確認では，支えてから脱力して終了するか，脱力せずに終了する（腕は落ちるかもしれない）かを選びます．値の意味は [脱力したときと放置したときの性質](../../reference/configuration/followers.md#torque-off-and-unattended) にあります．
 
 ## 観測と行動（`.roboloom/piper-mock/`） { #observation-and-action }
 

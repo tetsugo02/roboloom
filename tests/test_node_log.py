@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -191,12 +192,21 @@ def test_a_blocked_disk_never_blocks_the_node(tmp_path):
     path = tmp_path / "policy.log"
     os.mkfifo(path)  # opening it for writing blocks until somebody reads
     log = node_log.NodeLog(path, max_queued=100)
+
+    def feed():
+        for k in range(10_000):
+            log.feed(f"line {k}\n")
+
     began = time.monotonic()
-    for k in range(10_000):
-        log.feed(f"line {k}\n")
+    feeding = threading.Thread(target=feed, daemon=True)  # must not hold up this test
+    feeding.start()
+    feeding.join(5)
     assert time.monotonic() - began < 1.0
     assert log.dropped >= 9_000
-    log.close(timeout=0.05)  # the end of the node does not wait for it either
+    # the end of the node does not wait for it either
+    closing = threading.Thread(target=log.close, args=(0.05,), daemon=True)
+    closing.start()
+    closing.join(5)
     assert time.monotonic() - began < 2.0
     with open(path) as reader:
         text = reader.read()

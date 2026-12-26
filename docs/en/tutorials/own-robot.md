@@ -29,7 +29,8 @@ flowchart LR
 class MyArm(Follower):
     model = "my_arm"
     keys = (*FOLLOWER_KEYS, "address")
-    safety_traits = SafetyTraits(torque_off="falls", unattended="holds")
+    # `unattended` is unknown until `roboloom check-hold` measures it on the hardware
+    safety_traits = SafetyTraits(torque_off="falls", unattended="unknown")
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg, JOINTS, "rad")
@@ -42,7 +43,7 @@ class MyArm(Follower):
 ```
 
 - `keys` are the YAML keys the class reads; any other key is refused on loading.
-- `safety_traits` must be declared: what the joints do without torque (`torque_off`) and when no command comes any more (`unattended`). Use `unknown` for what you have not checked.
+- `safety_traits` must be declared: what the joints do without torque (`torque_off`) and when no command comes any more (`unattended`). While you have not checked, declare `unattended` as `unknown`; `torque_off` has no `unknown`, so declare the worse case, `falls` for this arm ([the values](../reference/configuration/followers.md#torque-off-and-unattended)).
 
 ## 2. Create the project
 
@@ -67,9 +68,9 @@ uv run roboloom check-dataset lab_arm --mock
 
 1. On the non-`mock` side of `open_bus`, return your device's bus (`read_positions`, `write_positions`, `enable_torque`, `close`).
 2. Replace `SET_ARM_ADDRESS` in `nodes/follower.yaml` with the real value, and set `limits` to the safe range you measured.
-3. To add an input device (a leader), add a class derived from `roboloom.inputs.base.JointInput` and a `joint` controller.
+3. To add an input device (a leader), add a class derived from `roboloom.inputs.base.JointInput` and a `joint` controller (example: `MyLeader` in `examples/own_controller/`).
 
-The rules for adding other roles (sensors, controllers) are in [Adding types from your own package](../contribution/index.md#own-types).
+What the class of a sensor, an input device or a controller needs is listed, with working examples, in [What a class of your own needs](../contribution/own-classes.md).
 
 ## Next
 

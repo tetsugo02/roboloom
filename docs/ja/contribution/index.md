@@ -104,11 +104,11 @@ Python 3.12とuvを使い，`uv sync --locked --only-group docs` でlock済み�
 
 ## 新しいfollowerを足す { #adding-a-follower }
 
-followerの機種（`Follower` のsubclass）は，安全に関わる性質 `safety_traits`（設定で変わる場合は `declared_traits()`）を必ず宣言します．宣言のないclassはimportの時点でTypeErrorになります．値の意味は [設定](../reference/configuration/index.md) の「脱力したときと放置したときの性質」にあります．確かめていない性質は `unknown` にします．制御則で動く入力機器（`JointInput` のsubclass）も `safety_traits` を宣言します．姿勢で動かす（`pose_ik`）腕は，`kinematics()` でURDFの鎖（`KinematicSpec`：URDF，base，tip，関節）を返します．
+followerの機種（`Follower` のsubclass）は，安全に関わる性質 `safety_traits`（設定で変わる場合は `declared_traits()`）を必ず宣言します．宣言のないclassはimportの時点でTypeErrorになります．値の意味は [脱力したときと放置したときの性質](../reference/configuration/followers.md#torque-off-and-unattended) にあります．指令が来なくなったとき（`unattended`）を確かめていなければ `unknown` にします．脱力したとき（`torque_off`）に `unknown` は書けません（`falls`，`stays`，`lets_go` のどれか）．確かめていなければ，悪い方の場合を書きます（腕なら `falls`，gripperなら `lets_go`）．制御則で動く入力機器（`JointInput` のsubclass）も `safety_traits` を宣言します．姿勢で動かす（`pose_ik`）腕は，`kinematics()` でURDFの鎖（`KinematicSpec`：URDF，base，tip，関節）を返します．
 
 ### roboloomを変えずに，自分のpackageから足す { #own-types }
 
-roboloomに入っていないrobot，入力機器，sensor，controller，estimatorは，自分のcodeに置いたまま使えます．
+roboloomに入っていないrobot，入力機器，sensor，controller，estimatorは，自分のcodeに置いたまま使えます．sensor，入力機器，controllerに書く属性とmethodの表と，動く例は [自作のclassに要るもの](own-classes.md) にあります．
 
 - nodeのYAMLの `type` に，classを `module:Class` で書きます．importは，install済みのpackage，次に機体のdirectory（`.roboloom/<robot>/`）の順に探します．
 - nodeは1つずつ別のprocessで動き，それぞれが設定を読み直します．そのため，classは参照（`module:Class`）で指定します．1つのprocessの中でregistryに登録しても，ほかのnodeからは見えません．
@@ -141,7 +141,7 @@ uv run roboloom init lab_arm --template path/to/template    # directory
 uv run roboloom init lab_arm --update                       # templateが変わったあと
 ```
 
-repositoryの `examples/own_robot/` が，動く最小の見本です（followerのclass `my_arm.py`，方策で保持するだけの構成，模擬のbus）．
+repositoryの `examples/own_robot/` が，動く最小の見本です（followerのclass `my_arm.py`，方策で保持するだけの構成，模擬のbus）．sensorの見本は `examples/own_sensor/`，controllerと入力機器の見本は `examples/own_controller/` です（[動く例](own-classes.md#examples)）．
 
 ```bash
 uv run roboloom init lab_arm --template examples/own_robot

@@ -1,0 +1,3 @@
+max_age_ms:
+  leader: 200
+  arm: 200

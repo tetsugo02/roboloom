@@ -71,8 +71,8 @@ episode  result      frames  policy  task             fields      note
       -  aborted        132  B       pick up the cup  object=mug  estop: follower is ESTOP
 
 policies:
-  A  my_lab.policies:load  checkpoint=outputs/act/050000
-  B  my_lab.policies:load  checkpoint=outputs/act/100000
+  A  my_lab.policies:load  checkpoint=/data/act/050000
+  B  my_lab.policies:load  checkpoint=/data/act/100000
 
 all runs: success 2/3 (67%), 2/4 (50%) counting 1 aborted, 1 unlabelled
 
@@ -198,10 +198,10 @@ error = abs(result.column("policy") - result.column("recorded"))  # [actions, jo
 ```bash
 uv run roboloom infer rakuda2 --seconds 20 --home --task replay \
     --policy roboloom.policy.replay:load \
-    --policy-kwargs '{"path": ".roboloom/rakuda2/datasets/rakuda2", "episode": 0}'
+    --policy-kwargs "{\"path\": \"$PWD/.roboloom/rakuda2/datasets/rakuda2\", \"episode\": 0}"
 ```
 
-- `path` は，記録したdatasetか，行動を並べた `.npy` file（`[T, n]`）です．`.npy` は，別の道具で記録したdataの関節の並びと単位を確かめるのに使えます．`stride: k` はk行おきに取ります（`rate_hz` は `dataset_fps / k`）．`horizon` はまとめて渡す手数です．
+- `path` は，記録したdatasetか，行動を並べた `.npy` file（`[T, n]`）です．絶対pathで書きます（[設定](run.md#configuration)）．`.npy` は，別の道具で記録したdataの関節の並びと単位を確かめるのに使えます．`stride: k` はk行おきに取ります（`rate_hz` は `dataset_fps / k`）．`horizon` はまとめて渡す手数です．
 - datasetの行動の名前と周期を，読み込むときに構成と照らします．
 - `inference: async` とは組み合わせられません（読み込むときに断ります）．再生は観測に関係なく行を順に返すので，並んでいる行動を入れ替えると，記録した行が飛びます．
-- 始める前に，episodeの最初の姿勢へrobotを動かしてください（[home](run.md#home)）．最初は `max_speed` を低くします．最後の行動のあと，followerはそこに留まります．
+- 始める前に，episodeの最初の姿勢へrobotを動かしてください（[home](run.md#home)）．`--home` には `nodes/policy.yaml` の `home:` が要ります．最初は `max_speed` を低くします．最後の行動のあと，followerはそこに留まります．

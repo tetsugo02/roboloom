@@ -29,8 +29,8 @@
 | `port` | integer (1–65535) or `null` | `null` | — | gRPC port for the external or local server. A local server uses `9876` when null. With `serve: false`, setting `port` requires `ip` |
 | `web_port` | integer (1–65535) | `9090` | — | HTTP port of the local server's web viewer |
 | `bind` | text | `"0.0.0.0"` | — | Listen address for a new local server. The node connects to `127.0.0.1`, so the bind address must accept IPv4 loopback |
-| `public_host` | text or `null` | `null` | Hostname or IP used in both parts of the shareable URL. Null uses the robot PC's hostname. The listen address comes from `bind` |
-| `cors_allow_origins` | list of non-empty strings | `[]` | Extra CORS origin patterns for a new local server, such as `https://*.example.org`. Rerun also receives the exact origin of the shareable URL |
+| `public_host` | text or `null` | `null` | — | Hostname or IP used in both parts of the shareable URL. Null uses the robot PC's hostname. The listen address comes from `bind` |
+| `cors_allow_origins` | list of non-empty strings | `[]` | — | Extra CORS origin patterns for a new local server, such as `https://*.example.org`. Rerun also receives the exact origin of the shareable URL |
 | `server_memory_limit` | text | `"25%"` | — | Live buffer budget passed to a new local server as `--server-memory-limit` |
 | `open_browser` | boolean | `false` | — | Open the local server's web viewer in a browser on the robot PC |
 | `save` | path or `null` | `null` | — | Path to a `.rrd` file. Relative paths resolve from the directory of the viewer node file |

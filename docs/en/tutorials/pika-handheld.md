@@ -15,7 +15,7 @@ The recording keeps the raw values, so the same recording can be converted again
 
 `.roboloom/pika-handheld-mock/` has two mock Senses (`left_sense`, `right_sense`) and their fisheye cameras (`left_wrist`, `right_wrist`).
 
-`.roboloom/pika-handheld-mock/` is part of the roboloom repository, not of the installed package (`roboloom init` has only the `rakuda2` template), so the commands on this page run from the root of a checkout of the repository. In your own project, you can copy the directory from [the repository](https://github.com/tetsugo02/roboloom) into your `.roboloom/`; recording and conversion need the `record` extra ([Installation](../get-started/installation.md)). Its values are for mock mode only; do not reuse them on hardware.
+`.roboloom/pika-handheld-mock/` is part of the roboloom repository, not of the installed package (`roboloom init` ships the `rakuda2` and `piper-pika` templates, while `pika-handheld-mock` lives only in the repository), so the commands on this page run from the root of a checkout of the repository. In your own project, you can copy the directory from [the repository](https://github.com/tetsugo02/roboloom) into your `.roboloom/`; recording and conversion need the `record` extra ([Installation](../get-started/installation.md)). Its values are for mock mode only; do not reuse them on hardware.
 
 ```yaml
 trackers:  # one libsurvive context for both Senses

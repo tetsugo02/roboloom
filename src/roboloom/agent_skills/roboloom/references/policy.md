@@ -26,6 +26,9 @@ command_deadline_ms: 300
   `.roboloom/<robot>/` (so `.roboloom/rakuda2/my_policy.py` → `factory: my_policy:load`,
   no `PYTHONPATH`). An installed module of the same name wins. The
   project root, `src/` and the working directory are not searched.
+- Write paths in `kwargs` as absolute paths (`$PWD/...` in a shell): the dataflow runs in a
+  temporary directory, so a relative path is not found. Only a policy with `backend: server`
+  sees them from the directory its server was started in.
 - In the Rakuda2 template the option `policy` removes the leader and joint controller,
   adds `controllers.policy`, makes DIGIT optional, conflicts with `gravity`, and records to
   `-eval`. `roboloom infer` enables it; `--policy` / `--policy-kwargs` override the YAML;
@@ -229,19 +232,21 @@ def load(checkpoint: str) -> MyPolicy:
 
 ```bash
 uv run roboloom infer --seconds 30 --policy my_lab.policies:load \
-  --policy-kwargs '{"checkpoint": "outputs/act/last"}' --task "pick up the cup"
+  --policy-kwargs "{\"checkpoint\": \"$PWD/outputs/act/last\"}" --task "pick up the cup"
 # or everything in the project's configs/roboloom/cup.yaml (configuration.md):
 uv run roboloom infer --experiment cup
 ```
 
 ```python
+from pathlib import Path
+
 from roboloom import Session
 
 with Session.launch(
     "rakuda2",
     options=["policy"],
     policy="my_lab.policies:load",
-    policy_kwargs={"checkpoint": "outputs/act/last"},
+    policy_kwargs={"checkpoint": str(Path("outputs/act/last").resolve())},
 ) as s:
     s.wait_ready()
     for k in range(10):
@@ -324,7 +329,7 @@ Needs `uv add 'roboloom[policy]'` (+ `lerobot[diffusion]`, `lerobot[smolvla]`,
 ```yaml
 factory: roboloom.policy.lerobot:load
 kwargs:
-  path: outputs/train/act/checkpoints/last/pretrained_model   # or a Hub ID
+  path: /path/to/project/outputs/train/act/checkpoints/last/pretrained_model   # or a Hub ID
   device: auto      # cuda if available
   mode: step        # step (select_action; use action_horizon: 1) or chunk (ACT-like only)
   rename: {}        # {checkpoint feature: this config's feature}
@@ -345,7 +350,7 @@ uv run lerobot-train --dataset.repo_id=<repo_id> --dataset.root=<output from pro
   --trackio.enable=false --output_dir=outputs/train/act
 ```
 
-- Checkpoint: `<output_dir>/checkpoints/last/pretrained_model` → `path`; no `rename`
+- Checkpoint: `<output_dir>/checkpoints/last/pretrained_model` → `path` (absolute); no `rename`
   needed for the same configuration.
 - Path check on CPU in minutes: `--policy.device=cpu --steps=200 --batch_size=8`; offline:
   `--policy.pretrained_backbone_weights=null`.
@@ -353,7 +358,11 @@ uv run lerobot-train --dataset.repo_id=<repo_id> --dataset.root=<output from pro
 
 ## Local hooks (mock only)
 
-Use `roboloom.hooks` for per-action-period extensions. A policy may optionally return
+Use a hook of the policy node (`hooks:` in the policy controller's YAML) to check or change
+the policy's commands in every action period, with a `step`. To act at the start, end, save or
+discard of every episode, in collection too, or to refuse a start, use an
+[episode hook](recording.md#episode-hooks-mock-only) instead (`hooks:` in `config.yaml`).
+A policy may optionally return
 `Sequence[Hook]` from `hooks()`, called after `bind`. A standalone hook factory works
 with LeRobot/replay too. Writing policy contributions require this explicit claim:
 
@@ -367,7 +376,7 @@ hooks:
 from roboloom.hooks import Hook, HookSpec, Requirements, StepContext, EpisodeEnded
 
 
-class SessionHook(Hook):
+class GripperHook(Hook):
     def requirements(self) -> Requirements:
         return Requirements(
             observe=(
@@ -399,12 +408,12 @@ class SessionHook(Hook):
   gripper-not-in-hold guards and NaN embedding from adapters. Keep shape/finite and
   outside-writes entries unchanged. Interpolation, max_speed and FollowerSafety follow.
 - Steps run locally and synchronously during episodes, once per queued action (policy)
-  or after pickup/alignment (policy teleop), never on the pchip lookahead. Plain joint
-  controllers have no enabled hooks. `ctx.names` is the follower slice during teleop.
+  or after pickup/alignment (policy teleop), never on the pchip lookahead. `hooks:`
+  of any other controller is refused. `ctx.names` is the follower slice during teleop.
 - Observations are lazy, declared keys only, read-only arrays. Undeclared keys raise
   KeyError mentioning observe. No full image frame is built just because a hook exists.
 - Error policies: fail (writing default), hold (only written entries), pass (observe-only
-  default). Budget defaults to `500 / rate_hz` ms, using the input period for teleop;
+  default). Budget defaults to `500 / rate_hz` ms (teleop: half the measured input period);
   overruns count/warn only. V1 has no fallback or on_overrun. API = 1; newer refused.
 - Each hook has one ordered event worker; its methods never overlap. Start barrier
   waits 60 s, ControlChanged/PolicyRestarted barriers up to budget_ms * 10 (by default
@@ -423,8 +432,8 @@ class SessionHook(Hook):
 - Remote capabilities protocol 2 forwards lifecycle events only through RemoteEvents
   under the inference call lock. A handler that raises on the server is logged in the
   server's terminal, not counted in `hook_errors`. Server step_hooks refuse connect: local factory or
-  backend: process. Older servers have no events. from: policy + writes + server is
-  refused at config load.
+  backend: process. Older servers have no events. from: policy with writes, record
+  or requests + server is refused at config load.
 - Record `action.filtered` only for YAML writing claims; see [recording](recording.md).
 - `ctx.notify(text, level="info"|"warn"|"error")` shows the operator a line (screen, `--plain`,
   and the bell when it is on); no permission needed. `ctx.request("teleop"|"stop", reason)`

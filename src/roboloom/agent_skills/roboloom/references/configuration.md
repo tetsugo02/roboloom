@@ -164,18 +164,19 @@ is a path).
 ```yaml
 help: evaluation of the drawer policy
 robot: rakuda2                      # .roboloom/rakuda2; a robot on the command line wins
-options: [policy, digit]            # launch options
+options: [policy_teleop, digit]     # launch options; `policy` alone has no inputs.leader
 dataset: {root: data/roboloom/drawer, repo_id: local/rakuda2-drawer}  # optional
 nodes:
   controllers.policy:               # mapping: laid over the node's settings (as extends)
     factory: my_lab.policies:load
-    kwargs: {checkpoint: outputs/drawer/last.ckpt}
+    kwargs: {checkpoint: /path/to/project/outputs/drawer/last.ckpt}  # absolute
     rate_hz: 10
+    action_horizon: 8
   inputs.leader: nodes/leader_fixed_head.yaml   # text: another node file of the robot
 task: open the drawer               # --task
 steps: 200                          # --steps (infer; or seconds: 40)
 episodes: 10                        # --episodes
-home: true                          # --home; use a name for --home NAME
+home: true                          # --home; needs `home:` in the policy's settings; a name for --home NAME
 confirm: true                       # --confirm (mock only)
 fields: {object: cup}               # in the record of every episode (mock only)
 field_choices: {cause: [slip, drop]}  # asked for at each save (mock only)
@@ -210,7 +211,7 @@ episodes. The status banner shows episode progress.
 extends: drawer.yaml                          # an experiment file in the same directory
 without: [controllers.policy.action_horizon]  # optional: keys of the base to drop
 nodes:
-  controllers.policy: {kwargs: {checkpoint: outputs/drawer/step_20000.ckpt}}
+  controllers.policy: {kwargs: {checkpoint: /path/to/project/outputs/drawer/step_20000.ckpt}}
 ```
 
 `nodes` and `dataset` merge key by key (plain lists as a whole, a node file's name replaces
@@ -334,7 +335,7 @@ most 16, needs name; adds dataset columns), requests (`teleop`, `stop`: what the
 the session for; `teleop` needs `teleop:` and is refused with `teleop_sync`). Policy slots occur at most once.
 Factory/policy-declared writes must fit the YAML claim. Writing policy hooks without a
 slot refuse load with the exact two YAML lines to add. sources: [teleop] requires teleop:.
-from: policy with writes or requests + backend: server is refused before connecting.
+from: policy with writes, record or requests + backend: server is refused before connecting.
 
 ## Episode hooks (mock only)
 

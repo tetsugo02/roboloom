@@ -104,11 +104,11 @@ For the initial setup, set the repository's **Settings → Pages → Build and d
 
 ## Adding a follower { #adding-a-follower }
 
-A follower model (a `Follower` subclass) must declare its safety traits, `safety_traits` (or `declared_traits()` when they depend on the configuration). A class without them raises TypeError on import. The values are explained in "Behaviour without torque and when left alone" in [Configuration](../reference/configuration/index.md). Declare what has not been established as `unknown`. Input models that run control laws (`JointInput` subclasses) declare `safety_traits` too. An arm driven by poses (`pose_ik`) returns its URDF chain from `kinematics()` (a `KinematicSpec`: the URDF, base, tip and joints).
+A follower model (a `Follower` subclass) must declare its safety traits, `safety_traits` (or `declared_traits()` when they depend on the configuration). A class without them raises TypeError on import. The values are explained in [Behaviour without torque and when left alone](../reference/configuration/followers.md#torque-off-and-unattended). Declare `unattended` as `unknown` when it has not been established. `torque_off` has no `unknown` (one of `falls`, `stays`, `lets_go`): when it has not been established, declare the worse case, `falls` for an arm and `lets_go` for a gripper. Input models that run control laws (`JointInput` subclasses) declare `safety_traits` too. An arm driven by poses (`pose_ik`) returns its URDF chain from `kinematics()` (a `KinematicSpec`: the URDF, base, tip and joints).
 
 ### From your own package, without changing roboloom { #own-types }
 
-A robot, input device, sensor, controller or estimator roboloom does not ship can stay in your own code.
+A robot, input device, sensor, controller or estimator roboloom does not ship can stay in your own code. The attributes and methods of a sensor, an input device and a controller are listed, with working examples, in [What a class of your own needs](own-classes.md).
 
 - Write the class as `module:Class` in the node YAML's `type`. It is imported from the installed packages first, then from the robot's directory (`.roboloom/<robot>/`).
 - Every node runs as a process of its own and loads the configuration again. That is why a class is named by reference (`module:Class`): registering it in a registry inside one process is not seen by the other nodes.
@@ -141,7 +141,7 @@ uv run roboloom init lab_arm --template path/to/template    # a directory
 uv run roboloom init lab_arm --update                       # after the template changed
 ```
 
-`examples/own_robot/` in the repository is the smallest working example (the follower class `my_arm.py`, a configuration in which a policy holds the pose, a mock bus).
+`examples/own_robot/` in the repository is the smallest working example (the follower class `my_arm.py`, a configuration in which a policy holds the pose, a mock bus). `examples/own_sensor/` is the one for a sensor, `examples/own_controller/` the one for a controller and an input device ([working examples](own-classes.md#examples)).
 
 ```bash
 uv run roboloom init lab_arm --template examples/own_robot

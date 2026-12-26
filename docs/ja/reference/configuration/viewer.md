@@ -29,8 +29,8 @@
 | `port` | 整数（1〜65535）か `null` | `null` | — | 外部または local server の gRPC port．local server は null のとき `9876` を使う．`serve: false` で `port` を設定する場合は `ip` が必要 |
 | `web_port` | 整数（1〜65535） | `9090` | — | local server の web viewer が使う HTTP port |
 | `bind` | 文字列 | `"0.0.0.0"` | — | 新しく起動する local server の待ち受け address．node は `127.0.0.1` に接続するため，IPv4 loopback 接続を受け付ける address が必要 |
-| `public_host` | 文字列か `null` | `null` | 共有 URL 内の両方の address に使う host 名または IP．null のときは robot 側 PC の host 名を使う．待ち受け address は `bind` で決まる |
-| `cors_allow_origins` | 空でない文字列のリスト | `[]` | 新しく起動する local server で許可する追加の CORS origin pattern．例は `https://*.example.org`．共有 URL の origin も完全一致で Rerun に渡す |
+| `public_host` | 文字列か `null` | `null` | — | 共有 URL 内の両方の address に使う host 名または IP．null のときは robot 側 PC の host 名を使う．待ち受け address は `bind` で決まる |
+| `cors_allow_origins` | 空でない文字列のリスト | `[]` | — | 新しく起動する local server で許可する追加の CORS origin pattern．例は `https://*.example.org`．共有 URL の origin も完全一致で Rerun に渡す |
 | `server_memory_limit` | 文字列 | `"25%"` | — | 新しく起動する local server に `--server-memory-limit` で渡す live buffer の memory 上限 |
 | `open_browser` | 真偽値 | `false` | — | robot 側 PC の browser で local server の web viewer を開く |
 | `save` | path か `null` | `null` | — | `.rrd` file への path．相対 path は viewer node file の directory を基準に解決する |

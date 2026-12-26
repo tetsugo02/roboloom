@@ -63,6 +63,7 @@
 | PiPER, Pika (Gripper, Sense, wrist cameras), web camera, audio | <span class="status status--dev">In development</span> |
 | Force feedback (`feedback`), estimators (`estimators`) | <span class="status status--mock">Mock only</span> (paused) |
 | Bilateral control design, stage 6 onward | <span class="status status--design">Design only</span> (paused) |
+
 | Detail | Description |
 | --- | --- |
 | — | Implemented features not listed above count as <span class="status status--mock">Mock only</span>. |

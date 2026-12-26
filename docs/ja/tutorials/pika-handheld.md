@@ -15,7 +15,7 @@
 
 `.roboloom/pika-handheld-mock/` は，模擬のSense 2台（`left_sense`，`right_sense`）と，その魚眼camera（`left_wrist`，`right_wrist`）の構成です．
 
-`.roboloom/pika-handheld-mock/` はroboloomのrepositoryにあり，installしたpackageには入っていません（`roboloom init` のtemplateは `rakuda2` だけです）．このページのcommandは，cloneしたrepositoryのrootで実行します．自分のprojectでは，[repository](https://github.com/tetsugo02/roboloom) からこのdirectoryを自分の `.roboloom/` にコピーして使えます．記録と変換には `record` extraが要ります（[Installation](../get-started/installation.md)）．値は模擬のためのものなので，実機に使い回さないでください．
+`.roboloom/pika-handheld-mock/` はroboloomのrepositoryにあり，installしたpackageには入っていません（`roboloom init` が同梱するのは `rakuda2` と `piper-pika` のtemplateで，`pika-handheld-mock` はrepositoryだけにあります）．このページのcommandは，cloneしたrepositoryのrootで実行します．自分のprojectでは，[repository](https://github.com/tetsugo02/roboloom) からこのdirectoryを自分の `.roboloom/` にコピーして使えます．記録と変換には `record` extraが要ります（[Installation](../get-started/installation.md)）．値は模擬のためのものなので，実機に使い回さないでください．
 
 ```yaml
 trackers:  # 両方のSenseで1つのlibsurviveのcontext

@@ -5,12 +5,14 @@
 ```bash
 uv run roboloom init rakuda2              # .roboloom/rakuda2/ and .roboloom/.gitignore
 uv run roboloom init rakuda2 --root path  # another root (default .roboloom)
+uv run roboloom init piper-pika           # PiPER + Pika (in development, mock only)
 ```
 
-Python: `roboloom.init_project("rakuda2", root=".roboloom")`. Only `rakuda2` has a
-template today. `init` refuses when the directory exists and changes nothing. It opens no
-device. Other robots (PiPER, Pika) have no template: write their configuration by hand
-(see [robots/piper-pika.md](robots/piper-pika.md)).
+Python: `roboloom.init_project("rakuda2", root=".roboloom")`. The package has two
+templates, `rakuda2` and `piper-pika` ([robots/piper-pika.md](robots/piper-pika.md)). `init`
+refuses when the directory exists and changes nothing. It opens no device. For a robot of
+the user's own, pass its template: `--template <package or directory>`
+([extending.md](extending.md)).
 
 ## Layout of `.roboloom/rakuda2/`
 

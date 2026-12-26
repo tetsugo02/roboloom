@@ -312,7 +312,13 @@ def run_session_node(
         def event(node):
             return next(ev_iter)
 
-    monkeypatch.setattr(runtime, "_event", event)
+    turns = iter(range(10_000))  # a node that does not end has to fail, not to hang
+
+    def limited(node):
+        next(turns)
+        return event(node)
+
+    monkeypatch.setattr(runtime, "_event", limited)
     monkeypatch.setattr("builtins.open", keep)
 
     class _Node:

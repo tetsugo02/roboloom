@@ -33,7 +33,8 @@ override-dependencies = [
 | `piper` | piper_sdk 0.6, pinocchio (`pin`) | PiPER follower and `pose_ik` (in development) |
 | `pika` | pysurvive | Pika Sense tracking (in development); cameras and serial use core dependencies |
 | `record` | `lerobot[dataset]>=0.6.1,<0.8`, pillow | saving episodes, including [background saving](recording.md#background-saving) (mock only) |
-| `hardware` | pyrealsense2, sounddevice | RealSense, microphone |
+| `hardware` | pyrealsense2, sounddevice | RealSense, microphone as `pcm_mono` |
+| `audio` | sounddevice, librosa | microphone as `pcm_mono` or `mel_mono` (in development; not verified with a real one) |
 | `digit` | digit-interface 0.2.1 (fork wheel, opencv-python-headless) | DIGIT |
 | `ik` | pinocchio (`pin>=4,<5`) | standalone IK without the PiPER SDK; also included in `piper` |
 | `viz` | `lerobot[viz]>=0.6.1,<0.8` (`rerun-sdk`, `foxglove-sdk`) | live view in Rerun (`viewer` option / `viewer:` key; mock only; off needs no Rerun) |

@@ -162,16 +162,22 @@ def _session(
     the session node refuses the commands `refused`."""
     session = make_fake_session(tmp_path, cfg=parse_config(home_tree(tmp_path)))
     clock = FakeClock()
+    turns = iter(range(200))
 
-    def sleep(seconds):  # a wait without an end has to fail, not to fill the memory
+    # a wait without an end has to fail, not to fill the memory
+    def sleep(seconds):
         clock.sleep(seconds)
         assert clock.now < 110
+
+    def monotonic_ns():
+        next(turns)
+        return int(clock.now * S)
 
     monkeypatch.setattr(
         "roboloom.runtime.session.time",
         SimpleNamespace(
             monotonic=clock,
-            monotonic_ns=lambda: int(clock.now * S),
+            monotonic_ns=monotonic_ns,
             sleep=sleep,
         ),
     )

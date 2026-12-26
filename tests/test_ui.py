@@ -234,7 +234,7 @@ def test_plain_infer_without_a_task_says_that_nothing_is_saved(
     session = make_fake_session(tmp_path, close=Mock())
     monkeypatch.setattr(Session, "launch", Mock(return_value=session))
     monkeypatch.setattr(session, "wait_ready", Mock())
-    run = Mock(side_effect=lambda name, *_, **__: EpisodeResult(name, False, 2))
+    run = Mock(side_effect=[EpisodeResult(task, False, 2)] * 2)
     monkeypatch.setattr(session, "record", run)
     plan = LaunchPlan(mode="infer", task=task, seconds=1, episodes=2)
     _start(Namespace(), session.cfg, plan, live=False, reselect=False)

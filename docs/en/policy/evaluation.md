@@ -71,8 +71,8 @@ episode  result      frames  policy  task             fields      note
       -  aborted        132  B       pick up the cup  object=mug  estop: follower is ESTOP
 
 policies:
-  A  my_lab.policies:load  checkpoint=outputs/act/050000
-  B  my_lab.policies:load  checkpoint=outputs/act/100000
+  A  my_lab.policies:load  checkpoint=/data/act/050000
+  B  my_lab.policies:load  checkpoint=/data/act/100000
 
 all runs: success 2/3 (67%), 2/4 (50%) counting 1 aborted, 1 unlabelled
 
@@ -198,10 +198,10 @@ The result is a `PolicyCheck` ([Python API: policy](../reference/python-api/poli
 ```bash
 uv run roboloom infer rakuda2 --seconds 20 --home --task replay \
     --policy roboloom.policy.replay:load \
-    --policy-kwargs '{"path": ".roboloom/rakuda2/datasets/rakuda2", "episode": 0}'
+    --policy-kwargs "{\"path\": \"$PWD/.roboloom/rakuda2/datasets/rakuda2\", \"episode\": 0}"
 ```
 
-- `path` is a recorded dataset or a `.npy` file `[T, n]` of actions (to check the joint order and units of data from another tool). `stride: k` takes every k-th row (`rate_hz` must be `dataset_fps / k`); `horizon` is the chunk length.
+- `path` is a recorded dataset or a `.npy` file `[T, n]` of actions (to check the joint order and units of data from another tool). Give it as an absolute path ([Configuration](run.md#configuration)). `stride: k` takes every k-th row (`rate_hz` must be `dataset_fps / k`); `horizon` is the chunk length.
 - The dataset's action names and rate are checked against the configuration at load.
 - It cannot be combined with `inference: async` (refused at load): a replay returns its rows in order whatever is observed, so replacing the queued actions would skip recorded rows.
-- Move the robot to the episode's first pose before starting ([home](run.md#home)), and keep `max_speed` low on the first try. After the last action the followers stay there.
+- Move the robot to the episode's first pose before starting ([home](run.md#home); `--home` needs `home:` in `nodes/policy.yaml`), and keep `max_speed` low on the first try. After the last action the followers stay there.
