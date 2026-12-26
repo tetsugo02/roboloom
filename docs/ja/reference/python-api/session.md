@@ -269,7 +269,8 @@ CLIでの指定は [CLI のsensor選択](../cli.md#sensor-selection) に，規�
   - ただし，方策やsensorが遅いと，制御の周期も遅れます．
 - 実機の Rakuda-2 は，`Session` で動かします．
   - motorを制御する leader（triggerのばね，重力補償）を使う設定では，`from_yaml` を拒否します．
-  - 方策の controller を使う設定でも，`from_yaml` を拒否します．
+  - 方策の controller や，timerで動くかsensorを読む[自分のcontroller](../../contribution/index.md#own-controllers)を使う設定でも，`from_yaml` を拒否します．
+  - [ほかのnodeから計算するsensor](../../sensors/index.md#derived)がある設定も拒否します．`sensors` にそのsensorの読み取り関数を渡せば使えます．
 - `InProcessSession.from_yaml(path, *, options=None, mock=None, sensors=None, dataset=None)` の `options`・`mock` は `load_config` と同じ意味です．
 
 deviceやrepository内のsample fileを使わない模擬例です．`record` extraが必要です．この例の関節範囲・速度を実機へ流用しないでください．

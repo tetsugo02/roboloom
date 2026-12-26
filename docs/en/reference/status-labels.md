@@ -22,6 +22,7 @@
 | [`pickup_blend_s`](configuration/controllers.md#joint) | <span class="status status--mock">Mock only</span> |
 | [`teleop_sync`](../policy/intervention.md#teleop-sync) | <span class="status status--mock">Mock only</span> |
 | Rakuda2 teleoperated collection | <span class="status status--verified">Hardware-verified</span> |
+| [Using only some of the Rakuda2 joints](../robots/rakuda2/index.md#joint-subset) (`joints`, `unused`) | <span class="status status--mock">Mock only</span> |
 | Gravity compensation | <span class="status status--verified">Hardware-verified</span> |
 | Collection with DIGIT | <span class="status status--verified">Hardware-verified</span> |
 | [DIGIT row-seam recovery](../sensors/digit.md#row-seam) (`seam_check`, `recover_after`, `warmup_frames`) | <span class="status status--mock">Mock only</span> |

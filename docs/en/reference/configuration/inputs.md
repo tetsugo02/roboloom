@@ -18,6 +18,7 @@ The Rakuda2 leader arm (Rakuda-mini). Its joint names and unit (`dynamixel_count
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `port` | text | required | — | Port of the U2D2 (`/dev/serial/by-id/...`) |
+| `joints` | list of joint names | all 17 | — | The joints to use, in the robot's order ([Using only some of the joints](../../robots/rakuda2/index.md#joint-subset)). `motor_ids` and `control` then cover only these. The start is refused while another joint has torque; the leader never holds one <span class="status status--mock">Mock only</span> |
 | `motor_ids` | list of integers | required | — | Motor IDs in joint order; the same fixed order as the [Rakuda2 follower](followers.md#rakuda2-follower) |
 | `registers` | mapping | required | — | EEPROM values checked at startup; the same entries as the [Rakuda2 follower](followers.md#rakuda2-follower) |
 | `control` | list | — | — | Control laws per joint group ([control](control.md)); without it the arm is only read |

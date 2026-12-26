@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 
+from ...core.checks import names
 from ...drivers.dynamixel_table import model_by_name
 from ...drivers.mock import MockBus
 from ..base import JointBus
@@ -74,15 +75,50 @@ ARM_TIP = {"right_arm": "gripper_right_dof", "left_arm": "gripper_left_dof"}
 ARM_BASE = "torso_yaw_dof"
 
 
-def check_motor_ids(cfg: dict, name: str) -> None:
-    if cfg.get("motor_ids") != list(MOTOR_IDS):
+def used_joints(cfg: dict, name: str) -> tuple[str, ...]:
+    """The joints a node uses: its `joints:`, in the robot's order; all 17 without it."""
+    if cfg.get("joints") is None:
+        return JOINTS
+    used = names(cfg["joints"], f"{name}.joints")
+    if unknown := [j for j in used if j not in JOINTS]:
         raise ValueError(
-            f"{name}: Rakuda2 motor IDs/order must match explicit canonical mapping"
+            f"{name}.joints: Rakuda2 has no {', '.join(unknown)}; its joints are "
+            f"{', '.join(JOINTS)}"
+        )
+    ordered = tuple(j for j in JOINTS if j in used)
+    if used != ordered:
+        raise ValueError(
+            f"{name}.joints: write them in the robot's order: {', '.join(ordered)}"
+        )
+    return used
+
+
+def left_out_joints(cfg: dict, name: str) -> tuple[str, ...]:
+    """The joints of the robot that the node's `joints:` does not name."""
+    used = used_joints(cfg, name)
+    return tuple(j for j in JOINTS if j not in used)
+
+
+def leave_out_hint(cfg: dict) -> str:
+    """For a list that is too short: how to use only some of the joints."""
+    if cfg.get("joints") is not None:
+        return ""
+    return "; to use only some of the 17 joints, name them in `joints`"
+
+
+def check_motor_ids(cfg: dict, name: str) -> None:
+    used = used_joints(cfg, name)
+    ids = [MOTOR_IDS[JOINTS.index(j)] for j in used]
+    if cfg.get("motor_ids") != ids:
+        raise ValueError(
+            f"{name}: Rakuda2 motor IDs/order must match explicit canonical mapping "
+            f"{ids}{leave_out_hint(cfg)}"
         )
 
 
 def expected_registers(cfg: dict, name: str) -> dict[str, dict[str, float]]:
-    """`registers: {operating_mode: {default: 3, r_arm_grip: 5}, ...}` -> per-joint values.
+    """`registers: {operating_mode: {default: 3, r_arm_grip: 5}, ...}` -> per-joint values
+    of all 17 motors, also of those `joints:` leaves out: they are checked too.
 
     With a `control` section, Operating Mode follows from the laws; listed values must agree.
     """
@@ -108,7 +144,8 @@ def expected_registers(cfg: dict, name: str) -> dict[str, dict[str, float]]:
     if has_control:
         from ...control.device import expected_modes, parse_groups
 
-        derived = expected_modes(parse_groups(cfg["control"], JOINTS, name))
+        joints = used_joints(cfg, name)
+        derived = expected_modes(parse_groups(cfg["control"], joints, name))
         clash = [
             j
             for j, v in out.get("operating_mode", {}).items()
@@ -125,7 +162,7 @@ def expected_registers(cfg: dict, name: str) -> dict[str, dict[str, float]]:
 def mock_modes(cfg: dict, name: str) -> list[int]:
     """Operating modes a commissioned robot would report, for the mock bus."""
     modes = expected_registers(cfg, name).get("operating_mode", {})
-    return [int(modes.get(j, 3)) for j in JOINTS]
+    return [int(modes.get(j, 3)) for j in used_joints(cfg, name)]
 
 
 def open_rakuda_bus(
@@ -136,10 +173,19 @@ def open_rakuda_bus(
     name: str,
     limits: list[dict] | None = None,
 ) -> JointBus:
-    """Open the bus and refuse to continue when the motors' EEPROM differs from `cfg.registers`."""
+    """Open the bus and refuse to continue when the motors' EEPROM differs from `cfg.registers`.
+
+    The bus has the joints of `used_joints`. All 17 motors are checked first. What the
+    others then do is the node's `unused:`: with `hold` they stay on the bus and are held
+    (`HeldJointsBus`); otherwise (a leader always) they must be without torque already,
+    and nothing is ever written to them.
+    """
+    used, left_out = used_joints(cfg, name), left_out_joints(cfg, name)
+    hold = bool(left_out) and cfg.get("unused") == "hold"
     if mock:
-        return MockBus(dimension=len(JOINTS), modes=mock_modes(cfg, name))
+        return MockBus(dimension=len(used), modes=mock_modes(cfg, name))
     from ...drivers.dynamixel import DynamixelBus, latency_timer_ms, verify
+    from .held import HeldJointsBus, check_limp, not_holdable
 
     latency = latency_timer_ms(port)
     if latency is not None and latency > 1:
@@ -149,11 +195,28 @@ def open_rakuda_bus(
         )
     bus = DynamixelBus(port, list(MOTOR_IDS), [model_by_name(m) for m in models])
     try:
-        problems = verify(bus, list(JOINTS), expected_registers(cfg, name), limits)
+        by_name = {limit["name"]: limit for limit in limits or []}
+        problems = verify(
+            bus,
+            list(JOINTS),
+            expected_registers(cfg, name),
+            None if limits is None else [by_name.get(j) for j in JOINTS],
+        )
+        if hold:
+            problems += not_holdable(bus, JOINTS, left_out)
         if problems:
             raise RuntimeError(
                 f"{name}: motor configuration differs from {name} YAML:\n  "
                 + "\n  ".join(problems)
+            )
+        if left_out and not hold:
+            check_limp(bus, JOINTS, left_out, name, can_hold="unused" in cfg)
+            bus.close()  # the others are never addressed again
+            at = [JOINTS.index(j) for j in used]
+            bus = DynamixelBus(
+                port,
+                [MOTOR_IDS[i] for i in at],
+                [model_by_name(models[i]) for i in at],
             )
         bus.set_bus_watchdog(cfg.get("bus_watchdog_ms"))
         if not bus.use_fast_read():
@@ -161,4 +224,4 @@ def open_rakuda_bus(
     except BaseException:
         bus.close()
         raise
-    return bus
+    return HeldJointsBus(bus, JOINTS, used, name) if hold else bus

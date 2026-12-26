@@ -19,6 +19,7 @@
 | `observation.images.<sensor>` | `video` or `image` | (height, width, 3) | a camera or tactile image sensor (RealSense, DIGIT, ...) | RGB image. The dtype is the sensor's `storage` (default `video`; `image` is <span class="status status--mock">Mock only</span>). `names` are `height`, `width`, `channels` |
 | `observation.audio.<sensor>` <span class="status status--dev">In development</span> | int16 | (`sample_rate` / `dataset_fps`,) | `type: pcm_mono` | One row of PCM |
 | `observation.audio.<sensor>` <span class="status status--dev">In development</span> | float32 | (`n_mels`, 1 + `sample_rate`·`window_seconds` // `hop_length`) | `type: mel_mono` | Log mel power of the last `window_seconds` (low frequencies first) |
+| what its `features()` returns <span class="status status--mock">Mock only</span> | as declared | as declared | a sensor class of your own, such as [one computed from other nodes](../sensors/index.md#derived) | The class's own values |
 | `observation.effort_ext` <span class="status status--mock">Mock only</span> | float32 | (estimated joints,) | an estimator with `record: true` | External effort (the estimator's residual, negated), in the estimator's unit. `names` are `<follower>.<joint>` |
 | `observation.effort_ext.valid` <span class="status status--mock">Mock only</span> | float32 | (number of estimators,) | an estimator with `record: true` | 1 when that estimator's estimate is valid |
 | `observation.contact` <span class="status status--mock">Mock only</span> | float32 | (number of estimators,) | an estimator with `record: true` | 1 when it detects contact |
@@ -40,7 +41,7 @@
 | `action.valid` | float32 | (1,) | there are followers | 1 when every follower sent a command in the row |
 | `action.clamped` | float32 | (1,) | there are followers | 1 when a limit cut down any follower's command |
 | `action.intervention` | float32 | (1,) | the policy has `teleop:` (option `policy_teleop`) | 1 for teleop commands from pickup onward. The automatic [sync hold](../policy/intervention.md#teleop-sync) carries 0 <span class="status status--mock">Mock only</span> |
-| `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | a policy YAML `hooks:` entry has nonempty `writes` (factory or `from: policy`) | 1 if any valid command in any follower’s row interval was changed by a hook, before speed/safety limits; OR over all commands, including policy teleop. No column without writing claims |
+| `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | a `hooks:` entry in the YAML of a policy controller, or of a subclass of it (`type: module:Class`), has nonempty `writes` (factory or `from: policy`) | 1 if any valid command in any follower’s row interval was changed by a hook, before speed/safety limits; OR over all commands, including policy teleop. No column without writing claims. Datasets recorded with a subclass by v0.2.4 or older lack it, so record on into a new dataset |
 
 ## Metadata { #meta }
 

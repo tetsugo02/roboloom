@@ -19,6 +19,7 @@ Camera access alone needs no extra and does not use pysurvive. D405 RGB still ne
 | `opencv_rgb` | USB / built-in webcam, Linux/macOS/Windows driver | Mock only; hardware unverified | `observation.images.<name>` |
 | `v4l2_rgb` | UVC camera via V4L2/OpenCV (Pika wrist fisheye) | In development, mock only | `observation.images.<name>` |
 | `pcm_mono` | Microphone via `sounddevice` | Hardware unverified | `observation.audio.<name>` (int16) |
+| `module:Class` | None: [computed from other nodes](#computed-from-other-nodes) | Mock only | the class's `features()` |
 
 Common rules:
 
@@ -145,6 +146,71 @@ channels: 1            # required, must be 1
 - Records one int16 chunk of `sample_rate / dataset_fps` samples per frame (no `fps`
   key; the rate is `dataset_fps`). Missing samples are zero-padded.
 - Documented PCM/mel capture is verified with synthetic and mock data; physical microphones remain unverified.
+
+## Computed from other nodes
+
+`DerivedSensor` (Mock only) opens no device: it computes a value from the newest samples of
+the nodes in `inputs`, so the dataset, the policy (`observe`) and the viewer share one
+definition. Use it instead of repeating the computation in a policy and in a script that
+converts the recording. A change to one source alone needs only a subclass of its sensor
+(override `features()` and `frame()`).
+
+```yaml
+# nodes/grip_touch.yaml; in config.yaml `sensors:` or an option's `set:` (with `dataset:`)
+type: my_sensors:GripTouch     # .roboloom/<robot>/my_sensors.py, or an installed module
+fps: 30                        # required; computes at most this often
+inputs: [follower, digit_left, digit_right]   # required
+```
+
+```python
+import numpy as np
+
+from roboloom.sensors.derived import DerivedSensor
+
+
+class GripTouch(DerivedSensor):
+    """The gripper's position and how much the two touch images differ."""
+
+    def compute(self, inputs):  # the newest message of each input, by node name
+        grip = self.sources["follower"].joint_names.index("r_arm_grip")
+        position = inputs["follower"].payload["positions"][grip]
+        left = inputs["digit_left"].payload["image"].astype(np.float32)
+        right = inputs["digit_right"].payload["image"].astype(np.float32)
+        return np.array([position, np.abs(left - right).mean()], np.float32)
+
+    def encode(self, sample):  # what the node sends
+        return {"value": sample.value}
+
+    def features(self, dataset_fps):  # the columns of the dataset
+        return {
+            f"observation.{self.name}": {
+                "dtype": "float32",
+                "shape": (2,),
+                "names": ["grip", "touch_difference"],
+            }
+        }
+
+    def frame(self, msg, dataset_fps):  # one row; msg is None before the first sample
+        value = msg.payload["value"] if msg else np.zeros(2, np.float32)
+        return {f"observation.{self.name}": value}
+```
+
+- `inputs[name]` is the `Envelope` the node published: `payload["positions"]` (follower, joint
+  leader), `position`/`quaternion`/`gripper`/`tracking` (pose input; while `tracking` is
+  false the pose is the last one seen with a new capture time: return `None`), `image` (HWC
+  uint8 RGB).
+  `self.sources[name]` is the configured node (`joint_names`, `unit`, `kinematics()`), also
+  usable in `features`.
+- `compute` is called once every input has sent something and one of them is new; `None`
+  sends nothing; an exception stops the node.
+- `t_capture_ns` is that of the oldest input, so a value computed from an input that stopped
+  turns `valid` 0 and `stale_observation` after `max_age_ms.<name>`. Set that to the longest
+  one of the inputs plus one period of this sensor or more.
+- Status: `age_ms` is the age of the oldest input, `waiting_for` the inputs still silent.
+- Refused at load: `inputs` naming the sensor itself, another derived sensor, a controller,
+  or a node not in use (left out by `--sensors`, removed by an option).
+- Extra YAML keys: `keys = (*DerivedSensor.keys, "joint")`.
+- Model-specific normalization and resizing stay in the policy.
 
 New sensor types: [extending.md](extending.md); in-process readers:
 [in-process.md](in-process.md).

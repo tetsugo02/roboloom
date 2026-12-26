@@ -38,7 +38,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | `max_speed_counts_per_s was renamed` | Old controller key | `max_speed` in the follower's unit/s (policy: `{follower: ...}`) |
 | `unsupported follower type 'x'; expected one of ...` (also `input`, `sensor`, `controller`) | `type:` not registered in roboloom | Use a listed type; new types are added upstream ([extending.md](extending.md)) |
 | `duplicate port or sensor ID` | Two nodes name the same port/serial | Each device belongs to one node |
-| `Rakuda2 motor IDs/order must match explicit canonical mapping` | `motor_ids` edited | Restore the template's list |
+| `Rakuda2 motor IDs/order must match explicit canonical mapping` / `follower.limits needs 17 explicit bounds` | A list of the 17 joints was edited or shortened | Restore the template's list; to use only some joints, name them in `joints` ([robots/rakuda2.md](robots/rakuda2.md)) |
+| `follower.unused: ... say what they do: hold ... or torque_off` | `joints` leaves joints out | Ask the user which; it decides whether an arm is stiff or hangs |
 | `is not validated on hardware; set allow_unvalidated: true to override` | Hardware run of an unvalidated control law (`impedance`) | Do not set the flag; use a validated law |
 | `needs registers.current_limit <= N mA` / `goal_current_mA ... exceeds registers.current_limit` / `current-mode law X needs bus_watchdog_ms` | Current-mode safety preconditions | Tell the user; never raise currents. Current Limit is written by `roboloom commission` with the user present |
 | `no tuning file; run roboloom tune-gravity` / `not measured yet; run roboloom measure-travel` | Option `gravity` before its measurements | Do the measurement steps in order ([setup.md](setup.md)) with the user |
@@ -53,6 +54,8 @@ guessing a `SET_` value; or deleting a dataset. See [safety.md](safety.md).
 | --- | --- | --- |
 | `motor configuration differs from <node> YAML:` with `model A != expected B`, `unknown model number`, `<register> X != expected Y` | EEPROM/model differs from `registers` (new or replaced motor, wrong port) | Check the port with `roboloom probe`; then `roboloom commission <node>` with the user present (it shows the plan and asks). Never edit `registers` to match |
 | `software limits [a, b] outside EEPROM [lo, hi]` | Follower `limits` wider than EEPROM position limits | Narrow `limits` to the measured safe range, or commission; never widen EEPROM limits on your own |
+| `... still have torque, but` `` `joints` `` `leaves them out` | `unused: torque_off` (or a leader's `joints`) after a session that ended holding | The user supports the arms and runs once with all 17 joints and `release`, or cuts the motors' power; never switch torque off for them |
+| `cannot give torque: <joint> is at N but its motor kept the goal M` | `unused: hold`: a joint without torque, used or left out, lies outside its motor's EEPROM position limits | The user moves it by hand inside them, then starts again |
 | `operating modes differ; run` `` `roboloom commission` `` | Laws need another Operating Mode | `roboloom commission <node>` with the user present |
 | `cannot open Dynamixel bus <port>`, `missing motor N`, `Dynamixel sync read failed` | Wrong port, no power, cable, or another process holds the port | Quit other runs; check power and cable; `roboloom probe` (needs the bus free) |
 | `torque is on; another process may own this bus` / `torque is on; stop the dataflow first` | A setup step while a dataflow or another tool owns the bus | Quit the running dataflow first |

@@ -54,7 +54,7 @@ class FollowerView:
 
 class Controller(ABC):
     # False for controllers that do not follow one operator input (e.g. a policy); they get
-    # `source=None` and name what they read in `observes()`.
+    # `source=None`, name what they read in `observes()` and command in `update_timed()`.
     uses_input: ClassVar[bool] = True
     accepts_hooks: ClassVar[bool] = False
     # how many followers one controller of this type drives (None: any number)
@@ -62,6 +62,8 @@ class Controller(ABC):
     # True for a controller that must drive every follower, in configuration order (a
     # policy: its action is the recorded one, which joins them all)
     drives_all_followers: ClassVar[bool] = False
+    # how often the node calls `update_timed`: `rate_hz` of the YAML (None: no timer)
+    command_hz: float | None = None
     # The keys of its YAML this class reads; any other key is refused when the
     # configuration is loaded (a misspelled one would otherwise be ignored in silence).
     # A subclass that does not declare `keys` itself is not checked.
@@ -94,6 +96,9 @@ class Controller(ABC):
             cfg.get("command_deadline_ms"), f"{name}.command_deadline_ms"
         )
         self.publisher = Publisher(name)
+        timed = type(self).update_timed is not Controller.update_timed
+        if timed and not self.uses_input and "rate_hz" in cfg:
+            self.command_hz = positive(cfg["rate_hz"], f"{name}.rate_hz")
         # saved poses `home` moves the followers (and the leader) to, by follower
         self.homes: dict[str, HomeSpec] = {}
         # force feedback to the input (`feedback:`), for controllers that support it
@@ -161,6 +166,15 @@ class Controller(ABC):
         away from what the follower actually does.
         """
 
+    def update_timed(
+        self, views: Mapping[str, FollowerView], now_ns: int | None = None
+    ) -> dict[str, Envelope]:
+        """`update` for a controller that follows no input (`uses_input = False`): the
+        node calls it `rate_hz` times a second (its YAML), once every follower has
+        reported and while none is silent or latched. A tick missed in a stall is not
+        made up for, so step from each view's `target`, not by counting calls."""
+        return {}
+
     @abstractmethod
     def reset(self) -> None:
         """Require re-alignment before any further command (see the module docstring)."""
@@ -191,11 +205,19 @@ class Controller(ABC):
         return self.update(intent, views, now_ns)
 
     def observes(self) -> list[str]:
-        """Inputs and sensors whose samples this controller reads besides its input."""
+        """Inputs and sensors whose samples this controller reads besides its input;
+        the node passes the newest one of each to `observe`. A controller inside another
+        one (`nested`) gets none unless its owner observes them too and passes them on."""
         return []
 
+    def observe(self, name: str, msg: Envelope) -> None:
+        """Take a sample of `name`, one of `observes()`. It runs between the updates, on
+        the same thread: keep it short, and command from the update."""
+
     def status(self) -> dict:
-        """Why the controller is (not) commanding, for the operator screen. Override to add fields."""
+        """Why the controller is (not) commanding, for the operator screen. Override to
+        add fields. An episode starts only in the `state` `following`, `ready` or
+        `running`; a controller on a timer that gives none is `ready`."""
         return {}
 
 

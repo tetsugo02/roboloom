@@ -9,6 +9,7 @@ sensorは，cameraや触覚などの観測を取得するnodeです．recorder�
 | [音声](audio.md) | `mel_mono`，`pcm_mono` | mel spectrogram，PCM | <span class="status status--dev">開発中</span> |
 | [Pikaの手首camera](pika-cameras.md) | `v4l2_rgb`，`realsense_rgb` | 魚眼とD405のRGB画像 | <span class="status status--dev">開発中</span> |
 | [Web camera](webcam.md) | `opencv_rgb` | RGB camera画像 | <span class="status status--dev">開発中</span> |
+| [ほかのnodeからの計算](#derived) | `module:Class` | 自分のclassが計算した値 | <span class="status status--mock">模擬のみ</span> |
 
 ## 機体ごとの対応 { #by-robot }
 
@@ -34,6 +35,91 @@ DIGITとOpenCV経由のUSB cameraは，専用threadでcameraから読み取れ�
 | `latest_frame_age_ms` | 最新frameのSDK受信時刻からstatus取得までの経過時間 |
 
 取得threadの例外は次の読み取りでnodeに伝わります．終了時は取得threadがcameraを解放します．SDKの読み取りが戻らず，終了待ちが２秒を超えると `TimeoutError` になります．
+
+## 複数のnodeから計算するsensor <span class="status status--mock">模擬のみ</span> { #derived }
+
+複数のnodeにまたがる値（関節から求めた手先の位置，2台の触覚sensorの差など）は，機器を開かないsensorとして1か所に書きます．dataset，`observe` に挙げた方策，viewerに，同じ値が同じ名前で渡ります．
+
+```mermaid
+flowchart LR
+  F["follower"] --> G["grip_touch<br/>compute"]
+  L["digit_left"] --> G
+  R["digit_right"] --> G
+  G --> D["recorder"]
+  G -. observe .-> P["policy"]
+  G --> V["viewer"]
+```
+
+`roboloom.sensors.derived.DerivedSensor` の派生classを，たとえば `.roboloom/<robot>/my_sensors.py` に書きます（[自分のclassを探す場所](../contribution/index.md#own-types)）．
+
+```python
+import numpy as np
+
+from roboloom.sensors.derived import DerivedSensor
+
+
+class GripTouch(DerivedSensor):
+    """The gripper's position and how much the two touch images differ."""
+
+    def compute(self, inputs):  # the newest message of each input, by node name
+        grip = self.sources["follower"].joint_names.index("r_arm_grip")
+        position = inputs["follower"].payload["positions"][grip]
+        left = inputs["digit_left"].payload["image"].astype(np.float32)
+        right = inputs["digit_right"].payload["image"].astype(np.float32)
+        return np.array([position, np.abs(left - right).mean()], np.float32)
+
+    def encode(self, sample):  # what the node sends
+        return {"value": sample.value}
+
+    def features(self, dataset_fps):  # the columns of the dataset
+        return {
+            f"observation.{self.name}": {
+                "dtype": "float32",
+                "shape": (2,),
+                "names": ["grip", "touch_difference"],
+            }
+        }
+
+    def frame(self, msg, dataset_fps):  # one row; msg is None before the first sample
+        value = msg.payload["value"] if msg else np.zeros(2, np.float32)
+        return {f"observation.{self.name}": value}
+```
+
+```yaml
+# nodes/grip_touch.yaml
+type: my_sensors:GripTouch
+fps: 30
+inputs: [follower, digit_left, digit_right]
+```
+
+```yaml
+# config.yaml: a new column needs a dataset of its own
+options:
+  touch:
+    help: record the gripper's position and the touch difference
+    requires: [digit]
+    set:
+      sensors.grip_touch: nodes/grip_touch.yaml
+    dataset: touch
+```
+
+```yaml
+# nodes/recorder.yaml
+max_age_ms:
+  grip_touch: 250
+```
+
+| `compute` で使うもの | 中身 |
+| --- | --- |
+| `inputs[<name>].payload` | nodeが送った値．followerと関節の入力は `positions`（それぞれの単位．followerには `velocities`，`target`，`mode` もある）．姿勢の入力は `position`，`quaternion`，`gripper`，`tracking`（追跡を失っている間はfalse．姿勢は最後に得たもののままで，取得時刻だけが新しくなるので，`None` を返す）．cameraと触覚は `image`（HWCのuint8 RGB） |
+| `self.sources[<name>]` | 設定から作ったnode．`joint_names`，`unit`，followerの `kinematics()` など．`features` の中でも使える |
+
+- `compute` を呼ぶのは，1秒に最大 `fps` 回です．すべての入力が1度は届いていて，どれかが新しくなったときだけ呼びます．`None` を返すとsampleを送りません．例外を出すと，機器の読み取りの失敗と同じくnodeが止まります．
+- sampleの取得時刻は，入力の中で**最も古いもの**です．止まった入力から計算した値は，いつ計算したかによらず，`max_age_ms` を過ぎると欠測として記録し，それを観測する方策は指令を止めます．`max_age_ms` は，入力の中で最も長いものに，このsensorの1周期を足した値以上にします．
+- nodeのstatusの `age_ms` は，その最も古い入力の経過時間です．`waiting_for` は，まだ何も届いていない入力の名前です．
+- `inputs` に書けるのは，操作者の入力，follower，機器を読むsensorです．自分自身，この種類のほかのsensor，使っていないnode（`--sensors` で外したsensorなど）は，読み込みのときに拒否します．
+- modelごとの処理（正規化，画像の縮小や切り出し）は，方策の側に書きます（[方策に書く処理](../policy/custom.md#from-recording-to-model)）．
+- 模擬の機器を含め，dataflowの中で動きます．`InProcessSession.from_yaml` は，`sensors` でそのsensorの読み取り関数を渡さない限り拒否します．
 
 ## Recorderの設定 { #recorder }
 

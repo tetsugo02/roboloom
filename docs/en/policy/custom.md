@@ -167,6 +167,7 @@ roboloom fixes no model form. It hands the policy the recorded observation, its 
 | Which joints the model drives | the policy returns anything (NaN) for the others and names them in `hold` |
 | Normalization (statistics from the training data) | the policy; keep the statistics with the checkpoint |
 | Resizing or cropping images, other preprocessing | the policy |
+| A value computed from several nodes that is also recorded | [a sensor of your own](../sensors/index.md#derived) listed in `observe` <span class="status status--mock">Mock only</span> |
 | Action form: offsets from the state, a subset of joints | the policy turns it back into absolute targets in `infer` |
 | Observation history, past actions | roboloom (`observation_history`) |
 | A lower action rate than the recording | train on every k-th row and set `rate_hz` to `dataset_fps / k` |

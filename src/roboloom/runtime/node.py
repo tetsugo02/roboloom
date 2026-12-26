@@ -17,7 +17,13 @@ from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
 
-from roboloom.config import RobotConfig, env_options, parse_config, read_config
+from roboloom.config import (
+    RobotConfig,
+    env_options,
+    observes_sources,
+    parse_config,
+    read_config,
+)
 from roboloom.control.homing import available_homes
 from roboloom.control.trace import FollowerTrace
 from roboloom.controllers.base import Controller, FollowerView
@@ -64,6 +70,7 @@ from roboloom.runtime.events import (
 from roboloom.runtime.events import _event, _quit, _send
 from roboloom.runtime.events import _events as _batch_events
 from roboloom.runtime.flow import (
+    DERIVE_PREFIX,
     INTENT_PREFIX,
     STATE_PREFIX,
     STATUS_SUFFIX,
@@ -737,6 +744,7 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
     on_sync = getattr(reader, "on_sync", None)
     sync_cancelled_ns = -1
     on_tracker = getattr(reader, "on_tracker", None)
+    on_input = getattr(reader, "on_input", None)
     gc_pauses = GcPauses()
     samples: deque[int] = deque(maxlen=60)
     work: deque[float] = deque(maxlen=60)  # ms in read()
@@ -772,6 +780,14 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
                 if on_tracker is not None:
                     on_tracker(msg)
                 continue
+            if (
+                event_id is not None
+                and event_id.startswith(DERIVE_PREFIX)
+                and msg is not None
+            ):
+                if on_input is not None:
+                    on_input(event_id.removeprefix(DERIVE_PREFIX), msg)
+                continue
             if event_id == "tick":
                 began = time.perf_counter()
                 sample = reader.read()
@@ -792,7 +808,10 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
                     if len(samples) > 1 and samples[-1] > samples[0]
                     else 0.0
                 )
+                own = extra() if extra is not None else {}
                 age_ms = (now - samples[-1]) / 1e6 if samples else None
+                # a reader may know better how old its data is (`sensors.derived`)
+                age_ms = own.get("age_ms", age_ms)
                 level = "ok" if age_ms is not None and age_ms < 500 else "warn"
                 fields = {
                     "rate_hz": round(rate, 1),
@@ -800,7 +819,7 @@ def _source(node, source: Source, cfg: RobotConfig, role: str):
                     "misses": misses,
                     **_work_fields(work),
                     "gc_max_ms": gc_pauses.take(),
-                    **(extra() if extra is not None else {}),
+                    **own,
                 }
                 _send(node, "status", status.make(fields, level, now))
     finally:
@@ -1031,7 +1050,8 @@ def _follower(node, robot: Follower, cfg: RobotConfig):
 
 
 def _controller(node, controller: Controller):
-    """Step the controller on every intent once every follower it drives has reported.
+    """Step the controller on every intent, or on its timer when it follows no input
+    (`Controller.update_timed`), once every follower it drives has reported.
 
     A follower that latched FAULT or ESTOP, or whose state is older than
     `follower_timeout_ms`, resets the controller: no follower of the group gets a command
@@ -1045,6 +1065,7 @@ def _controller(node, controller: Controller):
     timeout_ns = int(controller.cfg.get("input_timeout_ms", 150) * 1e6)
     stale_ns = int(controller.cfg.get("follower_timeout_ms", 150) * 1e6)
     stopped = ""  # why the group is reset: a latched or silent follower
+    follows_input = controller.uses_input or bool(controller.intent_inputs())
     while True:
         event_id, msg = _event(node)
         if _quit(event_id, msg):
@@ -1100,9 +1121,31 @@ def _controller(node, controller: Controller):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+        elif (
+            event_id is not None and event_id.startswith("observe_") and msg is not None
+        ):
+            controller.observe(event_id.removeprefix("observe_"), msg)
+        elif event_id == "tick":
+            # the conditions of an intent, checked here on the timer
+            missing = [n for n in controller.followers if n not in views]
+            silent = [n for n, v in views.items() if now - v.t_ns > stale_ns]
+            if silent and not stopped:
+                controller.reset()
+                stopped = f"{silent[0]} silent"
+            elif not silent and stopped.endswith(" silent"):
+                stopped = ""
+            latched = [n for n, v in views.items() if v.mode in ("FAULT", "ESTOP")]
+            if not missing and not silent and not latched:
+                sent = controller.update_timed(views)
+                for name, command in sent.items():
+                    _send(node, command_output(name), command)
+                if sent:
+                    commands.append(time.monotonic_ns())
         if status.due(now):
             fields = controller.status()
-            if now - last_intent_ns > timeout_ns:
+            if not follows_input:  # a class may return the same dict every time, and
+                fields = dict(fields)  # a state added below must not stay in it
+            if follows_input and now - last_intent_ns > timeout_ns:
                 fields["state"] = "input_stale" if last_intent_ns else "waiting_input"
             waiting = [
                 n
@@ -1113,9 +1156,17 @@ def _controller(node, controller: Controller):
                 fields["waiting_state"] = ", ".join(waiting)
             if stopped:
                 fields["stopped_by"] = stopped
+            if not follows_input:  # ready as long as its followers report
+                if stopped:
+                    fields["state"] = "follower_fault"
+                elif waiting:
+                    fields["state"] = "waiting_follower"
+                else:
+                    fields.setdefault("state", "ready")
             recent = [t for t in commands if now - t < 1e9]
             fields["command_hz"] = len(recent)
-            level = "ok" if fields.get("state") == "following" else "warn"
+            going = ("following",) if follows_input else READY
+            level = "ok" if fields.get("state") in going else "warn"
             _send(node, "status", status.make(fields, level, now))
 
 
@@ -1722,7 +1773,7 @@ def config_from_env(path: str, env: Mapping[str, str]) -> RobotConfig:
     for controller, selected in json.loads(env.get("ROBOLOOM_OBSERVE", "{}")).items():
         node = tree["controllers"][controller]
         # only where the parent could have changed it: a controller that observes
-        if node.get("type") == "policy" or "observe" in node:
+        if observes_sources(node):
             node["observe"] = selected
     if "ROBOLOOM_VIDEO_CODEC" in env:  # the parent's choice, None included
         tree["recorder"]["video_codec"] = json.loads(env["ROBOLOOM_VIDEO_CODEC"])

@@ -765,7 +765,7 @@ def read_config(
     if observe is not None:
         observed = list(observe)
         for controller in tree["controllers"].values():
-            if controller.get("type") == "policy" or "observe" in controller:
+            if observes_sources(controller):
                 controller["observe"] = observed
     for service in SERVICES:
         tree[service] = node(raw.pop(service, None), service)
@@ -793,6 +793,12 @@ def read_config(
             if tree[part] is not None:
                 tree[part] = _stand_in(tree[part], table)
     return tree
+
+
+def observes_sources(node: Mapping[str, Any]) -> bool:
+    """Whether a controller's YAML selects what it observes (`observe:`): the built-in
+    policy, or a class of your own (`type: module:Class`) that has the key."""
+    return node.get("type") == "policy" or "observe" in node
 
 
 PLACEHOLDER = "SET_"
@@ -992,6 +998,89 @@ def _bind_parts(name: str, controller: Controller, inputs: dict) -> None:
     controller.bind_parts(built)  # type: ignore[attr-defined]  # a PartsController
 
 
+def _bind_inputs(
+    inputs: dict[str, InputDevice],
+    followers: dict[str, Follower],
+    sensors: dict[str, Source],
+) -> None:
+    """Give each sensor computed from other nodes the nodes it names."""
+    for name, held in inputs.items():
+        if read := held.input_nodes():
+            raise ConfigError(
+                f"inputs.{name}: {type(held).__name__} reads other nodes "
+                f"({', '.join(read)}), which only a sensor can"
+            )
+    nodes: dict[str, Recordable] = {**inputs, **followers, **sensors}
+    derived = [n for n, s in sensors.items() if s.input_nodes()]
+    for name in derived:
+        where, wanted = f"sensors.{name}.inputs", sensors[name].input_nodes()
+        if absent := [n for n in wanted if n not in nodes]:
+            raise ConfigError(
+                f"{where}: {', '.join(absent)} is not an input, follower or sensor in "
+                f"use (there: {', '.join(n for n in nodes if n not in derived)}); is it "
+                "misspelled, left out of the selected sensors, or part of an option?"
+            )
+        if name in wanted:
+            raise ConfigError(f"{where}: {name} cannot be computed from itself")
+        if chained := [n for n in wanted if n in derived]:
+            raise ConfigError(
+                f"{where}: {', '.join(chained)} is computed from other nodes itself; "
+                "name the nodes it reads instead"
+            )
+        bind = getattr(sensors[name], "bind_inputs", None)
+        if bind is not None:
+            bind({n: nodes[n] for n in wanted})
+
+
+def _check_calls(name: str, controller: Controller) -> None:
+    """Refuse a controller class whose node would leave it without the samples it names
+    or never call it: it would do nothing, and nothing would say why."""
+    from .controllers.policy import PolicyController
+
+    where, cls = f"controllers.{name}", type(controller)
+    kind = cls.__name__
+    timed = cls.update_timed is not Controller.update_timed
+    for c in (controller, *controller.nested()):
+        if c.observes() and type(c).observe is Controller.observe:
+            raise ConfigError(
+                f"controllers.{c.name}: {type(c).__name__} observes "
+                f"{', '.join(c.observes())} but does not define observe(name, msg), so "
+                "the samples would be ignored"
+            )
+    if isinstance(controller, PolicyController):  # its node has a loop of its own
+        if timed:
+            raise ConfigError(
+                f"{where}: {kind} defines update_timed(), which the node of a policy "
+                "controller never calls: the policy decides what it commands"
+            )
+    else:
+        if timed and controller.command_hz is None:
+            raise ConfigError(
+                f"{where}.rate_hz: {kind} defines update_timed(), which is called this "
+                "many times a second (Hz) in a class with uses_input = False: set both"
+            )
+        if not (timed or controller.uses_input or controller.intent_inputs()):
+            raise ConfigError(
+                f"{where}: {kind} follows no input (uses_input = False), so nothing "
+                "would call it: define update_timed(views) and set rate_hz"
+            )
+    # only a class with an `observe` of its own can pass on what it observes
+    own = cls.observe not in (Controller.observe, PolicyController.observe)
+    passed = controller.observes() if own else []
+    for inner in controller.nested():
+        if lost := [n for n in inner.observes() if n not in passed]:
+            raise ConfigError(
+                f"controllers.{inner.name}: {type(inner).__name__} observes "
+                f"{', '.join(lost)}, but the controller it is part of ({kind}) does "
+                "not observe that and pass it on"
+            )
+        if type(inner).update_timed is not Controller.update_timed and not timed:
+            raise ConfigError(
+                f"controllers.{inner.name}: {type(inner).__name__} defines "
+                f"update_timed(), which the controller it is part of ({kind}) never calls"
+            )
+
+
 def _search(cfg: dict) -> list[str]:
     """Where a `type: module:Class` of this node file is imported from, after the
     installed packages: the robot's directory (`.roboloom/<robot>/`)."""
@@ -1082,6 +1171,7 @@ def parse_config(tree: dict) -> RobotConfig:
     for name, sensor in sensors.items():
         _check_keys(sensor, tree["sensors"][name], f"sensors.{name}")
         _check_kind(sensor, f"sensors.{name}")
+    _bind_inputs(inputs, followers, sensors)
     estimators = {}
     for name, c in tree["estimators"].items():
         estimator = ESTIMATORS.get(c.get("type"), _search(c))(name, c)
@@ -1142,6 +1232,7 @@ def parse_config(tree: dict) -> RobotConfig:
             _bind_teleop(name, controller, inputs, followers)
         if hasattr(controller, "bind_parts"):
             _bind_parts(name, controller, inputs)
+        _check_calls(name, controller)
         controller.bind_feedback(estimators)
         controllers[name] = controller
     for follower in followers.values():

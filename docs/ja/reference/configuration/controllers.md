@@ -10,6 +10,7 @@
 | `followers` | 文字列のリスト | 必須 | — | 動かすfollowerのnode名（[followerとcontroller](#followers)） |
 | `command_deadline_ms` | 数値 | 必須 | ms | 指令の有効期限．過ぎるとfollowerは保持する |
 | `follower_timeout_ms` | 数値 | `150` | ms | followerの状態がこれより古くなると，全followerへの指令を止める |
+| `rate_hz` | 数値 | — | Hz | 入力に従わない自分のclassで使い，そこでは必須．`update_timed` を呼ぶ周期（[自分のcontroller](../../contribution/index.md#own-controllers)）．classが `keys` を宣言するときは，そこにも書く．`policy` のものは[別](policy.md) <span class="status status--mock">模擬のみ</span> |
 
 ### followerとcontroller { #followers }
 
@@ -92,7 +93,7 @@ couplings:
 
 `type: parts` のcontrollerを使うと，Rakuda2（1本のbusに17関節）のように関節の多いfollowerを，複数の入力で，それぞれ別の関節について動かせます．腕ごとに手持ちのdeviceを使う，片腕だけleaderで動かす，といった構成です．followerが受け取る指令は，今までどおり1つのcontrollerからの1本です．安全の検査，記録する `action`，datasetは変わりません．確かめたのは模擬のdeviceだけです．
 
-followerは自分の部分に名前を付けます（[followerの `parts`](followers.md#parts)）．
+followerは自分の部分に名前を付けます（[followerの `parts`](followers.md#parts)）．関節をdatasetからも外すには，followerの `joints` を使います（[Rakuda2](../../robots/rakuda2/index.md#joint-subset)）．
 
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |

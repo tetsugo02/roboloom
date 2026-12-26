@@ -89,6 +89,99 @@ Limitations:
 - Because the image features change, `digit` separates the dataset; DIGIT episodes are not appended to an existing RealSense-only dataset.
 - `viewer` does not change recorded features or the dataset name, and can be combined with any option; it needs the `viz` extra ([Viewer configuration](../../reference/configuration/viewer.md)).
 
+## Using only some of the joints <span class="status status--mock">Mock only</span> { #joint-subset }
+
+By default the follower and the leader always use all 17 joints. To move one arm and keep the dataset as it is, a `type: parts` controller is enough ([parts](../../reference/configuration/controllers.md#parts)): `action` and `observation.state` keep their 17 entries, and the joints it does not drive are held. To leave joints out of the control and out of the dataset, name the ones to use in `joints`.
+
+The follower then also needs `unused`, which says what the other joints do. It has no default, because it decides whether an arm is stiff or hangs.
+
+| `unused` | At the start | While it runs | `release` |
+| --- | --- | --- | --- |
+| `hold` | The measured positions of the other joints become their goals, then all 17 joints get torque. Refused when a motor without torque does not take its goal, because its joint (used or not) lies outside the motor's EEPROM position limits | The goals of the other joints are never changed, not by `home` either. A hardware error or an over-temperature of any of the 17 motors latches `FAULT` (`health`) | Torque goes off on **all 17 joints: support both arms** |
+| `torque_off` | Refused while any of the other joints has torque | Nothing is written to the other joints. The arm must already hang; the torso can turn and the head can drop | Torque goes off on the used joints |
+
+Write a follower file that builds on the template's one, and select it with a launch option. The option needs a `dataset` of its own, because the recorded features change. The `limits` and `max_current_mA` below are the template's: **copy the values of your own `nodes/follower.yaml`**.
+
+```yaml
+# nodes/follower_right.yaml: the right arm and its gripper
+extends: follower.yaml
+without: [limits]
+joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw, r_arm_grip]
+unused: hold
+motor_ids: [1, 3, 5, 7, 9, 11, 31]
+health:
+  max_current_mA: [3500, 3500, 2000, 2000, 2000, 2000, 400]
+limits:
+- {name: r_arm_sh_pitch1, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_sh_roll, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_sh_pitch2, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_el_yaw, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_wr_roll, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_wr_yaw, min: 0, max: 4095, max_speed: 3072, max_jump: 300}
+- {name: r_arm_grip, min: 0, max: 2600, max_speed: 3072, max_jump: 300}
+```
+
+```yaml
+# config.yaml
+options:
+  right_arm:
+    help: only the right arm; the other joints are held
+    conflicts: [bilateral, pika]
+    set:
+      followers.follower: nodes/follower_right.yaml
+    dataset: right-arm
+  right_leader:
+    help: with right_arm, a leader of the right arm only
+    requires: [right_arm]
+    conflicts: [gravity, policy]
+    set:
+      inputs.leader: nodes/leader_right.yaml
+    dataset: right-leader
+```
+
+- `action`, `observation.state` and `observation.effort` then have one entry per used joint, and so has each step a policy's `infer` returns (here `[7]`, or a chunk `[H, 7]`).
+- `motor_ids`, `limits`, `health.max_current_mA` and `control` cover the used joints only, in the robot's order. `registers` still covers all 17 motors: their EEPROM is checked at every start, and `roboloom commission` includes them.
+- roboloom never switches torque off by itself. After a session that ended with `hold`, `unused: torque_off` is therefore refused: support the arms, then start once with all 17 joints and `release`, or cut the motors' power.
+- With `unused: hold` the current of the held joints is not checked, since `max_current_mA` has no value for them.
+- With `unused: hold` every start takes the measured positions as the goals. A joint under load reads a little below its goal, so it may settle slightly lower from start to start.
+- The angles of the other joints are not in the dataset. The torso and the head set the view of the camera: bring them to the same pose before each session, or keep them in `joints`.
+- `control` cannot be combined with `unused: hold`.
+- With `torque: false` no joint gets torque, so `unused: hold` holds nothing.
+- Only parts whose joints are all used can be driven by a `parts` controller.
+
+The controller file is shared with the configuration of all 17 joints. Loading is refused when its `home.pose` holds other joints than the follower uses, or when its `couplings` name a joint that is left out. Give the runs with some of the joints their own values in an [experiment](../../reference/configuration/index.md#experiments):
+
+```yaml
+# configs/roboloom/right_arm.yaml
+robot: rakuda2
+options: [right_arm]
+nodes:
+  controllers.controller:
+    couplings: []
+    home: null
+```
+
+A saved pose holds the joints it was captured with. Capture one under another name with `roboloom capture-pose right_ready --experiment right_arm`, then replace `home: null` with `home: {pose: ../poses/follower/right_ready.yaml}`; the other keys of `home` stay as in the controller file. `home` does not move the joints that are left out. For a policy, write `controllers.policy` in place of `controllers.controller`, without `couplings`.
+
+A leader with all 17 joints also drives such a follower, and `observation.leader` keeps its 17 entries. The leader takes `joints` too, for recording those joints only. It has no `unused`: its other joints must be without torque at the start, and it never holds them.
+
+```yaml
+# nodes/leader_right.yaml
+extends: leader.yaml
+without: [control]
+joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw, r_arm_grip]
+motor_ids: [1, 3, 5, 7, 9, 11, 31]
+control:
+- group: right_arm
+  law: free
+  joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw]
+- group: trigger
+  law: spring
+  joints: [r_arm_grip]
+  rest: 2500
+  goal_current_mA: 30
+```
+
 ## Bilateral (not verified on hardware)
 
 The option `bilateral` is the combination that returns the external force on the follower to the leader. It has not been verified on hardware; only the mock tests pass.

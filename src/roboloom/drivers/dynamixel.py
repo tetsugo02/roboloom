@@ -8,7 +8,7 @@ values, torque enable and Bus Watchdog.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import dynamixel_sdk as dxl
@@ -293,12 +293,13 @@ def verify(
     bus: DynamixelBus,
     joints: list[str],
     expect: Mapping[str, Mapping[str, float]],
-    limits: list[dict] | None = None,
+    limits: Sequence[dict | None] | None = None,
 ) -> list[str]:
     """Compare EEPROM and model with the configuration; return human-readable mismatches.
 
     `expect` maps a register to per-joint values. Current registers use mA and
     `return_delay` uses microseconds; both are converted per model before comparing.
+    `limits` has one entry per joint; None for a joint without software limits.
     """
     problems = []
     models = bus.read_register("model_number")
@@ -330,6 +331,8 @@ def verify(
             bus.read_register("max_position_limit"),
         )
         for joint, limit, lo, hi in zip(joints, limits, low, high, strict=True):
+            if limit is None:
+                continue
             if not lo <= limit["min"] < limit["max"] <= hi:
                 problems.append(
                     f"{joint}: software limits [{limit['min']}, {limit['max']}] outside EEPROM [{lo}, {hi}]"

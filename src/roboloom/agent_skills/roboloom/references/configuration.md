@@ -43,6 +43,9 @@ options: {}                     # see below
   current-mode joints `amplitude * 2π / period_s` below `max_velocity` (else the node stops
   as on a runaway). Joints held by `law: position`, or `current_position` without `target`,
   stay still, and naming one is refused.
+- `rakuda2_follower` and `rakuda_mini` use all 17 joints unless `joints: [...]` names some;
+  the follower then needs `unused: hold | torque_off` for the others (mock only):
+  [robots/rakuda2.md](robots/rakuda2.md#using-only-some-of-the-joints-mock-only).
 - `validate` checks configuration and dataflow consistency without opening devices. It
   does not check EEPROM against hardware, image capture or stopping behaviour.
 

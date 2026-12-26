@@ -53,7 +53,8 @@ r_arm_sh_pitch1[1] r_arm_sh_roll[3] r_arm_sh_pitch2[5] r_arm_el_yaw[7] r_arm_wr_
 l_arm_sh_pitch1[2] l_arm_sh_roll[4] l_arm_sh_pitch2[6] l_arm_el_yaw[8] l_arm_wr_roll[10] l_arm_wr_yaw[12] l_arm_grip[30]
 ```
 
-`motor_ids` must be exactly this list in this order (startup refuses otherwise).
+`motor_ids` must be exactly this list in this order (startup refuses otherwise). With
+`joints` it is the IDs of those joints, in this order (below).
 
 | Feature | Shape | Unit |
 | --- | --- | --- |
@@ -65,6 +66,46 @@ l_arm_sh_pitch1[2] l_arm_sh_roll[4] l_arm_sh_pitch2[6] l_arm_el_yaw[8] l_arm_wr_
 
 A policy's `infer` returns counts: `[17]` or a chunk `[H, 17]`. See
 [../policy.md](../policy.md) and [../recording.md](../recording.md).
+
+## Using only some of the joints (mock only)
+
+To move one arm with the 17-entry dataset unchanged, use a `type: parts` controller. To
+leave joints out of control and dataset, name the used ones in the follower's `joints`
+(in the order above) and say what the others do. `unused` has no default: ask the user.
+
+```yaml
+# nodes/follower_right.yaml
+extends: follower.yaml
+without: [limits]                # else the 17 entries stay (merged by name)
+joints: [r_arm_sh_pitch1, r_arm_sh_roll, r_arm_sh_pitch2, r_arm_el_yaw, r_arm_wr_roll, r_arm_wr_yaw, r_arm_grip]
+unused: hold                     # or torque_off
+motor_ids: [1, 3, 5, 7, 9, 11, 31]
+health: {max_current_mA: [3500, 3500, 2000, 2000, 2000, 2000, 400]}
+limits: [...]                    # one entry per used joint, copied from follower.yaml
+```
+
+- `unused: hold`: at the start the other joints take their measured position as goal and
+  get torque; the goals never change. **`release` then frees all 17 joints: support both
+  arms.** Hardware errors and temperature of all 17 motors are checked, the current of the
+  held ones is not. Not with `control`.
+- `unused: torque_off`: the start is refused while another joint has torque (e.g. after a
+  session that ended with `hold`). roboloom never switches it off by itself: the user
+  supports the arms and runs once with all joints + `release`, or cuts the power.
+- `action`, `observation.state`, `observation.effort` and each step of a policy's `infer`
+  have one entry per used joint (here `[7]` or `[H, 7]`).
+- `motor_ids`, `limits`, `health.max_current_mA` and `control` cover the used joints;
+  `registers` and `commission` still cover all 17 motors.
+- Select the file with a launch option (`set: {followers.follower: nodes/follower_right.yaml}`)
+  that has its own `dataset:`; an experiment cannot change a follower.
+- The other joints' angles are not recorded (the torso and head set the camera view), and
+  `home` does not move them. With `torque: false`, `hold` holds nothing.
+- `nodes/controller.yaml` (or `policy.yaml`) is shared with the 17-joint configuration, and
+  loading is refused when its `home.pose` holds other joints or its `couplings` name a
+  left-out one. Override them in an experiment (`options: [<option>]`,
+  `nodes: {controllers.controller: {couplings: [], home: null}}`), capture a pose under a new
+  name (`capture-pose <name> --experiment <experiment>`), then set `home: {pose: ...}` there.
+- The leader takes `joints` too (no `unused`: its other joints must be without torque). A
+  leader with all 17 joints also drives such a follower.
 
 ## Bring-up order (the user runs every hardware step)
 

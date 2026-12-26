@@ -92,14 +92,28 @@ class InProcessSession:
         source = mapper.source
         if source is None:
             raise ConfigError(
-                f"{mapper.name}: policy controllers run in the dora dataflow; "
-                "use roboloom.Session (or pass a policy to step())"
+                f"{mapper.name}: controllers without an input (a policy, or one on a "
+                "timer) run in the dora dataflow; use roboloom.Session (or pass a policy "
+                "to step())"
+            )
+        if observed := mapper.observes():
+            raise ConfigError(
+                f"{mapper.name}: {type(mapper).__name__} observes "
+                f"{', '.join(observed)}, which only the dora dataflow passes to it; "
+                "use roboloom.Session"
             )
         if getattr(source, "actuated", False):
             raise ConfigError(
                 f"{source.name}: a leader whose motors run control laws needs its own "
                 "process; use roboloom.Session, which runs the dataflow"
             )
+        for name, sensor in cfg.sensors.items():
+            if sensor.input_nodes() and name not in (sensors or {}):
+                raise ConfigError(
+                    f"{name}: computed from {', '.join(sensor.input_nodes())}, whose "
+                    "samples only the dora dataflow passes to it; use roboloom.Session "
+                    "(or pass a reader of your own in sensors)"
+                )
         bus = follower.open_device(cfg.mock)
         readers: dict[str, Reader] = {}
         try:

@@ -7,7 +7,7 @@
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `type` | 文字列 | 必須 | — | `realsense_rgb`，`digit`，`v4l2_rgb`，`opencv_rgb`，`pcm_mono`，`mel_mono` か `module:Class` |
-| `fps` | 数値 | 画像sensorでは必須 | Hz | nodeの配信周期（[制御周期](followers.md#control-rate) の規則に従う）．音声のsensorは持たない（書くと拒否） |
+| `fps` | 数値 | 画像sensorと[計算するsensor](#derived)では必須 | Hz | nodeの配信周期（[制御周期](followers.md#control-rate) の規則に従う）．音声のsensorは持たない（書くと拒否） |
 
 ## 画像sensorの共通のkey { #image }
 
@@ -101,6 +101,18 @@ monoのmicです（[音声](../../sensors/audio.md)）．datasetの1 frameにつ
 | `hop_length` | 整数 | `690` | sample | frameの間隔 |
 | `n_mels` | 整数 | `64` | — | mel帯域の数 |
 | `fmax` | 数値 | `15000` | Hz | 最高周波数（Nyquist周波数以下） |
+
+## ほかのnodeからの計算（DerivedSensor） <span class="status status--mock">模擬のみ</span> { #derived }
+
+`roboloom.sensors.derived.DerivedSensor` を継承した自分のclassです（[書き方](../../sensors/index.md#derived)）．classの `features()` が返す列を記録します．
+
+| key | 型 | 既定値 | 単位 | 説明 |
+| --- | --- | --- | --- | --- |
+| `type` | `module:Class` | 必須 | — | class |
+| `fps` | 数値 | 必須 | Hz | 計算する周期の上限で，nodeの配信周期 |
+| `inputs` | node名のリスト | 必須 | — | 計算に使う入力，follower，sensor．自分自身，計算するほかのsensor，使っていないnodeは拒否する |
+
+ほかのkeyも読むclassは，それを宣言します：`keys = (*DerivedSensor.keys, "joint")`．
 
 ## sensorの選択 { #sensor-selection }
 

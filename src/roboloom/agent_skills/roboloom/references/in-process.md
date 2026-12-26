@@ -58,7 +58,8 @@ hardware values. An external bus is treated as `torque_off: falls`, `unattended:
 
 - `path` is a file path or a robot name; `options`/`mock` as in `load_config`.
 - One follower only. Refuses configurations with a motor-controlling leader (trigger
-  spring, gravity compensation) and policy controllers – use `Session` for those, and for
-  the real Rakuda2. Does not handle estimators. Mock configurations open the leader
+  spring, gravity compensation), policy controllers, and controllers of your own that run
+  on a timer or observe sensors – use `Session` for those, and for the real Rakuda2. Also
+  refuses a `DerivedSensor` unless `sensors` holds a callable for it. Does not handle estimators. Mock configurations open the leader
   automatically.
 - Extra sensors: `sensors={"camera": fn, "digit_left": fn, ...}`.

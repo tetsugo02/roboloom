@@ -36,14 +36,16 @@ Parts are groups of joints a `type: parts` controller can drive separately ([par
 
 ## rakuda2_follower { #rakuda2-follower }
 
-The 17 joints of Rakuda2 on one Dynamixel bus. The unit is `dynamixel_count`, the effort `currents_mA` (mA). Its parts are `body` (torso and head), `right_arm`, `right_gripper`, `left_arm` and `left_gripper`.
+The 17 joints of Rakuda2 on one Dynamixel bus. The unit is `dynamixel_count`, the effort `currents_mA` (mA). Its parts are `body` (torso and head), `right_arm`, `right_gripper`, `left_arm` and `left_gripper`; with `joints`, those whose joints are all used.
 
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `port` | text | required | — | Port of the U2D2 (`/dev/serial/by-id/...`) |
-| `motor_ids` | list of integers | required | — | Motor IDs in joint order; must equal the fixed order `[27, 28, 29, 1, 3, 5, 7, 9, 11, 31, 2, 4, 6, 8, 10, 12, 30]` |
+| `joints` | list of joint names | all 17 | — | The joints to use, in the robot's order ([Using only some of the joints](../../robots/rakuda2/index.md#joint-subset)). `motor_ids`, `limits`, `health.max_current_mA` and `control` then cover only these; `registers` still covers all 17 motors <span class="status status--mock">Mock only</span> |
+| `unused` | `hold` or `torque_off` | required when `joints` leaves joints out; else refused | — | What the other joints do. `hold`: they get torque and keep the position they had at the start. `torque_off`: they must be without torque already, else the start is refused; nothing is written to them <span class="status status--mock">Mock only</span> |
+| `motor_ids` | list of integers | required | — | Motor IDs in joint order; must equal the fixed order `[27, 28, 29, 1, 3, 5, 7, 9, 11, 31, 2, 4, 6, 8, 10, 12, 30]`, or with `joints` the IDs of those joints in that order |
 | `registers` | mapping | required | — | EEPROM values checked at startup (table below); the node does not start on a mismatch |
-| `control` | list | — | — | Control laws per joint group ([control](control.md)); without it only position goals are sent |
+| `control` | list | — | — | Control laws per joint group ([control](control.md)); without it only position goals are sent. Refused with `unused: hold` |
 | `bus_watchdog_ms` | integer or `null` | — | ms | The Dynamixel Bus Watchdog; required on hardware for current-mode laws |
 | `kinematics` | mapping | `{}` | — | `right_arm` and `left_arm` to a joint map (output of `roboloom calibrate-joints`), for controllers that command poses (`pose_ik`) |
 
@@ -110,7 +112,7 @@ Each follower model and each actuated input model (a leader that runs control la
 
 `control_hz` in `follower.yaml` and the leader's `poll_hz` are the rates at which those nodes read and write their bus. The work of one period (reading the state, computing control laws, writing goals) must fit in the period. A higher rate makes the leader's current control and the follower's tracking finer.
 
-A node's rate (`control_hz`, `poll_hz`, a sensor's `fps`, a policy's `rate_hz`) is a whole number of Hz, or a rate whose period is a whole number of milliseconds (30, 120, 12.5 = 80 ms). dora's timers tick nothing else, so a value such as 29.97 is refused by `validate` and at launch.
+A node's rate (`control_hz`, `poll_hz`, a sensor's `fps`, the `rate_hz` of a policy or of a controller of your own) is a whole number of Hz, or a rate whose period is a whole number of milliseconds (30, 120, 12.5 = 80 ms). dora's timers tick nothing else, so a value such as 29.97 is refused by `validate` and at launch.
 
 Choose the rate as follows.
 

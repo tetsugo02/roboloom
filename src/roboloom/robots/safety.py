@@ -280,7 +280,7 @@ class FollowerSafety:
                     continue
                 since = self.over_current_since[i] = self.over_current_since[i] or now
                 if now - since > self.health["over_current_s"] * 1e9:
-                    return f"joint {i} current {current:.0f} mA > {limit} mA"
+                    return f"{self.names[i]} current {current:.0f} mA > {limit} mA"
         return None
 
     def _checked(

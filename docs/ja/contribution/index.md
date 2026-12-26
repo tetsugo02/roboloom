@@ -125,6 +125,7 @@ roboloomに入っていないrobot，入力機器，sensor，controller，estima
 
 - 入力とsensorのclassは，sampleを送るときの種類の名前を `kind` に書きます（`kind = "force"`）．基底classが持っていれば（`JointInput`，`PoseInput`，`ImageSensor`）要りません．`kind` のないclassは，読み込みのときに拒否します．
 - 入力とsensorの `frame()` は，`features()` に書いた列だけを，書いたとおりのdtypeと形で返します．最初の行が違うepisodeは [記録されません](../data/recording.md#recorder-start-checks)． <span class="status status--mock">Mock only</span>
+- ほかのnodeから値を計算するsensorは，`roboloom.sensors.derived.DerivedSensor` を継承します（[例](../sensors/index.md#derived)）．<span class="status status--mock">模擬のみ</span>
 
 - 1つの操作者入力に従う `Controller` の派生class（`uses_input` の既定値は `True`）は，[episodeの外でのteleop](../controllers/index.md#teleop) に対応します．他のcontrollerを内包するcontrollerは，その動作に合わせて `follows_operator()` をoverrideします．<span class="status status--mock">Mock only</span>
 
@@ -146,6 +147,73 @@ repositoryの `examples/own_robot/` が，動く最小の見本です（follower
 uv run roboloom init lab_arm --template examples/own_robot
 uv run roboloom infer lab_arm --mock --seconds 5 --plain
 ```
+
+### sensorを読むcontroller，入力のないcontroller { #own-controllers }
+
+<span class="status status--mock">Mock only</span>
+
+`Controller` の派生classは，自分の入力のほかに，入力機器やsensorを読めます．操作者の入力に従わないcontrollerは，timerで動きます．
+
+| したいこと | 定義するもの | 呼ばれるとき |
+| --- | --- | --- |
+| 入力機器やsensorを読む | node名を返す `observes()` と，`observe(name, msg)` | それぞれの最新のsampleが届いたとき．指令の更新の合間に，同じthreadで呼ばれるので，短く終える |
+| 入力なしで指令を出す | `uses_input = False`，`update_timed(views)`，YAMLの `rate_hz` | 毎秒 `rate_hz` 回．全followerの状態が届いていて，途絶えたfollowerもlatchしたfollowerもない間だけ．処理が止まっていた間のtickは捨て，あとからまとめて呼ぶことはない |
+
+```python
+import time
+
+from roboloom.controllers.base import Controller
+from roboloom.controllers.joint import JointController
+
+
+class HoldOnTouch(JointController):
+    """leaderに従い，指先が触れている間は保持する．"""
+
+    touched = False
+
+    def observes(self):
+        return ["digit_left"]
+
+    def observe(self, name, msg):  # msg：配られたEnvelope（payload，t_capture_ns）
+        self.touched = msg.payload["image"].std() > 20
+
+    def update(self, intent, views, now_ns=None):
+        return {} if self.touched else super().update(intent, views, now_ns)
+
+
+class Drift(Controller):
+    """入力に従わない．毎秒50回，全関節を少しずつ動かす．"""
+
+    uses_input = False
+    keys = (*Controller.keys, "rate_hz")
+
+    def update(self, intent, views, now_ns=None):
+        return {}  # 従う入力がない
+
+    def update_timed(self, views, now_ns=None):
+        now = time.monotonic_ns()
+        out = {}
+        for name, view in views.items():
+            held = view.target or view.positions
+            out[name] = self.command(name, [x + 0.001 for x in held], now)
+        return out
+
+    def reset(self):
+        pass  # 忘れるものがない．どの一歩も，followerが保持している目標から始める
+```
+
+```yaml
+# nodes/controller.yaml
+type: my_controllers:Drift
+followers: [arm]
+rate_hz: 50
+command_deadline_ms: 100   # 1周期より長くする．短いと，次の指令までの間にfollowerが保持に入る
+```
+
+- episodeを始められるのは，`status()` の `state` が `following`，`ready`，`running` のときだけです．timerで動くcontrollerが `state` を返さなければ `ready` になります．followerの状態を待っている間は `waiting_follower`，途絶えたかlatchしたfollowerがある間は `follower_fault` になります．
+- `update_timed` はepisodeの外でも呼ばれます．`start` まではfollowerが指令を無視するので，呼ばれた回数ではなく，各viewの `target` から次の目標を決めます（torqueなしで始めたときなど，followerが目標を持たなければ `None`）．従う入力がないので，[episodeの外でのteleop](../controllers/index.md#teleop) は使えません．
+- 書いてもnodeが使わないclassは，設定の読み込みのときに拒否します．`observe()` のない `observes()`，`update_timed()` も `intent_inputs()` もない `uses_input = False`，`rate_hz` のない `update_timed()`，方策のcontrollerの派生class（指令は方策が決める）に書いた `update_timed()` です．
+- 別のcontrollerの内側のcontroller（方策の `teleop:`，`parts:`）にはsampleが届きません．そのため，そこで `observes()` に名前を書いたclassは拒否します．外側のcontrollerが同じnodeを読み，そのclassが `observe()` を自分で定義してsampleを渡す場合は使えます．内側のcontrollerにはtimerもないので，`update_timed()` を定義したclassも，外側のclassが `update_timed()` を持たなければ拒否します．
 
 ## 操作画面の拡張
 
