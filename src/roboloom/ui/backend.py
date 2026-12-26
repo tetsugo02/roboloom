@@ -16,7 +16,7 @@ from ..controllers.teleop import teleop_mode
 from ..core.node_log import with_log
 from ..core.traits import ending_note
 from ..errors import Cancelled
-from ..recording.episodes import parse_save
+from ..recording.episodes import as_chosen, parse_save
 from ..runtime.node import (
     follower_latch_warning,
     latched_follower_warning,
@@ -37,9 +37,11 @@ from ..runtime.session import (
 )
 from .home import home_details
 from .models import (
+    NOT_ASKED,
     NOT_SAVED,
     Capabilities,
     Closed,
+    FieldQuestion,
     LogEvent,
     NodeSnapshot,
     Operation,
@@ -96,12 +98,14 @@ class SessionBackend:
         mode: str = "run",
         recording: RecordingPlan | None = None,
         reselect: bool = False,
+        note: str = "",
     ):
         """`reselect`: the quit dialog also offers to close and choose the launch options
-        again (the run then ends with the outcome "reselect")."""
+        again (the run then ends with the outcome "reselect"). `note`: said at the start."""
         self.launch, self.mode, self.recording = launch, mode, recording
         self._saves = recording is None or recording.save
         self.reselect = reselect
+        self._note = note
         self._reselected = False
         self.session: Session | None = None
         self._publish: Publish = lambda _: None
@@ -113,6 +117,7 @@ class SessionBackend:
         self._finish_recording = threading.Event()
         self._discard_requested = False
         self._finish_save: str | None = None  # the save asked for with `finish`
+        self._question: FieldQuestion | None = None  # what the last save has to know
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._lock = threading.RLock()
@@ -152,6 +157,8 @@ class SessionBackend:
         publish(self._snapshot())
         if not self._saves:
             self._log(NOT_SAVED, "warn")
+        if self._note:
+            self._log(self._note)
         emergency = threading.Thread(target=self._emergency_loop, name="operator-estop")
         worker = threading.Thread(target=self._work, name="operator-session")
         self._threads = [worker, emergency]
@@ -720,6 +727,13 @@ class SessionBackend:
         else:  # past the plan: the operator moves the robot (Home, Teleop)
             self._phase = self._ready_phase(session)
 
+    def _stopped_phase(self) -> str:
+        plan = self.recording
+        if plan is None:
+            return "stopped: save or discard"
+        number = episode_number(self._index, plan.episodes, self._dataset)
+        return f"stopped: save or discard ({number})"
+
     def _show_stopped(self, result: EpisodeResult) -> None:
         self._quality = tuple(result.warnings)
         self._log(describe_stopped(result))
@@ -822,8 +836,7 @@ class SessionBackend:
                         self._show_stopped(result)
                     elif plan.confirm and not discarded:
                         self._show_stopped(result)
-                        number = episode_number(self._index, plan.episodes, dataset)
-                        self._phase = f"stopped: save or discard ({number})"
+                        self._phase = self._stopped_phase()
                         return
                     elif plan.save and not discarded:
                         self._phase = "saving"
@@ -852,7 +865,8 @@ class SessionBackend:
                                 aborted=cause
                             ) if cause else session.discard()
                     raise
-                if finish is not None:  # a save that fails keeps the episode to retry
+                # a save that fails, or asks for a field, keeps the episode
+                if finish is not None:
                     self._execute(session, finish)
                     return
                 self._episode = False
@@ -881,7 +895,7 @@ class SessionBackend:
                 raise
             self._recording = False
             self._show_stopped(result)
-            self._phase = "stopped: save or discard"
+            self._phase = self._stopped_phase()
             if failed := session.failed_nodes():
                 self._log(
                     f"{', '.join(failed)} failed: the episode was stopped; "
@@ -896,7 +910,14 @@ class SessionBackend:
             if not session.failed_nodes():  # else the operator decides, as after `stop`
                 self._execute(session, f"save {task}".rstrip())
         elif name == "save":  # `save failure cause=slip`: with the verdict and fields
-            label, fields = parse_save(task)
+            label, given = parse_save(task)
+            choices = session.cfg.field_choices
+            open_ = next((field for field in choices if field not in given), None)
+            if open_ is not None:  # the answer is this save again, with the field
+                self._question = FieldQuestion(command, open_, tuple(choices[open_]))
+                self._phase = self._stopped_phase()
+                return
+            fields = as_chosen(given, choices)
             extra: dict[str, Any] = {"fields": fields} if fields else {}
             try:
                 result = session.save(label=label, **extra)
@@ -970,6 +991,9 @@ class SessionBackend:
         def opened(session: Session) -> None:
             nonlocal monitor
             self.session = session
+            plan, asked = self.recording, session.cfg.field_choices
+            if asked and plan is not None and plan.save and not plan.confirm:
+                self._log(NOT_ASKED.format(", ".join(asked)), "warn")
             session.listen(self._report)
             self._ready.set()
             monitor = threading.Thread(target=self._monitor, name="operator-monitor")
@@ -1030,6 +1054,10 @@ class SessionBackend:
                         )
                 finally:
                     self._busy = False
+                    # last: the answer is the next operation
+                    question, self._question = self._question, None
+                    if question is not None:
+                        self._publish(question)
         except Exception as exc:  # noqa: BLE001 - report failures while preserving lifecycle cleanup
             if not (self._closing and isinstance(exc, Cancelled)):
                 self.failure = str(exc)

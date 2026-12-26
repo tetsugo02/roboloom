@@ -36,8 +36,18 @@ uv run roboloom label --with policy 3 --field cause=        # removes it
 | Operator screen, `--plain`, `--confirm` prompt | `save failure cause=slip object="red cup"` |
 | Another terminal | `roboloom session save 'failure cause=slip'` |
 | Python | `record(..., fields=...)`, `save(fields=...)` ([From Python](#labels-python)) |
+| Every episode of an experiment | `fields` in the [experiment file](../reference/configuration/index.md#experiments) |
+| Chosen from a list at each save | `field_choices` in the experiment file |
 | Afterwards | `roboloom label ... --field name=value` ([CLI](../reference/cli.md#label)) |
 
+```yaml
+# configs/roboloom/drawer.yaml
+fields: {object: cup, distance_cm: 5}           # in the record of every episode
+field_choices: {cause: [slip, drop, timeout]}   # the operator screen asks for it at each save
+```
+
+- What a save gives wins over the experiment's `fields`: `object=mug` replaces the value for that episode, and `object=` leaves it out. [Runs that ended early](../data/recording.md#aborted-runs) have the experiment's `fields` too.
+- With `field_choices`, the operator screen opens a list before it saves ([Fields asked for when saving](../reference/operator-screen.md#field-choices)). `record` and `infer` need `--confirm` to ask after every episode; without it they save by themselves. A chosen value keeps its type: `5` stays a number. So does a value of the list typed on the operator screen or at the `--confirm` prompt.
 - A name has at most 64 characters and no `=`. A value is text, a finite number or `true` / `false`. Typed values are text. All fields of an episode together take at most 2048 bytes as JSON.
 - Anything else is refused before the episode is saved, and the episode stays there to save again.
 

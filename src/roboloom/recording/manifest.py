@@ -21,6 +21,8 @@
 node file's values, the options applied), so the limits, rates and gains an episode was
 recorded with can be looked up later. Files a node file points to (gravity models,
 tuning, calibration) are not copied.
+With an experiment it has its name (`experiment`), the files that one was built on
+(`experiment_extends`) and the values given with `--set` (`set`).
 `policy` is present when a launch overrides the factory or its arguments and
 contains only the overridden keys. The episode record has the loaded policy's metadata.
 `edited` tells how the dataset was made from another one: `source` is the name of that
@@ -96,10 +98,19 @@ def snapshot(cfg: RobotConfig) -> dict[str, Any] | None:
         return out
 
     settings = {k: v for k, v in tree["settings"].items() if k != "output"}
+    given = cfg.experiment or {}
     return {
         "config": path.name,
         "options": list(cfg.options),
-        **({"experiment": cfg.experiment["name"]} if cfg.experiment else {}),
+        **{
+            key: given[name]
+            for key, name in (
+                ("experiment", "name"),
+                ("experiment_extends", "extends"),
+                ("set", "set"),
+            )
+            if given.get(name)
+        },
         "settings": settings,
         **{role: {n: node(v) for n, v in tree[role].items()} for role in ROLES},
         **{service: node(tree[service]) for service in SERVICES},

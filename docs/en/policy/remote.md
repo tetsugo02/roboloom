@@ -40,6 +40,7 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 | `authkey_env` | Environment variable holding the shared secret (default `ROBOLOOM_POLICY_AUTHKEY`); the environment roboloom runs in needs the same value |
 
 - The module of `factory` and relative paths in `kwargs` are resolved in the directory and environment the server was started in.
+- `--experiment` reads the experiment file and the files it [`extends`](../reference/configuration/index.md#experiment-extends). As a launch does, it refuses unknown keys in them and what an experiment cannot change (`followers.*`, the recorder's `max_age_ms`). On another machine, copy them all.
 - With `backend: server`, `roboloom infer --policy`, `--policy-kwargs` and [`load_policy`](run.md#load-policy) are refused (the server loads the policy). To run another policy, [restart the server](#restart) with it.
 - The earlier form, `factory: roboloom.policy.remote:connect` with `kwargs: {address: ...}`, still works.
 

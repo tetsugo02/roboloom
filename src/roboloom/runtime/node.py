@@ -41,8 +41,8 @@ from roboloom.inputs.base import SYNC_CANCEL_COMMANDS
 from roboloom.recording import ACTION, EpisodeRecorder, SaveFailed, episodes, spool
 from roboloom.recording.episodes import (
     check_aborted,
-    check_fields,
     check_label,
+    merge_fields,
     parse_save,
 )
 from roboloom.recording.hook_values import HOOK_VALUES
@@ -644,7 +644,7 @@ def _session(node, cfg: RobotConfig):
                             raise ValueError(request["error"])
                         check_label(request.get("label"))
                         given = request.pop("fields", None)
-                        fields = check_fields(given)
+                        fields = merge_fields(cfg.episode_fields, given)
                         if hooks is not None:
                             fields = hooks.fields(given)
                     except ValueError as exc:
@@ -661,7 +661,7 @@ def _session(node, cfg: RobotConfig):
                     fields = request.pop("fields", None)
                     try:
                         request["aborted"] = check_aborted(request["aborted"])
-                        request["fields"] = check_fields(fields)
+                        request["fields"] = merge_fields(cfg.episode_fields, fields)
                         if hooks is not None:
                             request["fields"] = hooks.fields(fields)
                     except ValueError:

@@ -54,8 +54,8 @@ from ..recording.episodes import (
     ENDED,
     Field,
     check_aborted,
-    check_fields,
     check_label,
+    merge_fields,
     plain_fields,
 )
 from ..recording.metrics import assess
@@ -338,14 +338,18 @@ def aborted_by(exc: BaseException, estop: bool = False) -> dict[str, str] | None
     return None
 
 
+def _env_json(value: object) -> str:
+    """`value` as JSON for `dora run --env`, which refuses a `$`. In JSON one is always
+    inside a string, so its escape reads back as the same text."""
+    return json.dumps(value).replace("$", "\\u0024")
+
+
 def config_env(cfg: RobotConfig) -> dict[str, str]:
     """The choices the nodes need to reload `cfg` from `cfg.path` as the parent loaded
     it (read back by `runtime.node.config_from_env`)."""
     return {
         **(
-            {"ROBOLOOM_EXPERIMENT": json.dumps(cfg.experiment)}
-            if cfg.experiment
-            else {}
+            {"ROBOLOOM_EXPERIMENT": _env_json(cfg.experiment)} if cfg.experiment else {}
         ),
         "ROBOLOOM_OPTIONS": ",".join(cfg.options) or NO_OPTIONS,
         "ROBOLOOM_MODE": cfg.mode,
@@ -561,7 +565,7 @@ class Session:
         if policy:
             env["ROBOLOOM_POLICY"] = policy
         if policy_kwargs is not None:
-            env["ROBOLOOM_POLICY_KWARGS"] = json.dumps(policy_kwargs)
+            env["ROBOLOOM_POLICY_KWARGS"] = _env_json(policy_kwargs)
         if answers is not None:
             env[latest_samples.SOCKET_ENV] = answers
         command = [dora, "run", "--log-level", "error"]
@@ -1302,11 +1306,13 @@ class Session:
         episode. They go into the dataset's `meta/roboloom_episodes.jsonl` with the
         task, the metrics and what the controllers reported; `roboloom label` sets
         the verdict afterwards. `fields` are named values kept with them, such as
-        `{"object": "cup", "cause": "slip"}`: text, finite numbers or booleans."""
+        `{"object": "cup", "cause": "slip"}`: text, finite numbers or booleans. They win
+        over the `fields` of the experiment, which every episode has; None as a value takes
+        one of them away."""
         task = self._episode or ""
         extra: dict[str, object] = {}
         verdict = check_label(label)  # a mistyped one: before anything is sent
-        check_fields(fields)
+        merge_fields(self.cfg.episode_fields, fields)
         if verdict:
             extra["label"] = verdict
         if note:
@@ -1426,7 +1432,7 @@ class Session:
         if aborted:
             try:
                 extra["aborted"] = check_aborted(aborted)
-                check_fields(fields)
+                merge_fields(self.cfg.episode_fields, fields)
             except Exception:
                 self.discard()  # the robot must stop all the same
                 raise
@@ -1793,7 +1799,7 @@ class Session:
         if not callable(label):
             check_label(label)  # a mistyped verdict: before the robot moves
         if not callable(fields):
-            check_fields(fields)
+            merge_fields(self.cfg.episode_fields, fields)
         name = task(self.next_info()) if callable(task) else task
         if home:
             self.home(pose=home if isinstance(home, str) else None)
@@ -1841,7 +1847,7 @@ class Session:
                 discard_on_error = True
             verdict = check_label(label(stopped) if callable(label) else label)
             named = fields(stopped) if callable(fields) else fields
-            check_fields(named)
+            merge_fields(self.cfg.episode_fields, named)
             discard_on_error = False
             if named:
                 return self.save(label=verdict, note=note, fields=named)

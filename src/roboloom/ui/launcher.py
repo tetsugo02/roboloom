@@ -8,6 +8,8 @@ The rules (requirements, conflicts, dataset names) are the configuration's own
 
 from __future__ import annotations
 
+import contextlib
+import json
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -41,6 +43,7 @@ from ..config import (
     Option,
     RobotConfig,
     check_options,
+    dataset_note,
     dataset_suffix,
     declared_options,
     load_config,
@@ -523,6 +526,9 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
             )
         except (ValueError, TypeError, OSError):
             sensor_defaults, observation_defaults = [], []
+            # a value for a node of an option that is still off: the sensors are the same
+            with contextlib.suppress(ValueError, TypeError, OSError):
+                sensor_defaults = list(read_config(config, initial.options)["sensors"])
         self.sensor_selection = (
             sensor_defaults if initial.sensors is None else initial.sensors
         )
@@ -733,10 +739,13 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         if self._observe_explicit:
             return
         try:
-            # Only controller defaults are needed; inactive sensor files stay unread.
-            tree = read_config(
-                self.config, self.chosen, sensors=[], experiment=self.experiment
-            )
+            # Only controller defaults are needed; inactive sensor files stay unread, and
+            # what is laid over a sensor would be refused without its node.
+            run = self.experiment
+            if run is not None:
+                kept = {k: v for k, v in run.nodes.items() if k[:8] != "sensors."}
+                run = replace(run, nodes=kept)
+            tree = read_config(self.config, self.chosen, sensors=[], experiment=run)
         except (ValueError, TypeError, OSError):
             return  # incomplete configurations remain editable in the launcher
         self.observation_selection = list(
@@ -909,7 +918,12 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         if self._launch_error:
             lines.insert(0, f"last launch failed: {self._launch_error}")
         if self.experiment is not None:
-            lines.append(f"experiment: {self.experiment.name}")
+            if self.experiment.name:
+                lines.append(f"experiment: {self.experiment.name}")
+            lines.extend(
+                f"set: {path} = {json.dumps(value, ensure_ascii=False, default=str)}"
+                for path, value in self.experiment.set.items()
+            )
         if plan.steps:
             lines.append(
                 f"length: {plan.steps} steps of the policy per episode, unless seconds "
@@ -936,6 +950,8 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
                 else f"{self.repo_id}{dataset_suffix(self.options, plan.options)}"
             )
         )
+        if cfg is not None and (whose := dataset_note(cfg, self.experiment)):
+            lines.append(whose)
         lines.append(
             "video codec: "
             + (
@@ -1050,6 +1066,6 @@ def choose(
         experiment=experiment,
         policy=policy,
     ).run()
-    if isinstance(plan, LaunchPlan) and experiment is None:
+    if isinstance(plan, LaunchPlan) and not (experiment and experiment.name):
         save_last(config, plan)
     return plan

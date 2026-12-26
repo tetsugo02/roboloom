@@ -22,7 +22,7 @@ from .core.source import Reader, Sample, Source
 from .errors import ConfigError
 from .inputs.base import InputDevice, JointInput
 from .recording import ACTION, EpisodeRecorder, action_stream
-from .recording.episodes import Field
+from .recording.episodes import Field, merge_fields
 from .robots.base import Follower, JointBus
 from .robots.safety import FollowerSafety, make_command
 from .sensors.audio.base import PcmAudio
@@ -318,6 +318,7 @@ class InProcessSession:
         """Save the stopped episode; `label` ("success" / "failure"), `note` and
         `fields` (named values) go into the dataset's record of it
         (`recording.episodes`)."""
+        fields = merge_fields(self.cfg.episode_fields, fields)
         self.last_metrics = self.recorder.metrics()
         return self.recorder.save(label, note, fields=fields)
 

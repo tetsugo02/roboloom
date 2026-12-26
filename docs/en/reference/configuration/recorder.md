@@ -19,6 +19,8 @@ Keys of the node YAML files that `recorder:` and `session:` of `config.yaml` poi
 
 A row is final once every follower's commands passed its interval, or after `grace_ms`.
 
+An [experiment file](index.md#experiments) changes these settings, except `max_age_ms`, under `nodes.recorder` <span class="status status--mock">Mock only</span>.
+
 ```yaml
 # nodes/recorder.yaml
 max_age_ms:
@@ -65,7 +67,7 @@ The default is H.264 because it plays almost everywhere; LeRobot's own default i
 video_codec: av1
 ```
 
-To choose it per launch, use `video_codec` of `load_config` and `Session.launch`, or `--video-codec` on the CLI. `None` (omitted on the CLI) keeps the YAML's choice.
+To choose it per launch, use `video_codec` of `load_config` and `Session.launch`, or `--video-codec` on the CLI. `None` (omitted on the CLI) keeps the YAML's choice, or that of the experiment file (`nodes.recorder.video_codec`).
 
 ```python
 from roboloom import Session, load_config

@@ -20,7 +20,7 @@ command_deadline_ms: 300
 
 - The `factory` module is looked up in the installed packages first, then in the robot's directory (`.roboloom/<robot>/`). A policy file kept next to the configuration is imported without `PYTHONPATH`; an installed module of the same name takes precedence. The project's root and `src/` are not searched ([where a policy is found](custom.md#interface)).
 - The policy and its checkpoint, the options, the dataset, the task and the length go into an [experiment file](../reference/configuration/index.md#experiments) of the project (`configs/roboloom/<name>.yaml`). `roboloom infer --experiment <name>` is then all it takes, and `nodes/policy.yaml` stays as it is.
-- `roboloom infer` turns on the option named `policy`. `--policy` and `--policy-kwargs` replace the policy without editing the YAML.
+- `roboloom infer` turns on the option named `policy`. `--policy` and `--policy-kwargs` replace the policy without editing the YAML. To change one argument and keep the others, use [`--set`](../reference/cli.md#set) <span class="status status--mock">Mock only</span>, e.g. `--set controllers.policy.kwargs.checkpoint=$PWD/outputs/b.ckpt`.
 - The template's default policy `roboloom.policy:hold` keeps the arms in place. Use it to check the inference path on hardware for the first time.
 - Choosing what the policy observes is described in [Selecting observations](custom.md#observations).
 
@@ -52,7 +52,7 @@ To compare checkpoints, load the next one into the running dataflow between two 
 
 | Words | Meaning |
 | --- | --- |
-| `kwargs.<key>=<value>` | Laid over the kwargs the present policy was loaded with; the others stay. Dots go into nested mappings (`kwargs.model.horizon=8`), and lists are replaced (one of mappings with a `name` or `group` merges entry by entry). The value is JSON if it reads as JSON, YAML if it starts with `[` or `{`, else text. Quote a value with spaces, as in a shell |
+| `kwargs.<key>=<value>` | Laid over the kwargs the present policy was loaded with; the others stay. Dots go into nested mappings (`kwargs.model.horizon=8`), and lists are replaced (one of mappings with a `name` or `group` merges entry by entry). The value is JSON if it reads as JSON, YAML if it starts with `[` or `{`, else text (`True` and `False` are booleans). Quote a value with spaces, as in a shell |
 | `factory=<module:callable>` | Another policy. Its kwargs start empty |
 | none | The same policy with the same kwargs again, e.g. after its checkpoint file has changed |
 

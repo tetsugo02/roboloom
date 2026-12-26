@@ -21,13 +21,14 @@ from textual.timer import Timer
 from textual.widgets import Button, Footer, OptionList, RichLog, Static, Tabs
 from textual.widgets.option_list import Option
 
-from ..recording.episodes import parse_save
+from ..recording.episodes import field_text, parse_save
 from .backend import ESTOP_SENT
 from .command import CommandInput
 from .keys import DEFAULTS, NAMED, STATES, KeyMap, in_state, labelled, pressed
 from .models import (
     Backend,
     Closed,
+    FieldQuestion,
     HomeOption,
     LogEvent,
     Notice,
@@ -72,6 +73,24 @@ class Confirmation(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+class FieldDialog(Confirmation):
+    """Asks for the field a save waits for; the answer is the command to submit."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("e,ctrl+g,f12", "app.estop", show=False, priority=True),
+    ]
+
+    def __init__(self, question: FieldQuestion):
+        super().__init__(
+            f"{question.command}: which {question.name}?\n"
+            "Esc: back to the stopped episode   e: ESTOP",
+            (
+                (question.answer(None), "(no value)"),
+                *((question.answer(v), field_text(v)) for v in question.values),
+            ),
+        )
 
 
 class HomeModal(ModalScreen[str | None]):
@@ -343,6 +362,7 @@ class OperatorApp(App[str]):
         self._selected = ""
         self._complete_prompted = False
         self._home_prompted = False
+        self._question: FieldQuestion | None = None  # its dialog is still to open
         self._exit_requested = False
         self._interrupt_requested = False
         self._log_end_requested = False
@@ -509,6 +529,10 @@ class OperatorApp(App[str]):
             self._flush_logs()
         elif isinstance(notice, Signal):
             self._ring(notice.kind)
+        elif isinstance(notice, FieldQuestion):
+            self._question = notice
+            if len(self.screen_stack) == 1:
+                self._ask_field()
         else:
             self.snapshot = notice
             if not self.query("#tuning-menu"):
@@ -585,6 +609,25 @@ class OperatorApp(App[str]):
             ):
                 self._complete_prompted = True
                 self.action_request_quit()
+            elif self._question is not None and len(self.screen_stack) == 1:
+                # it came while another dialog was open; the episode may be gone by now
+                if notice.state in ("stopped", "estop", "fault"):
+                    self._ask_field()
+                self._question = None
+
+    def _ask_field(self) -> None:
+        question, self._question = self._question, None
+        if question is None or self._exit_requested:
+            return
+        self._cancel_drag()
+        self.push_screen(FieldDialog(question), self._decided)
+
+    def _decided(self, command: str | None) -> None:
+        """The operator's decision on the stopped episode (None: none yet). A question
+        that came while its dialog was open, from a save key pressed twice, is over."""
+        self._question = None
+        if command:
+            self.backend.submit(command)
 
     def _ring(self, kind: SignalKind) -> None:
         """Tell `kind` with the terminal's bell, after what is being told; a failure
@@ -1055,7 +1098,7 @@ class OperatorApp(App[str]):
             self._cancel_drag()
             self.push_screen(
                 Confirmation(prompt, (("discard", "Discard the episode"),)),
-                lambda choice: self.backend.submit(line) if choice else None,
+                lambda choice: self._decided(line) if choice else None,
             )
         else:
             self.backend.submit(line)

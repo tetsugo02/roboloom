@@ -55,9 +55,11 @@ cfg = load_config(
 | 変えるもの | 渡し方 |
 | --- | --- |
 | 保存先（`output`，`repo_id`） | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| `dataset_fps` | `experiment={"dataset": {"root": ..., "repo_id": ..., "fps": ...}}` |
 | nodeの設定（followerを除く） | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| recorderの設定（`max_age_ms` を除く） | `experiment={"nodes": {"recorder": {...}}}` |
 | option，模擬か実機か，sensor，観測，video codec | `options`，`mock`，`sensors`，`observe`，`video_codec` |
-| `dataset_fps`，recorder・viewer・episodeのhook・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
+| `max_age_ms`，viewer・episodeのhook・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
 
 - `load_config` は，`experiment` のmappingを `Session.launch` と同じく[実験file](../configuration/index.md#experiments)として検査します．未知のkeyは拒否し，相対pathの `dataset.root` はcommandを実行したdirectoryから見ます．mappingの `robot` と `options` は使わないので，最初の引数と `options=` で渡します．
 - 比べるのは，`RobotConfig` のfield，各nodeのYAML，組み込みのnode classの属性のうちkeyと同じ名前のものです．nodeがkeyから計算した属性（`deadline_ms` など），方策のcontrollerの属性 `hold`（方策の `options()` が置き換えます），自作のnode classの属性は比べません．自作のclassは，自分で求めた値を属性に持ち，`self.cfg` には書き込みません．読み込んだ後に書き込むと変更とみなされ，同じ `RobotConfig` の次の `launch` が拒否されます．
@@ -155,7 +157,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 | 呼び出し・項目 | 動作 |
 | --- | --- |
-| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`・`note`・`fields` は [episodeごとの記録](../../policy/evaluation.md#labels-python) に残る．`wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
+| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`・`note`・`fields` は [episodeごとの記録](../../policy/evaluation.md#labels-python) に残る．`fields` は [実験](../configuration/index.md#experiments) の `fields` より優先し，値を `None` にした項目は外れる．`wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
 | `EpisodeResult.pending` | background保存では既定の `save()` と，保持するepisodeに対する `record()` が `pending=True`，`saved=False`，`index=None` の結果を返す．保存済みepisodeの番号は確定した結果から取得する． |
 | `discard(*, aborted=None, fields=None)` | 途中のepisodeを破棄します．`aborted={"ended": "fault", "node": "...", "reason": "..."}` を渡すと，途中で終わった回として，結果を `fields` とともに [途中で終わった回](../../data/recording.md#aborted-runs) に残します．`record` は自動で渡します．保存できない値なら，結果を残さずepisodeを破棄してから `ValueError` を上げます．<span class="status status--mock">模擬のみ</span> |
 | `wait_saves(timeout=None) -> list[EpisodeResult]` | このSessionで保存待ちに入れたepisodeの結果を，未回収の完了分も含めて受け付け順に集める．対象の保存がすべて終わってから，失敗があれば `SessionError` を上げる．`report["results"]` に成功分，`report["failures"]` に失敗分が入る．background保存の失敗報告では，`error` に全文，`cause` に例外の型とmessage，`kept` に保持したspoolのpathが入る．timeoutは `SessionError` になり，結果は後から取得できる． |

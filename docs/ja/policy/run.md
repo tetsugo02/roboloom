@@ -20,7 +20,7 @@ command_deadline_ms: 300
 
 - `factory` のmoduleは，install済みのpackageを先に探し，見つからなければrobotのdirectory（`.roboloom/<robot>/`）を探します．設定の隣に置いた方策のfileは，`PYTHONPATH` なしで読み込めます．同じ名前のmoduleがinstall済みなら，そちらが使われます．projectの直下と `src/` は探しません（[方策を置ける場所](custom.md#interface)）．
 - 方策とcheckpoint，有効にするoption，保存先，task，長さは，projectの [実験file](../reference/configuration/index.md#experiments)（`configs/roboloom/<名前>.yaml`）にまとめます．`roboloom infer --experiment <名前>` だけで走り，`nodes/policy.yaml` は書き換えません．
-- `roboloom infer` は，`policy` という名前のoptionを自動で有効にします．`--policy` と `--policy-kwargs` で，YAMLを書き換えずに方策を差し替えられます．
+- `roboloom infer` は，`policy` という名前のoptionを自動で有効にします．`--policy` と `--policy-kwargs` で，YAMLを書き換えずに方策を差し替えられます．ほかの引数を残して1つだけ変えるには [`--set`](../reference/cli.md#set) を使います <span class="status status--mock">Mock only</span>（例：`--set controllers.policy.kwargs.checkpoint=$PWD/outputs/b.ckpt`）．
 - templateの既定の方策 `roboloom.policy:hold` は，腕をその場に留めます．実機で，推論の経路を初めて確かめるときに使います．
 - 方策が見る観測の選び方は [観測を選ぶ](custom.md#observations) にあります．
 
@@ -52,7 +52,7 @@ checkpoint を比べるときは，episode と episode の間に，動いてい�
 
 | 語 | 意味 |
 | --- | --- |
-| `kwargs.<key>=<value>` | 今の方策を読み込んだときの kwargs に重ねる．書かなかった key は残る．入れ子の mapping は点で区切る（`kwargs.model.horizon=8`）．list は置き換える（`name` か `group` を持つ mapping の list は，同じ名前の項目ごとに重ねる）．値は，JSON として読めれば JSON，`[` か `{` で始まれば YAML，それ以外は文字列．空白を含む値は shell と同じように引用符で囲む |
+| `kwargs.<key>=<value>` | 今の方策を読み込んだときの kwargs に重ねる．書かなかった key は残る．入れ子の mapping は点で区切る（`kwargs.model.horizon=8`）．list は置き換える（`name` か `group` を持つ mapping の list は，同じ名前の項目ごとに重ねる）．値は，JSON として読めれば JSON，`[` か `{` で始まれば YAML，それ以外は文字列（`True` と `False` は真偽値）．空白を含む値は shell と同じように引用符で囲む |
 | `factory=<module:callable>` | 別の方策にする．kwargs は空から始まる |
 | なし | 同じ方策を同じ kwargs で読み込み直す．checkpoint の file を書き換えたあとなどに使う |
 

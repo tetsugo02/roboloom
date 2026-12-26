@@ -177,21 +177,55 @@ steps: 200                          # --steps (infer; or seconds: 40)
 episodes: 10                        # --episodes
 home: true                          # --home; use a name for --home NAME
 confirm: true                       # --confirm (mock only)
+fields: {object: cup}               # in the record of every episode (mock only)
+field_choices: {cause: [slip, drop]}  # asked for at each save (mock only)
 ```
 
 `dataset.root` is relative to the directory the command runs in; with `dataset` the
-options' names are not appended. `nodes` may name only nodes present after the options,
-never `followers.*` (their limits guard every command). Unknown keys are refused;
+options' names are not appended. `dataset.fps` (whole Hz; needs `root` and `repo_id`)
+replaces the robot's `dataset_fps`, and `nodes.recorder: {video_codec, quality,
+min_free_gb, ...}` is laid over the recorder's settings (both mock only). `nodes` may
+otherwise name only nodes present after the options, never `followers.*` (their limits
+guard every command) nor `recorder.max_age_ms`. Unknown keys are refused;
 command-line values win; `seconds` or `steps` must be in one of the two.
 `home: true | false | <name>` uses the default poses, skips homing (default), or
 selects a saved pose before each episode. `confirm` is a boolean, off by default. `confirm: true` asks whether to save or
 discard after each episode of `record` or `infer`. Inference needs a task, and
-plain mode needs a TTY on stdin. Python:
+plain mode needs a TTY on stdin. `fields` (text, numbers, booleans) go into the record of
+every episode and of every run that ended early; what a save gives wins, and `object=`
+leaves one out. `field_choices` makes the operator screen open a list per field at each
+save by the operator (also after `finish`): use it with `confirm`, because `record` and
+`infer` otherwise save without asking. Not asked: `roboloom session save`, Python, and
+`--plain`, whose `--confirm` prompt prints the values to type. Python:
 `Session.launch(experiment=<name|path|mapping>)` (pass what Hydra composed as a
 mapping; roboloom does not depend on Hydra). A `backend: server` policy is served from
 the same file: `roboloom serve-policy --experiment <file>`. In the operator screen the
 episode count is a goal: after it, use Move home or the teleop toggle as needed and Start to run further
 episodes. The status banner shows episode progress.
+
+**Do not copy an experiment file to change one value**: extend it (mock only).
+
+```yaml
+# configs/roboloom/drawer_20000.yaml
+extends: drawer.yaml                          # an experiment file in the same directory
+without: [controllers.policy.action_horizon]  # optional: keys of the base to drop
+nodes:
+  controllers.policy: {kwargs: {checkpoint: outputs/drawer/step_20000.ckpt}}
+```
+
+`nodes` and `dataset` merge key by key (plain lists as a whole, a node file's name replaces
+the base's entry), `fields` and `field_choices` by the field's name (`null` takes one away),
+`seconds` / `steps` replace the base's length in either unit, the other
+keys are replaced. The episodes go into `dataset.root`: without a `root` of its own, even
+with another `repo_id`, the file records into the base's directory (`validate`, the start of
+`run`, `record` and `infer`, and the launcher say `note: dataset ... comes from
+drawer.yaml`). Ask whether the episodes should mix; if not, give both keys.
+`without` takes `<role>.<node>[.<key>]`, `recorder.<key>`, `dataset.<key>`,
+`fields.<name>` or a top-level key. A mapping over a node to which the base gives a node file is refused: use a
+node file that extends that one. Python mappings cannot have `extends`. For one run, `--set
+controllers.policy.rate_hz=5` changes a value without a file ([cli.md](cli.md)); in Python,
+`with_changes(load_experiment("drawer"), [("controllers.policy.rate_hz", 5)])` from
+`roboloom.config`. An older roboloom refuses these keys.
 
 Choosing options: CLI `--with a,b` / `--without a,b` (added to / removed from the
 defaults); Python `options=[...]` is the **whole set** (not added to defaults), `None`

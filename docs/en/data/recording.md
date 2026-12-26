@@ -144,7 +144,7 @@ A dataset created by an earlier version from a decimal `dataset_fps` has `"fps":
 
 `meta/roboloom.json` keeps the roboloom version that created the dataset, the unit of every entry of `action` and `observation.state`, and, for every run that saved an episode, its options and configuration (`meta/roboloom_config/<name>.json`, the nodes' values as loaded). Files a node file points to (gravity models, tuning, calibration) are not copied.
 
-When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files. <span class="status status--mock">Mock only</span>
+When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files, the experiment file and [`--set`](../reference/cli.md#set). <span class="status status--mock">Mock only</span>
 
 A dataset made with [`roboloom delete-episodes`](check-and-train.md#delete-episodes) has an `edited` list, one entry per deletion: `date`, `removed_episodes` (as the dataset it was made from numbered them), `reason`, `by` (the roboloom version) and `source` (that dataset's directory name). <span class="status status--mock">Mock only</span>
 
@@ -162,7 +162,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `controllers.<controller>.policy` | The loaded policy's factory, kwargs and file metadata, or the policy server's connection settings. Includes the optional `describe` output or `describe_error`. [Recorded policy metadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `controllers.<controller>.hooks` | What each hook did in the episode, by its name: `changed` (periods in which it changed the action), `errors`, `over`, `max_ms`, `last_error` and `notes` (the last value of each `ctx.note`). They come from the policy node's last status, sent when the episode ends. If `save` comes sooner (the node is still inferring) or the run is cut short, the last 250 ms or so can be missing; an error in `on_episode_ended` can be missing, too. [Values in every row](../policy/hooks.md#record) are declared in the YAML <span class="status status--mock">Mock only</span> |
 | `label`, `note` | The evaluation verdict (`success` or `failure`; `null` when none was given) and a note |
-| `fields` | Named values given with the episode, such as `{"object": "cup", "cause": "slip"}` ([Conditions and causes](../policy/evaluation.md#fields)), and those [episode hooks](episode-hooks.md#record) added. Absent without any <span class="status status--mock">Mock only</span> |
+| `fields` | Named values given with the episode, such as `{"object": "cup", "cause": "slip"}` ([Conditions and causes](../policy/evaluation.md#fields)). They include the `fields` of the [experiment file](../reference/configuration/index.md#experiments) and those [episode hooks](episode-hooks.md#record) added. Where two name the same field, the one given with the save wins over the hook's, and the hook's over the experiment's. Absent when there are none <span class="status status--mock">Mock only</span> |
 | `requests` | What hooks asked for with [`request`](../policy/hooks.md#requests), in order: `t_s` (seconds since the start), `hook`, `command` (`teleop` or `stop`), `reason`, `accepted` and `refused` (why not, or an empty text). Absent without any <span class="status status--mock">Mock only</span> |
 
 - A verdict is given when saving: `save(label=...)` and `record(..., label=...)` in Python ([Recording an evaluation's verdicts](../policy/evaluation.md#labels)), `save success` or `save failure` in the operator screen's command box or the `--plain` line input, `roboloom session save success` from another terminal.
@@ -182,7 +182,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `node`, `reason` | The node it happened at (empty when unknown) and the message, cut to 1024 bytes |
 | `task`, `frames` | The task and the number of rows that were dropped |
 | `controllers` | What each controller reported when the run was discarded, with the same keys as in [Episode records](#episode-records) |
-| `fields` | The values given as `record(..., fields={...})`, unless `fields` is a function, and those [episode hooks](episode-hooks.md#record) added before the discard. Absent without any |
+| `fields` | The `fields` of the [experiment file](../reference/configuration/index.md#experiments), those [episode hooks](episode-hooks.md#record) added before the discard, and the values given as `record(..., fields={...})`; a later one of these wins. A function given as `fields` is not called. Absent when there are none |
 | `requests` | What hooks asked for before the end, as in [Episode records](#episode-records). Absent without any |
 
 | `ended` | When |

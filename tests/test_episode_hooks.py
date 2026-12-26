@@ -922,6 +922,66 @@ def test_a_counted_run_that_ended_early_has_the_fields_of_its_hooks(
     assert (events[-1]["reason"], events[-1]["node"]) == ("fault", "follower")
 
 
+def test_hooks_win_over_the_experiment_and_the_save_over_both(
+    tmp_path, monkeypatch, cfg
+):
+    constants = {"object": "cup", "light": "off", "cause": "?", "x": 1}
+    cfg.experiment = {**(cfg.experiment or {}), "fields": constants}
+    cause = {"ended": "fault", "node": "follower", "reason": "overload"}
+    begin = (
+        (command("start", 5, task="pick"), recorded(5, light="on", cause="drop")),
+        (b"", answer(5)),
+        (b"", recorder("start", id=5, ok=True)),
+        (b"", recorded(5, x=None)),  # takes the experiment's away
+    )
+    ends = {
+        "save": (
+            (command("stop", 6), recorder("stop", id=6, ok=True)),
+            (command("save", 8, fields={"cause": "slip"}), NOTHING),
+        ),
+        "discard": (
+            (command("discard", 8, aborted=cause, fields={"cause": "slip"}), NOTHING),
+        ),
+    }
+    for name, end in ends.items():
+        (tmp_path / name).mkdir()
+        sent, _, _ = drive(tmp_path / name, monkeypatch, cfg, *begin, *end)
+        (message,) = (m for m in sent if m["command"] == name)
+        assert message["fields"] == {"object": "cup", "light": "on", "cause": "slip"}
+
+
+@pytest.mark.parametrize("end", ["save", "discard"])
+def test_what_hooks_record_is_kept_as_far_as_the_experiment_leaves_room(
+    tmp_path, monkeypatch, cfg, end
+):
+    """All of it fits alone, but not beside the experiment's fields."""
+    constants = {"object": "x" * 600}
+    cfg.experiment = {**(cfg.experiment or {}), "fields": constants}
+    ends = {
+        "save": (
+            (command("stop", 6), recorder("stop", id=6, ok=True)),
+            (command("save", 8), NOTHING),
+        ),
+        "discard": ((command("discard", 8, aborted={"ended": "fault"}), NOTHING),),
+    }
+    values = many("k", 140)
+    sent, reports, _ = drive(
+        tmp_path,
+        monkeypatch,
+        cfg,
+        (command("start", 5, task="pick"), answer(5)),
+        (b"", recorder("start", id=5, ok=True)),
+        (b"", burst(*values)),
+        *ends[end],
+    )
+    (message,) = (m for m in sent if m["command"] == end)
+    kept = len(message["fields"]) - 1
+    assert 100 < kept < 140
+    assert message["fields"] == {**constants, **merged(values[:kept])}
+    (note,) = (r["note"] for r in reports if "note" in r)
+    assert note.startswith("diary: not recorded") and f"k{kept}, " in note
+
+
 def test_hooks_cannot_make_a_save_fail(tmp_path, monkeypatch, cfg):
     long = "x" * 1500
     sent, reports, _ = drive(

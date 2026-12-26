@@ -171,6 +171,9 @@ def test_the_refusal_names_a_way_that_reaches_the_nodes(config, launch, tmp_path
     _controller(cfg).cfg["max_speed"] = 100
     cfg.followers["follower"].cfg["control_hz"] = 50
     cfg.dataset_fps = 10
+    cfg.recorder["grace_ms"] = 100
+    cfg.quality["max_missing_rate"] = 0.2
+    cfg.max_age_ms["camera"] = 900
     cfg.sensors.pop("camera")
     cfg.mode = "hardware"
     with pytest.raises(ConfigError) as refused:
@@ -182,7 +185,16 @@ def test_the_refusal_names_a_way_that_reaches_the_nodes(config, launch, tmp_path
         "mode: mock=...",
         "repo_id: experiment={'dataset': {'repo_id': ...}}",
         "output: experiment={'dataset': {'root': ...}}",
-        "dataset_fps: write it in the configuration file",
+        (
+            "dataset_fps: "
+            "experiment={'dataset': {'root': ..., 'repo_id': ..., 'fps': ...}}"
+        ),
+        "recorder.grace_ms: experiment={'nodes': {'recorder': {'grace_ms': ...}}}",
+        (
+            "quality.max_missing_rate: experiment="
+            "{'nodes': {'recorder': {'quality': {'max_missing_rate': ...}}}}"
+        ),
+        "max_age_ms.camera: write it in the recorder's node file",
         "sensors.camera: sensors=[...]",
         (
             "controllers.controller.max_speed: "
@@ -196,8 +208,15 @@ def test_the_refusal_names_a_way_that_reaches_the_nodes(config, launch, tmp_path
         mock=True,
         sensors=[],
         experiment={
-            "dataset": {"root": str(tmp_path / "trial"), "repo_id": "local/trial"},
-            "nodes": {"controllers.controller": {"max_speed": 100}},
+            "dataset": {
+                "root": str(tmp_path / "trial"),
+                "repo_id": "local/trial",
+                "fps": 10,
+            },
+            "nodes": {
+                "controllers.controller": {"max_speed": 100},
+                "recorder": {"grace_ms": 100, "quality": {"max_missing_rate": 0.2}},
+            },
         },
     )
     with pytest.raises(Launching):
@@ -206,6 +225,8 @@ def test_the_refusal_names_a_way_that_reaches_the_nodes(config, launch, tmp_path
         assert loaded.output == str(tmp_path / "trial")
         assert loaded.repo_id == "local/trial" and not loaded.sensors
         assert _controller(loaded).cfg["max_speed"] == 100
+        assert loaded.dataset_fps == 10 and loaded.recorder["grace_ms"] == 100
+        assert loaded.quality["max_missing_rate"] == 0.2
 
 
 # -- an untouched configuration ------------------------------------------------------

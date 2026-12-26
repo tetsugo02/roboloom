@@ -22,13 +22,16 @@ from .config import (
     Experiment,
     Option,
     RobotConfig,
+    dataset_note,
     declared_options,
     is_configuration,
     load_config,
     load_experiment,
+    parse_change,
     read_config,
     resolve_config,
     select_options,
+    with_changes,
 )
 from .errors import Cancelled, ConfigError, RoboloomError
 from .recording.episodes import LABELS
@@ -245,6 +248,18 @@ def main(argv: list[str] | None = None) -> None:
     devices.add_argument(
         "--mock", action="store_true", help="mock devices instead of the hardware"
     )
+    # single values, for the commands that run a configuration as it is written (not those
+    # that write EEPROM or torque a motor by themselves)
+    changes = argparse.ArgumentParser(add_help=False)
+    changes.add_argument(
+        "--set",
+        dest="set_",
+        action="append",
+        metavar="PATH=VALUE",
+        help="change one value of a node, as an experiment file's `nodes` would: "
+        "controllers.policy.rate_hz=5, controllers.policy.kwargs.checkpoint=PATH, "
+        "recorder.min_free_gb=1; may be repeated, and wins over the experiment",
+    )
     init = sub.add_parser(
         "init", help="create .roboloom/<robot>/ from the robot's configuration template"
     )
@@ -398,18 +413,18 @@ def main(argv: list[str] | None = None) -> None:
     ident.add_argument("--max-rms-mA", type=float, default=15.0)
     sub.add_parser(
         "validate",
-        parents=[configured, devices],
+        parents=[configured, devices, changes],
         help="check a configuration, its dora dataflow and that its policy and hooks "
         "can be imported (opens no device)",
     )
     sub.add_parser(
         "launch",
-        parents=[configured, devices],
+        parents=[configured, devices, changes],
         help="the launcher: choose the operation and options, then start (default)",
     )
     run_cmd = sub.add_parser(
         "run",
-        parents=[configured, devices],
+        parents=[configured, devices, changes],
         help="start the dataflow with the operator screen (many episodes)",
     )
     run_cmd.add_argument(
@@ -419,7 +434,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     rec = sub.add_parser(
         "record",
-        parents=[configured, devices],
+        parents=[configured, devices, changes],
         help="record episodes of a fixed length (default: one) and exit",
     )
     rec.add_argument(
@@ -438,7 +453,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     inf = sub.add_parser(
         "infer",
-        parents=[configured, devices],
+        parents=[configured, devices, changes],
         help="run a learned policy for fixed-length episodes (enables option `policy`)",
     )
     inf.add_argument(
@@ -646,13 +661,22 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _experiment(args: argparse.Namespace) -> Experiment | None:
-    """The experiment the command line names (`--experiment`), loaded once."""
-    name = getattr(args, "experiment", None)
-    if not name:
-        return None
-    if not isinstance(name, Experiment):
-        args.experiment = load_experiment(name)
-    return args.experiment
+    """The experiment the command line names (`--experiment`), loaded once, with the
+    `--set` values laid over it. `--set` alone gives one without a name (`_named`)."""
+    run = getattr(args, "experiment", None) or None
+    if run is not None and not isinstance(run, Experiment):
+        args.experiment = run = load_experiment(run)
+    if changes := getattr(args, "set_", None):
+        args.experiment = run = with_changes(run, map(parse_change, changes))
+        args.set_ = None
+    return run
+
+
+def _named(args: argparse.Namespace) -> Experiment | None:
+    """`_experiment` when there is a file: it says the options and how the run goes, which
+    `--set` alone does not."""
+    run = _experiment(args)
+    return run if run is not None and run.name else None
 
 
 def _run_settings(args: argparse.Namespace) -> None:
@@ -661,11 +685,19 @@ def _run_settings(args: argparse.Namespace) -> None:
     if args.command == "serve-policy":
         return  # the server reads the file itself, without the robot's configuration
     run = _experiment(args)
+    for option, key in (("policy", "factory"), ("policy_kwargs", "kwargs")):
+        if run is None or getattr(args, option, None) is None:
+            continue
+        for path in run.set:  # the option would replace that value
+            if path.startswith("controllers.") and path.split(".")[2] == key:
+                raise ConfigError(
+                    f"give --{option.replace('_', '-')} or --set {path}, not both"
+                )
     if run is not None and getattr(args, "config", None) is None and run.robot:
         args.config = run.robot
     if args.command not in ("record", "infer"):
         return
-    source = "the experiment" if run else "an experiment (--experiment)"
+    source = "the experiment" if _named(args) else "an experiment (--experiment)"
     if run is not None:
         for key in ("task", "episodes"):
             if getattr(args, key) is None:
@@ -1001,6 +1033,8 @@ def _dispatch(args: argparse.Namespace) -> None:
             + (f"; video codec: {codec}" if codec else "")
             + ")"
         )
+        if whose := dataset_note(cfg, _experiment(args)):
+            print(whose)
         for controller in cfg.controllers.values():
             for note in getattr(controller, "notes", list)():
                 print(f"note: {note}")
@@ -1038,7 +1072,7 @@ def _experiment_options(
     choose when the file is one for `infer` that leaves out the policy, which `infer`
     turns on by itself. It counts a policy's actions, or names nodes that only come with
     the policy."""
-    run = _experiment(args)
+    run = _named(args)
     if run is None or INFER_OPTION in chosen:
         return chosen
     try:
@@ -1072,7 +1106,7 @@ def _launcher_plan(
     the command line and its experiment say laid over it. `given`: `_selection`."""
     from .ui.launcher import LaunchPlan
 
-    run = _experiment(args)
+    run = _named(args)
     plan = last or LaunchPlan(options=select_options(options))
     changes: dict[str, Any] = {}
     if given is not None or run is not None:
@@ -1080,6 +1114,11 @@ def _launcher_plan(
         changes.update(sensors=None, observe=None, policy_before_infer=None)
         chosen = select_options(options) if given is None else given
         changes["options"] = _experiment_options(args, path, chosen)
+    given_now = _experiment(args)  # also what `--set` alone gives
+    for settings in given_now.nodes.values() if given_now is not None else ():
+        for key in ("observe", "video_codec"):
+            if not isinstance(settings, str) and key in settings:
+                changes[key] = None  # the last launch's would win over this one
     for key in ("sensors", "observe", "video_codec"):
         if (value := getattr(args, key, None)) is not None:
             changes[key] = value
@@ -1126,7 +1165,7 @@ def _operate_robot(
     asked = args.command != "launch" and bool(
         getattr(args, "with_", None)
         or getattr(args, "without", None)
-        or getattr(args, "experiment", None)  # it says which options
+        or _named(args)  # it says which options
     )
     mock = bool(getattr(args, "mock", False))
     args_home = getattr(args, "home", False)
@@ -1246,6 +1285,7 @@ def _start(
     # a task names an `infer` run and keeps it; without one nothing is saved
     saves = plan.mode != "infer" or bool(plan.task.strip())
     task = plan.task if saves else "inference"
+    whose = dataset_note(cfg, _experiment(args)) if saves else ""
     if live:
         from .ui.app import run_backend
         from .ui.backend import RecordingPlan, SessionBackend
@@ -1272,6 +1312,7 @@ def _start(
             mode=plan.mode,
             recording=recording,
             reselect=reselect,
+            note=whose,
         )
         outcome = run_backend(
             backend,
@@ -1283,6 +1324,8 @@ def _start(
         if backend.session is not None:
             print(f"logs: {backend.session.log_dir}")
         return outcome
+    if whose:
+        print(whose, flush=True)
     try:
         session = Session.launch(
             cfg, policy=policy, policy_kwargs=policy_kwargs, screen=False

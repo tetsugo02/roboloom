@@ -40,6 +40,7 @@ uv run roboloom serve-policy --experiment configs/roboloom/drawer.yaml   # the e
 | `authkey_env` | 秘密の文字列を読む環境変数（既定 `ROBOLOOM_POLICY_AUTHKEY`）．roboloomを動かす環境にも同じ値が要る |
 
 - `factory` のmoduleと `kwargs` の相対pathは，serverを起動したdirectoryと環境で解決します．
+- `--experiment` は，実験fileと，それが [`extends`](../reference/configuration/index.md#experiment-extends) で指すfileを読みます．未知のkeyと，実験fileでは変えられないもの（`followers.*`，recorderの `max_age_ms`）は，起動するときと同じく拒否します．別の計算機で動かすときは，すべてのfileを写します．
 - `backend: server` では `roboloom infer --policy`・`--policy-kwargs` と [`load_policy`](run.md#load-policy) は使えません（方策を読み込むのはserverです）．別の方策を動かすには，その方策で [serverを起動し直します](#restart)．
 - `factory: roboloom.policy.remote:connect` と `kwargs: {address: ...}` を直接書く以前の形も動きます．
 

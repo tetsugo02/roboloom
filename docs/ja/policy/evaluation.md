@@ -36,8 +36,18 @@ uv run roboloom label --with policy 3 --field cause=        # 消す
 | 操作画面，`--plain`，`--confirm` のprompt | `save failure cause=slip object="red cup"` |
 | 別の端末 | `roboloom session save 'failure cause=slip'` |
 | Python | `record(..., fields=...)`，`save(fields=...)`（[Pythonから](#labels-python)） |
+| 実験のすべてのepisode | [実験file](../reference/configuration/index.md#experiments) の `fields` |
+| 保存のたびにリストから選ぶ | 実験fileの `field_choices` |
 | あとから | `roboloom label ... --field name=value`（[CLI](../reference/cli.md#label)） |
 
+```yaml
+# configs/roboloom/drawer.yaml
+fields: {object: cup, distance_cm: 5}           # すべてのepisodeの記録に入る
+field_choices: {cause: [slip, drop, timeout]}   # 保存のたびに操作画面が尋ねる
+```
+
+- 保存のときに付けた値は，実験の `fields` より優先します．`object=mug` はそのepisodeだけ値を置き換え，`object=` は項目を外します．[途中で終わった回](../data/recording.md#aborted-runs) にも，実験の `fields` が入ります．
+- `field_choices` があると，操作画面は保存の前にリストを開きます（[保存のときに尋ねる項目](../reference/operator-screen.md#field-choices)）．`record` と `infer` でepisodeごとに尋ねるには，`--confirm` が要ります．なければ尋ねずに保存します．選んだ値の型は変わりません（`5` は数のまま）．操作画面や `--confirm` のpromptで，リストにある値を入力したときも同じです．
 - 名前は64文字以内で，`=` を含められません．値は文字列，有限の数，`true`・`false` のどれかです．入力した値は文字列として残ります．1 episodeの項目は，JSONにして全部で2048 byteまでです．
 - それ以外は保存の前に拒否します．episodeは残るので，直して保存できます．
 

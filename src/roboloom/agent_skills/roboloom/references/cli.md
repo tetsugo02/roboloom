@@ -16,11 +16,26 @@ Flags of commands that open devices:
 
 `--hardware` was removed; passing it is an error.
 
+`validate`, `launch`, `run`, `record` and `infer` also take `--set PATH=VALUE`, repeatable
+(Mock only): one value of a node without writing a file, e.g.
+`--set controllers.policy.rate_hz=5
+--set controllers.policy.kwargs.checkpoint=$PWD/outputs/b.ckpt` (the other kwargs stay,
+unlike `--policy-kwargs`). `PATH` is `<role>.<node>.<key>[.<key>...]` or `recorder.<key>`.
+`VALUE` is JSON, YAML when it starts with `[` or `{`, else text (`True`/`False` are
+booleans); a list is given whole (one of mappings with a `name` or `group` merges by it).
+It wins over the experiment, and the later of two wins. Refused: what an experiment file
+may not change (`followers.*`, `recorder.max_age_ms`), a node the experiment gives as a
+node file, `kwargs`/`factory` together with `--policy-kwargs`/`--policy` or with `backend:
+server`. The dataset's `meta/roboloom_config/` keeps the values under `set`. Not for
+`check-policy` and the dataset commands. For a comparison that will be repeated, write an
+experiment that
+[`extends`](configuration.md#experiment-files) the first one instead.
+
 ## Commands
 
 | Command | Purpose | Opens devices |
 | --- | --- | --- |
-| `roboloom [robot]` / `roboloom launch [robot]` | launcher: pick robot, operation, options, mock. Always opens it: `--with`, `--without`, `--sensors`, `--observe`, `--video-codec`, `--mock` and `--experiment` (options, task, length, episodes, home, confirm) become its initial values (Mock only) | on Launch |
+| `roboloom [robot]` / `roboloom launch [robot]` | launcher: pick robot, operation, options, mock. Always opens it: `--with`, `--without`, `--sensors`, `--observe`, `--video-codec`, `--mock` and `--experiment` (options, task, length, episodes, home, confirm, video codec) become its initial values (Mock only) | on Launch |
 | `roboloom init <robot> [--root DIR] [--template PKG_OR_DIR] [--update]` | create `.roboloom/<robot>/` from the template (shipped: `rakuda2`, `piper-pika`; `--template`: a package's `template/` or a directory); `--update` brings an existing project up to the installed template without overwriting edited or measured files | no |
 | `roboloom validate [robot]` | check configuration + dataflow and import (not call) the policy and hook factories; print options and dataset. Imports e.g. PyTorch: not while a real robot runs | no |
 | `roboloom setup [robot] [--step check,can,arms,senses,trackers,grippers,validate]` | identify which CAN adapter / serial port / tracker is which PiPER, Pika Gripper, Pika Sense (the person turns joint1, opens a Sense, moves a Sense, unplugs a gripper) and write them into the node files; interactive | reads |
@@ -128,6 +143,9 @@ Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
 - `finish [success|failure]` typed during an episode stops and saves it at once, without
   the review of its quality warnings. It is an operation of the screen only, not of
   `roboloom session` or `--plain`. No key has it by default (Mock only).
+- With `field_choices` in the experiment file, a save on the screen (after `finish`, too)
+  first opens a list per field. Cancel or Esc saves nothing and leaves the episode
+  stopped (Mock only).
 - `keys:` in `nodes/session.yaml` gives operations other keys, e.g. for a foot pedal
   ([configuration.md](configuration.md#operator-screen-keys)).
 - `bell: true` in the same file rings the terminal's bell: once when an episode starts or

@@ -19,6 +19,8 @@
 
 行は，全followerの指令がその区間を過ぎたとき，または `grace_ms` が過ぎたときに確定します．
 
+[実験file](index.md#experiments)の `nodes.recorder` で，`max_age_ms` 以外の設定を変えられます <span class="status status--mock">模擬のみ</span>．
+
 ```yaml
 # nodes/recorder.yaml
 max_age_ms:
@@ -65,7 +67,7 @@ quality:
 video_codec: av1
 ```
 
-起動ごとに変えるときは，`load_config`・`Session.launch` の `video_codec`，CLI の `--video-codec` を使います．`None`（CLI では省略）は YAML の指定のままです．
+起動ごとに変えるときは，`load_config`・`Session.launch` の `video_codec`，CLI の `--video-codec` を使います．`None`（CLI では省略）は YAML の指定のまま，または実験fileの指定（`nodes.recorder.video_codec`）です．
 
 ```python
 from roboloom import Session, load_config

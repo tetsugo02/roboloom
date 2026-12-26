@@ -24,7 +24,13 @@ from ..hooks.config import check_timeout_s
 from ..hooks.events import EpisodeDiscarded, EpisodeSaved, EpisodeSaveFailed, Event
 from ..hooks.link import COMMANDS
 from ..recording import episodes
-from ..recording.episodes import FIELDS_BYTES, Field, check_fields, lay_over
+from ..recording.episodes import (
+    FIELDS_BYTES,
+    Field,
+    check_fields,
+    lay_over,
+    merge_fields,
+)
 from .episode_events import EpisodeEvents, Why
 from .flow import HOOKS, REQUEST_PREFIX, SESSION_EVENTS
 from .hook_requests import recorded, told
@@ -100,6 +106,7 @@ class SessionHooks:
         self._send, self._report = send, report
         self._publisher = Publisher("session")
         self._root = Path(cfg.output)
+        self._constants = cfg.episode_fields  # of the experiment, for every episode
         self._events = EpisodeEvents(cfg)
         self._records: dict[int, _Record] = {}
         self._timeout_s = check_timeout_s(cfg.hooks)
@@ -124,7 +131,7 @@ class SessionHooks:
             self._held = None
         events = self._events.command(request, status, why)
         if (ident := self._events.starting) is not None:
-            self._records.setdefault(ident, _Record())
+            self._records.setdefault(ident, self._record_of_one())
         self._tell(events)
 
     def reported(self, report: Mapping) -> None:
@@ -163,7 +170,7 @@ class SessionHooks:
         event = self._events.ask(request, status)
         self._publish("episode_event", asdict(event))
         assert event.episode_id is not None
-        self._records[event.episode_id] = _Record()
+        self._records[event.episode_id] = self._record_of_one()
         deadline = time.monotonic() + self._timeout_s + MARGIN_S
         self._held = _Held(request, event.episode_id, deadline)
         return True
@@ -229,6 +236,10 @@ class SessionHooks:
 
     # -- the fields hooks record -----------------------------------------------------
 
+    def _record_of_one(self) -> _Record:
+        """For a new episode: the experiment's fields take their room from the start."""
+        return _Record(written=dict(self._constants))
+
     def _record(self, messages: Iterable[Mapping]) -> None:
         """Keep what hooks recorded, value by value in their order, as far as the record
         of the episode has room."""
@@ -257,16 +268,17 @@ class SessionHooks:
             self._write(record)
 
     def fields(self, given: Mapping[str, Field | None] | None) -> dict[str, Field]:
-        """The fields a `save` (or a discarded run that counts) sent now carries: what
-        hooks recorded, under those `given` with it. Hooks never make a save fail."""
-        named = check_fields(given)
+        """The fields a `save` (or a discarded run that counts) sent now carries: the
+        experiment's, over them what hooks recorded, and those `given` with it over both.
+        Hooks never make a save fail."""
+        named = merge_fields(self._constants, given)
         ident = self._events.current
         record = self._records.get(ident) if ident is not None else None
         if record is None:
             return named
         record.given = frozenset(given or ())
         try:
-            values = {**record.values, **(given or {})}
+            values = {**self._constants, **record.values, **(given or {})}
             named = check_fields({n: v for n, v in values.items() if v is not None})
         except ValueError as exc:
             note = f"what the hooks recorded is left out: {exc}"

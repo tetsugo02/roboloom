@@ -55,9 +55,11 @@ cfg = load_config(
 | To change | Where |
 | --- | --- |
 | Where the episodes go (`output`, `repo_id`) | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| `dataset_fps` | `experiment={"dataset": {"root": ..., "repo_id": ..., "fps": ...}}` |
 | A setting of a node (except followers) | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| A setting of the recorder (except `max_age_ms`) | `experiment={"nodes": {"recorder": {...}}}` |
 | Options, mock or hardware, sensors, observations, video codec | `options`, `mock`, `sensors`, `observe`, `video_codec` |
-| `dataset_fps`; the settings of the recorder, the viewer, the episode hooks, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
+| `max_age_ms`; the settings of the viewer, the episode hooks, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
 
 - `load_config` checks an `experiment` mapping like an [experiment file](../configuration/index.md#experiments), as `Session.launch` does: an unknown key is refused, and a relative `dataset.root` is taken from the directory where the command runs. Its `robot` and `options` are not applied: name the robot as the first argument and pass `options=`.
 - Compared are the fields of `RobotConfig`, the YAML of each node, and the attributes of a built-in node class named like its keys. Not compared are the attributes a node works out from its keys (e.g. `deadline_ms`), the `hold` of a policy controller (the policy's `options()` replace it), and the attributes of a node class of your own. Such a class keeps the values it works out in attributes and does not write into `self.cfg`: written after loading, they count as a change, and the next `launch` of the same `RobotConfig` is refused.
@@ -155,7 +157,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 | Call or field | Behavior |
 | --- | --- |
-| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`, `note` and `fields` go into the [episode record](../../policy/evaluation.md#labels-python). `wait=None` follows `background_save`. Use `wait=True` for this episode's final result. With `background_save: false`, `save` always waits for the write. |
+| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`, `note` and `fields` go into the [episode record](../../policy/evaluation.md#labels-python). `fields` wins over the `fields` of the [experiment](../configuration/index.md#experiments), and `None` as a value takes that field away. `wait=None` follows `background_save`. Use `wait=True` for this episode's final result. With `background_save: false`, `save` always waits for the write. |
 | `EpisodeResult.pending` | In background mode, `save()` by default and `record()` for kept episodes return `pending=True`, `saved=False`, and `index=None`. Use a final result for the saved index. |
 | `discard(*, aborted=None, fields=None)` | Drops the episode in progress. `aborted={"ended": "fault", "node": "...", "reason": "..."}` says that the run ended early: its outcome is kept, with `fields`, in the [aborted runs](../../data/recording.md#aborted-runs). `record` passes it by itself. When they cannot be stored, the episode is dropped without a record and `ValueError` is raised. <span class="status status--mock">Mock only</span> |
 | `wait_saves(timeout=None) -> list[EpisodeResult]` | Collects this Session's queued results in submission order, including completed results that have yet to be collected. After those saves finish, raises `SessionError` if any failed, with successes in `report["results"]` and failures in `report["failures"]`. A failed background save report includes the full `error`, the exception type and message in `cause`, and the retained spool path in `kept`. A timeout raises `SessionError` and the results can be collected later. |
