@@ -20,7 +20,7 @@ Flags of commands that open devices:
 
 | Command | Purpose | Opens devices |
 | --- | --- | --- |
-| `roboloom [robot]` / `roboloom launch [robot]` | launcher: pick robot, operation, options, mock | on Launch |
+| `roboloom [robot]` / `roboloom launch [robot]` | launcher: pick robot, operation, options, mock. Always opens it: `--with`, `--without`, `--sensors`, `--observe`, `--video-codec`, `--mock` and `--experiment` (options, task, length, episodes, home, confirm) become its initial values (Mock only) | on Launch |
 | `roboloom init <robot> [--root DIR] [--template PKG_OR_DIR] [--update]` | create `.roboloom/<robot>/` from the template (shipped: `rakuda2`, `piper-pika`; `--template`: a package's `template/` or a directory); `--update` brings an existing project up to the installed template without overwriting edited or measured files | no |
 | `roboloom validate [robot]` | check configuration + dataflow and import (not call) the policy and hook factories; print options and dataset. Imports e.g. PyTorch: not while a real robot runs | no |
 | `roboloom setup [robot] [--step check,can,arms,senses,trackers,grippers,validate]` | identify which CAN adapter / serial port / tracker is which PiPER, Pika Gripper, Pika Sense (the person turns joint1, opens a Sense, moves a Sense, unplugs a gripper) and write them into the node files; interactive | reads |
@@ -70,8 +70,9 @@ uv run roboloom session start handover          # from another terminal
 ## Interactive vs. non-interactive
 
 - In a terminal, `run`/`record`/`infer` open the launcher first unless `--with`,
-  `--without`, `--experiment` or `--plain` is given. The last choice is kept in
-  `.roboloom/<robot>/logs/last_launch.yaml`.
+  `--without`, `--experiment` or `--plain` is given. `roboloom` and `roboloom launch`
+  open it whatever they are given. The last choice is kept in
+  `.roboloom/<robot>/logs/last_launch.yaml`, but not one made with `--experiment`.
 - Before a hardware launch from a terminal the CLI compares Dynamixel EEPROM with the
   chosen options and writes differences after confirmation (e.g. `gravity` changes the
   leader's Operating Mode).
@@ -115,10 +116,25 @@ the exit dialog. Ctrl-C sends ESTOP immediately and quits with the followers hol
 even in a dialog or command input (Mock only). In `tune-gravity`, Ctrl-C opens the
 Save / Discard dialog. `FAULT`, `ESTOP`, `RELEASED` latch and require a restart.
 
+- In `record` and `infer`, `start <task>` typed in the command input gives that one
+  episode its task; Start, Space and plain `start` use the launch task. In an `infer` run
+  without a task the typed one reaches the policy, but nothing is saved (Mock only).
 - Submitting a command returns focus to the primary action. Esc closes completion
   first, then returns focus to the primary action while keeping the draft (Mock only).
 - Space activates the focused button. The primary action starts in hold or teleop and
   stops while recording.
+- `y` / `n` save a stopped episode as success / failure (`save success` / `save failure`);
+  in other states they are refused (Mock only).
+- `finish [success|failure]` typed during an episode stops and saves it at once, without
+  the review of its quality warnings. It is an operation of the screen only, not of
+  `roboloom session` or `--plain`. No key has it by default (Mock only).
+- `keys:` in `nodes/session.yaml` gives operations other keys, e.g. for a foot pedal
+  ([configuration.md](configuration.md#operator-screen-keys)).
+- `bell: true` in the same file rings the terminal's bell: once when an episode starts or
+  ends, twice for quality warnings at its end, a refused start or a failed move home before
+  the next one, three times for a failed save, node, controller or policy, ESTOP and FAULT.
+  Off by default; not in `--plain` or `tune-gravity`. `printf '\a'` tests whether the
+  terminal can be heard (Mock only).
 - `t` toggles `TELEOP: OFF ⇄ ON` outside an episode, or `DRIVER: POLICY ⇄ LEADER`
   during a policy episode with `teleop:`. The button shows the current state.
 - `h` opens Move home. Select an available pose with Enter, cancel with Esc, or
@@ -136,7 +152,7 @@ configured `home:`, choose the pose for pre-episode moves in the launcher.
 Switching to `infer` enables the declared `policy` option. Leaving `infer` restores
 its previous selection. The summary identifies policy-driven runs (Mock only).
 
-With `--confirm` (mock only), use Save, `Save success`, `Save failure`, or Discard
-while stopped. Discard also works while an episode
+With `--confirm` (mock only), use Save (`s`), `Save success` (`y`), `Save failure` (`n`),
+or Discard (`d`) while stopped. Discard also works while an episode
 of a recording plan is running (mock only). Discard repeats the episode number,
 with Home when configured.

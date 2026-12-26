@@ -230,7 +230,7 @@ options:
 
 ## Experiment files { #experiments }
 
-`.roboloom/<robot>/` holds the robot's own settings (ports, measured values, limits, poses). What changes with every experiment (the policy and its checkpoint, the options, where the episodes go, the task, the length) goes into `configs/roboloom/<name>.yaml` of the project. `roboloom infer --experiment <name>` and `roboloom record --experiment <name>` run as the file says.
+`.roboloom/<robot>/` holds the robot's own settings (ports, measured values, limits, poses). What changes with every experiment (the policy and its checkpoint, the options, where the episodes go, the task, the length) goes into `configs/roboloom/<name>.yaml` of the project. `roboloom infer --experiment <name>` and `roboloom record --experiment <name>` run as the file says; `roboloom --experiment <name>` opens the [launcher](../cli.md#launch) with its values.
 
 ```yaml
 # configs/roboloom/drawer.yaml

@@ -29,8 +29,14 @@ from roboloom.core.protocol import Publisher
 from roboloom.hooks import Hook
 from roboloom.policy import remote as R
 from roboloom.runtime import node as runtime
-from roboloom.runtime.session import EpisodeFailed, Session, SessionError
-from roboloom.ui.backend import SessionBackend
+from roboloom.runtime.session import (
+    EpisodeFailed,
+    EpisodeResult,
+    Session,
+    SessionError,
+)
+from roboloom.ui.backend import RecordingPlan, SessionBackend
+from roboloom.ui.models import Snapshot
 from roboloom.ui.render import RENDERERS
 
 S = 1_000_000_000
@@ -678,6 +684,97 @@ def test_the_operator_screen_says_it_before_the_next_start(tmp_path, monkeypatch
     assert reasons["start"] == f"policy: {text}" and "teleop" not in reasons
     fields.update(state="ready", error="")
     assert "policy server" not in backend._snapshot().warning
+
+
+def _episode_screen(tmp_path, monkeypatch, nodes):
+    """The operator screen of a run with a plan; `nodes()` gives its nodes' fields. An
+    operation that still waits after 4 s is cancelled."""
+    cfg = load_config(_teleop_project(tmp_path), options=OPTIONS)
+    session = make_fake_session(tmp_path, cfg)
+
+    def status():
+        now = time.monotonic_ns()
+        return {
+            n: {"role": "controller", "t_ns": now, "fields": f}
+            for n, f in nodes().items()
+        }
+
+    calls: list[str] = []
+    monkeypatch.setattr(session, "status", status)
+    for name in ("save", "discard"):
+
+        def call(*args, name=name, **kwargs):
+            calls.append(name)
+            return EpisodeResult("pick", True, 9, 0)
+
+        monkeypatch.setattr(session, name, call)
+    plan = RecordingPlan("pick", 30.0, 3, confirm=True)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    backend.session, backend._busy, backend._first_prepare = session, False, False
+
+    def execute(command: str) -> Snapshot:
+        given_up = threading.Event()
+        timer = threading.Timer(4.0, given_up.set)
+        timer.start()
+        try:
+            with session._cancellable(given_up):
+                backend._execute(session, command)
+        finally:
+            timer.cancel()
+        return backend._snapshot()
+
+    return backend, execute, calls
+
+
+@pytest.mark.parametrize("command", ["save success", "discard"])
+def test_a_decided_episode_does_not_wait_for_the_server(tmp_path, monkeypatch, command):
+    text = LOST.format("127.0.0.1:1") + "; connecting again"
+    fields = {"state": "disconnected", "control": "hold", "error": text}
+    nodes = {"policy": fields, "recorder": IDLE}
+    backend, execute, calls = _episode_screen(tmp_path, monkeypatch, lambda: nodes)
+    backend._episode = True
+    snapshot = execute(command)
+    assert calls == [command.split()[0]] and snapshot.phase.startswith("ready: ")
+    assert snapshot.warning == f"policy: {text}"
+    enabled = {o.command: o.enabled for o in snapshot.operations}
+    assert enabled["teleop"] and enabled["release"] and not enabled["start"]
+    # the server is back: nothing of it stays on the screen
+    fields.update(state="ready", error="")
+    snapshot = backend._snapshot()
+    assert not snapshot.warning
+    assert next(o for o in snapshot.operations if o.command == "start").enabled
+
+
+def test_a_wait_ends_when_the_server_goes_away_meanwhile(tmp_path, monkeypatch):
+    text = LOST.format("127.0.0.1:1") + "; connecting again"
+    saving: list[float] = []  # when the wait saw the recorder busy
+
+    def nodes():
+        saving.append(time.monotonic())
+        if saving[-1] - saving[0] < 0.3:
+            return {"policy": {"state": "ready"}, "recorder": {"state": "saving"}}
+        fields = {"state": "disconnected", "control": "hold", "error": text}
+        return {"policy": fields, "recorder": IDLE}
+
+    backend, execute, _ = _episode_screen(tmp_path, monkeypatch, nodes)
+    backend._episode = True
+    assert execute("save").phase.startswith("ready: ")
+
+
+def test_a_start_the_server_just_missed_is_refused_at_once(tmp_path, monkeypatch):
+    """The screen saw it `ready`; the robot must not start by itself once it is back."""
+    text = LOST.format("127.0.0.1:1") + "; connecting again"
+    fields = {"state": "disconnected", "control": "hold", "error": text}
+    nodes = {"policy": fields, "recorder": IDLE}
+    backend, execute, _ = _episode_screen(tmp_path, monkeypatch, lambda: nodes)
+
+    def refuse(task):  # as the session node does (`start_warning`)
+        raise SessionError(f"start: policy: {text}")
+
+    monkeypatch.setattr(backend.session, "start", refuse)
+    with pytest.raises(SessionError, match="the connection is lost"):
+        execute("start")
+    assert not backend._episode and not backend._recording
 
 
 def test_the_policy_row_names_the_server():

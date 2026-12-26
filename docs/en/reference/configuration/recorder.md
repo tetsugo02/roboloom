@@ -46,6 +46,8 @@ quality:
 | `min_action_valid_rate` | number | `0.9` | fraction | Warns when the share of rows with `action.valid` 1 is below this |
 | `max_interval_ms` | number | `100` | ms | Warns when a follower's longest control tick exceeds this |
 
+The log gets one line per warning. The operator screen also keeps those of the last saved episode in its [status banner](../operator-screen.md#record-and-infer). <span class="status status--mock">Mock only</span>
+
 ## Video codec (video_codec) { #video-codec }
 
 The MP4 codec of `storage: video` image sensors is chosen with `video_codec` in `nodes/recorder.yaml`, the same way for every robot. `storage: image` (PNG), audio, joints and the other features are stored as before.
@@ -101,6 +103,8 @@ If the VS Code LeRobot Viewer shows AV1 videos (the former default) as black, re
 | Key | Type | Default | Unit | Description |
 | --- | --- | --- | --- | --- |
 | `type` | text | required | — | Only `terminal` (the operator screen; [Operator screen](../operator-screen.md)) |
+| `keys` | `{operation: key or list}` | the [default keys](../operator-screen.md#keys) | — | Other keys for operations of the screen, e.g. for a foot pedal. The operations, the key names and what is refused are in [Key map](../operator-screen.md#key-map) <span class="status status--mock">Mock only</span> |
+| `bell` | boolean | `false` | — | Ring the terminal's bell when an episode starts or ends and when something fails ([Bell](../operator-screen.md#bell)) <span class="status status--mock">Mock only</span> |
 
 ```yaml
 # nodes/session.yaml

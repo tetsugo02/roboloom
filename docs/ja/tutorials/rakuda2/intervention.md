@@ -65,7 +65,7 @@ uv run roboloom run --experiment cup-teleop
 | `TELEOP: OFF ⇄ ON` | `t` | episode の前に leader での操作を切り替える．記録は行わない |
 | `start pick up the cup` | — | 方策と記録を始める．teleop 中は現在の姿勢から方策が引き継ぐ |
 | `DRIVER: POLICY ⇄ LEADER` | `t` | episode 中に方策と leader を切り替える．方策へ戻すと `reset()` する |
-| `stop`，`save success` | — | 止めて，成否を付けて保存する |
+| `stop`，`save success` | Space，`y` | 止めて，成否を付けて保存する（失敗は `n`） |
 
 - leader に切り替えると，followerの関節はすべて今の目標で止まります．leaderの関節が近づくか値をまたぐと，その関節から順に追従します．画面の方策の行に，まだつかまえていない関節と差（`pickup`）が出ます．
 - gripperは，triggerをfollowerの開き具合まで握り込むまで動きません．

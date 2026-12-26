@@ -38,6 +38,7 @@ from .robots.base import Follower
 from .sensors import SENSORS
 from .trackers import TRACKERS
 from .trackers.base import Tracker
+from .ui.keys import parse_session
 
 ROLES = ("trackers", "inputs", "controllers", "followers", "sensors", "estimators")
 SERVICES = ("recorder", "session")
@@ -67,7 +68,7 @@ RECORDER_KEYS = (
     "video_codec",
     "quality",
 )
-SESSION_KEYS = ("type",)
+SESSION_KEYS = ("type", "keys", "bell")
 # the keys of the viewer's node file (the optional live view of the observations in Rerun)
 VIEWER_KEYS = (
     "rate_hz",
@@ -491,6 +492,8 @@ class RobotConfig:
     available_options: dict[str, Option] = field(default_factory=dict)
     # the experiment it was loaded with (`Experiment.settings()`), if any
     experiment: dict | None = None
+    # the operator screen's settings with their defaults (`ui.keys.parse_session`)
+    session: dict = field(default_factory=dict)
     # the settings `parse_config` ended with (`loaded.changed_settings`); None: built by hand
     _loaded: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
@@ -1331,6 +1334,9 @@ def parse_config(tree: dict) -> RobotConfig:
         options=tuple(tree.get("options", ())),
         available_options=dict(tree.get("available", {})),
         experiment=tree.get("experiment"),
+        session=parse_session(
+            tree["session"], tree["session"].get("__file__", tree["path"])
+        ),
     )
     if tree["session"].get("type") != "terminal":
         raise ValueError("session must be terminal")

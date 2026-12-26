@@ -452,6 +452,8 @@ def test_session_moves_home_then_records_from_there(tmp_path):
         fields = s.status()
         assert fields["leader"]["fields"]["home"] == "ready"
         assert fields["follower"]["fields"]["home"] == "ready"
-        s.record("from home", 1.0, home="stow")
-        (result,) = s.wait_saves()
-    assert result.saved and result.frames > 5
+        # one episode after another: `home` comes right after the stop of the last one
+        for _ in range(4):
+            s.record("from home", 0.6, home="stow")
+        results = s.wait_saves()
+    assert len(results) == 4 and all(r.saved and r.frames > 3 for r in results)

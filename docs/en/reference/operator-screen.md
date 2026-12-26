@@ -8,7 +8,7 @@
 
 | Detail | Description |
 | --- | --- |
-| — | `roboloom` (or `roboloom launch`) opens it. Naming the robot, as in `roboloom rakuda2`, skips the robot list. In an interactive terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. |
+| — | `roboloom` (or `roboloom launch`) always opens it, with the options it is given as [initial values](cli.md#launch). Naming the robot, as in `roboloom rakuda2`, skips the robot list. In an interactive terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. |
 
 ### Screens { #launcher-screens }
 
@@ -22,7 +22,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | Ask to save or discard after every episode | For `record` and `infer`, enable per-episode save confirmation. The launcher remembers the choice <span class="status status--mock">Mock only</span> |
 | Options | The configuration's `options:` as cards with their `help` text (green when on, a yellow line and the reason when a conflict would turn one off). Ticking one also enables the options in its `requires` and unticks those in `conflicts`; unticking one also unticks the options that require it. The tooltip shows the reason for a conflict. Switching to `infer` enables the declared `policy` option. Switching back restores its selection from before `infer` <span class="status status--mock">Mock only</span> |
 | Devices | "mock devices (no hardware)" uses mock devices. "Video codec (storage: video)" chooses the video codec (`YAML / dataset`, `AV1`, `H.264`); `YAML / dataset` keeps the recorder YAML's choice (when appending, the saved videos' codec; H.264 when neither says; [Video codec](configuration/recorder.md#video-codec)) |
-| Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). With a policy controller or the `policy` option, the line `Policy drives the robot when an episode starts` also shows the factory or server address when known, including a `--policy` override. <span class="status status--mock">Mock only</span> Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
+| Summary | The operation, `mock` or `HARDWARE` (`mock (mode: mock in config.yaml)` when the YAML declares mock without the checkbox), the enabled options, the dataset name, the video codec, and the node files that are replaced (removals as `(removed)`). With `--experiment`, also its name, and the dataset is the experiment's. A length in steps, from `infer --steps` or the experiment, is a line of its own; typing seconds replaces it <span class="status status--mock">Mock only</span>. With a policy controller or the `policy` option, the line `Policy drives the robot when an episode starts` also shows the factory or server address when known, including a `--policy` override. <span class="status status--mock">Mock only</span> Before launch, `load_config` validates the selection. Invalid configurations (e.g. `infer` observing an unknown node) show the reason and disable Launch |
 | Sensors and policy observations | Separate checkboxes for the sensors to start and the policy's observations. The observation checkboxes follow the selected policy YAML when launch options change, including when switching to inference. Once observations are explicitly selected (including an empty selection), later mode or option changes preserve them ([sensor selection](cli.md#sensor-selection)) |
 | Detail | Description |
 | --- | --- |
@@ -45,7 +45,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | File | Contents |
 | --- | --- |
 | `.roboloom/logs/last_robot` | The robot chosen; where the list's cursor starts next time |
-| `.roboloom/<robot>/logs/last_launch.yaml` | The operation, options, devices, sensor and observation choices, and selected `home_pose`; the next initial values. Observations keep whether they use the YAML defaults or an explicit override |
+| `.roboloom/<robot>/logs/last_launch.yaml` | The operation, options, devices, sensor and observation choices, and selected `home_pose`; the next initial values. Observations keep whether they use the YAML defaults or an explicit override. Choices made with `--experiment` are not kept <span class="status status--mock">Mock only</span> |
 
 ## Layout { #layout }
 
@@ -102,7 +102,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Ctrl-R / Home (divider focused) | Reset that divider |
 | Detail | Description |
 | --- | --- |
-| — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog also accepts `e` for ESTOP. |
+| — | Outside input and confirmations, these character keys request operations. They are suppressed while typing and inside dialogs. The Move home dialog also accepts `e` for ESTOP. All but Space and `e` can be [changed](#key-map). |
 
 | Key | Operation |
 | --- | --- |
@@ -111,9 +111,11 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | `q` | Quit |
 | `h` | Open [Move home](#move-home) when available |
 | `s` | Save |
+| `y` / `n` | Save the stopped episode as `success` / `failure`. In other states they are refused <span class="status status--mock">Mock only</span> |
 | `d` | Open Discard confirmation <span class="status status--mock">Mock only</span> |
 | `r` | Release with confirmation. In `tune-gravity`, resume |
 | `t` | Toggle `TELEOP: OFF ⇄ ON` outside an episode or `DRIVER: POLICY ⇄ LEADER` during a policy episode with `teleop:`. The label shows the current state. [Teleop outside an episode](../controllers/index.md#teleop), [policy interventions](../policy/intervention.md#teleop) <span class="status status--mock">Mock only</span> |
+| `p` | Hand the robot back to the policy during a policy episode with `teleop:` |
 
 | Alias | Same as |
 | --- | --- |
@@ -125,6 +127,40 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | — | The footer displays the primary Ctrl combinations. |
 
+### Key map { #key-map }
+
+<span class="status status--mock">Mock only</span>
+
+`keys` of [`nodes/session.yaml`](configuration/recorder.md#session) gives operations other keys. A foot pedal that the computer sees as a keyboard then works as it is. A button shows the first key of its operation; the keys of `finish_*`, which have no button, are in the line above the buttons during an episode.
+
+```yaml
+# nodes/session.yaml
+type: terminal
+keys:
+  primary: f13            # one pedal: start and stop
+  success: [y, f14]       # another: save as a success; `y` still does it
+  finish_failure: f15     # a third: stop and save as a failure at once
+```
+
+| Operation | Default | Applies in | Request |
+| --- | --- | --- | --- |
+| `primary` | — (Space always does it) | `HOLD`, `TELEOP`, complete, `● REC` | Start, or Stop during `● REC` |
+| `success`, `failure` | `y`, `n` | `STOPPED` | `save success`, `save failure` |
+| `finish_success`, `finish_failure` | — | `● REC` | `finish success`, `finish failure`: one press ends the episode and saves it ([Operations](#operations)) |
+| `save` | `s` | `STOPPED` | Save |
+| `discard`, `home`, `teleop`, `policy`, `release`, `quit` | `d`, `h`, `t`, `p`, `r`, `q` | every state | As in the table above, with the same confirmations |
+
+| Item | Rule |
+| --- | --- |
+| Value | A key or a list of keys. It replaces the operation's default keys; `[]` leaves it without a key |
+| Key names | One character (`y`, `"="`), `f1`, `f3`-`f5`, `f7`-`f11`, `f13`-`f24`, `pageup`, `pagedown` |
+| Fixed keys | `e`, Ctrl-G and F12 (ESTOP), Space, Enter, Esc, Tab, the arrow keys, Home, End, F2, F6 and every Ctrl or Shift combination cannot be given to an operation |
+| One key for two operations | Allowed when they never apply in the same state, e.g. `primary: f13` with `success: [y, f13]`. Otherwise the configuration is refused. With these two on one key, a double tap saves the episode as a success before anyone has judged it, and so does a Stop pressed just as the time or the steps of a run with `--confirm` end. Give such runs separate keys, as above |
+| Where they work | A character key works like the default ones. The other keys also work while the command input has the focus. No mapped key works in a dialog or in `tune-gravity` |
+| `run` | Start opens the task input, so the task is still typed |
+| A key held down | It repeats, as Space does, and each repetition is a press. Tap a pedal that has several operations, or turn its repetition off |
+| Terminal | F13 to F24 have to be passed on by the desktop and the terminal. Shift-F1 to Shift-F12 count as F13 to F24 as well in most terminals (not Shift-F3 and Shift-F6), which is a way to try a key map without a pedal. If a pedal does nothing, set it to a letter or to PageUp / PageDown |
+
 ### Command input { #command-input }
 
 | Detail | Description |
@@ -135,6 +171,24 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | — | Submitting a command returns focus to the current primary action. Esc closes a visible completion list first. Press Esc with no list open to return focus to the action area and keep the draft. State changes leave focus in the input while you type. <span class="status status--mock">Mock only</span> |
 | — | Multiline paste becomes one space-separated line and is not submitted automatically. |
 
+## Bell { #bell }
+
+<span class="status status--mock">Mock only</span>
+
+With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), the terminal's bell tells what happens while you look at the robot instead of the screen. It is off by default.
+
+| Bells | When |
+| --- | --- |
+| 1 | An episode started, or ended: its time or steps are over, or it was stopped |
+| 2 | An episode ended with quality warnings, a start was refused, or the robot did not get ready for the next episode (e.g. the move home failed) |
+| 3 | A save failed, also in the background; a node, a controller or the policy failed or stopped by itself during an episode; `ESTOP` or `FAULT` |
+
+| Item | Behavior |
+| --- | --- |
+| Several at once | One after the other with a pause between them, a failure first. The same signal again within 1 s is not repeated |
+| No bell | Discard, refusals other than that of a start, `--plain`, and `tune-gravity`. A start, stop or save sent from another terminal ([`roboloom session`](cli.md#session)) rings only when the save fails |
+| Terminal | The terminal you sit at rings, also over SSH. Its settings can mute the bell or show it instead, and so can tmux (`bell-action`, `visual-bell`). Try it with `printf '\a'` in the same terminal |
+
 ## Operations { #operations }
 
 | Detail | Description |
@@ -143,9 +197,10 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 
 | Operation | On the screen |
 | --- | --- |
-| `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose |
+| `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose. In `record` and `infer`, Start uses the task given at launch, and a task typed after `start` in the command input is that of this one episode; the next one, also after a Discard, has the launch task again. In an `infer` run without a task, a typed one goes to the policy only: the log says that nothing is saved <span class="status status--mock">Mock only</span> |
 | `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
-| `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
+| `finish [success\|failure]` | During an episode: stop, then save with the verdict, without the choice in between. Quality warnings are not shown before the save; they are in the log and, as those of the last episode, in the state banner. When the save fails, the episode stays stopped for another Save or a Discard. Refused outside an episode and in a run that saves nothing. A mistyped verdict or field is refused too, and the episode goes on. For keys, see [Key map](#key-map) <span class="status status--mock">Mock only</span> |
+| `save` | While stopped, choose Save, `Save success` (`y`), or `Save failure` (`n`). The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
 | `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Command input only, with a policy controller. The policy row shows `loading`, and Start and Teleop are disabled until it ends. The log then names the loaded policy. If it is refused, the present policy stays and its row shows `policy not loaded: <reason>` until the next `start`. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
@@ -189,6 +244,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Unavailable pose | Disabled with a reason |
 | `Moves:` | Devices that will move |
 | Enter / Esc / `e` | Move to the selected pose / cancel / ESTOP |
+| Right after a stop | Before the move the screen waits, at most 1 s, until every follower's status confirms the stop. When a follower has latched, still follows or has reported nothing for 1 s, the move is refused and nothing moves |
 | After the move | The operation ends when every moving device reaches the pose; it does not wait for the leader and the follower to match. While the leader is farther from the follower than `alignment_tolerance`, Start and Teleop stay disabled and their reason names the joint and its difference. Move the leader to the follower, then start |
 | First planned move after launch | With `--home [NAME]` or the launcher's `Move home before every episode` enabled, the dialog opens with the planned pose selected. Esc skips that first move and proceeds to readiness. If Home is unavailable when you confirm, the screen skips the move and logs the reason. Press `h` to move home when available. Later planned moves run automatically |
 
@@ -224,10 +280,11 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Start | Select Start after readiness. When home is configured for the plan, confirm or skip the first move in [Move home](#move-home) <span class="status status--mock">Mock only</span> |
 | Saving | By default, `record` saves automatically, and `infer` saves automatically when given a task. Stop can end an episode early and apply the same save policy |
 | Save confirmation | After the time limit, step limit, or Stop, `--confirm` shows `STOPPED — save or discard` and any quality warnings. Choose Save, `Save success`, `Save failure`, or Discard. Resolve the episode before starting or using teleop. A save counts when written or queued. <span class="status status--mock">Mock only</span> |
+| Quality of the last save | The status banner keeps the [quality warnings](configuration/recorder.md#quality) of the last saved episode until the next one is saved, also when it was saved automatically: `last episode: digit_left: 6% of rows missing (limit 5%)`. From the second episode in a row with warnings it gives their number, as in `last 3 episodes: ...`, with the newest one's warnings. An episode saved without warnings clears it; a discarded one does not change it. Between episodes one warning fits 80 columns; during an episode it comes after the task, where a narrow terminal cuts it. While an episode waits for save or discard, `Quality: ...` shows that episode's own warnings instead <span class="status status--mock">Mock only</span> |
 | Discard | Confirm Discard to drop the current episode during recording or while waiting for a save decision. The same episode number is prepared again, with an automatic home move when configured. <span class="status status--mock">Mock only</span> |
 | Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason and the path of the policy's log file, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
-| Episode number | `episode 3/10 (dataset episode 42)`: the third episode of this run, and the index it gets in the dataset if it is saved. The first starts at 1 in every run; the second counts from 0 over all runs, and `roboloom label` takes it. It counts the saves still queued as done. When one of them fails, the index is one lower; the `saved dataset episode N` line is what holds. Not shown when the run saves nothing <span class="status status--mock">Mock only</span> |
+| Episode number | `episode 3/10 (dataset episode 42)`: the third episode of this run, and the index it gets in the dataset if it is saved. The first starts at 1 in every run; the second counts from 0 over all runs, and `roboloom label` takes it. It counts the saves still queued as done. When one of them fails, the index is one lower; the `saved dataset episode N` line is what holds. During an episode it is left out where the terminal has no room for it beside the progress and the task (below about 110 columns with a task of 25 characters). Not shown when the run saves nothing <span class="status status--mock">Mock only</span> |
 | Detail | Description |
 | --- | --- |
 | — | During an episode the second line of the status banner shows progress. |

@@ -269,8 +269,8 @@ next to the success rate. To count an evaluation, do not parse these files:
 `roboloom results --with policy [--by policy object] [--csv results.csv]` counts by task,
 policy (factory and kwargs) and field, always with the number of runs, and
 `roboloom.recording.results.table(root)` / `tally(rows, by)` do it in Python (Mock only).
-From the operator screen: type `save success` / `save failure`. Conditions and
-causes go into `fields` ([recording.md](recording.md), Mock only).
+From the operator screen: press `y` / `n` on a stopped episode or type `save success` /
+`save failure`. Conditions and causes go into `fields` ([recording.md](recording.md), Mock only).
 
 By default inference is synchronous: no command is sent during `infer`; if it exceeds
 `command_deadline_ms` the followers HOLD and wait (`inference: async` avoids the pause). Targets are clipped to `max_speed` and

@@ -46,6 +46,8 @@ quality:
 | `min_action_valid_rate` | 数値 | `0.9` | 割合 | `action.valid` が1の行の割合がこれを下回ると警告 |
 | `max_interval_ms` | 数値 | `100` | ms | followerの制御周期の最長の間隔がこれを超えると警告 |
 
+警告は1件ずつlogに出ます．操作画面は，最後に保存したepisodeの警告を[状態banner](../operator-screen.md#record-and-infer)にも残します．<span class="status status--mock">模擬のみ</span>
+
 ## 動画のcodec（video_codec） { #video-codec }
 
 `storage: video` の画像sensorの MP4 の codec は，`nodes/recorder.yaml` の `video_codec` で選びます．robotによらず同じです．`storage: image`（PNG），音声，関節などの保存は変わりません．
@@ -101,6 +103,8 @@ VS Code の LeRobot Viewer で AV1 の動画（以前の既定）が黒く表示
 | key | 型 | 既定値 | 単位 | 説明 |
 | --- | --- | --- | --- | --- |
 | `type` | 文字列 | 必須 | — | `terminal` だけ（操作画面．[操作画面](../operator-screen.md)） |
+| `keys` | `{operation: key or list}` | [既定の key](../operator-screen.md#keys) | — | 画面の操作に割り当てる別の key．foot pedal などに使う．操作・key の名前・断る場合は [Key map](../operator-screen.md#key-map) にある <span class="status status--mock">模擬のみ</span> |
+| `bell` | 真偽値 | `false` | — | episode の開始・終了と失敗を，端末の bell で知らせる（[Bell](../operator-screen.md#bell)） <span class="status status--mock">模擬のみ</span> |
 
 ```yaml
 # nodes/session.yaml

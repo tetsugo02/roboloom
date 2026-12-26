@@ -6,6 +6,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 import pytest
+import yaml
 from conftest import rakuda2_tree
 
 from roboloom.config import _check_keys, parse_config, read_config
@@ -17,6 +18,7 @@ from roboloom.inputs import INPUTS
 from roboloom.robots import FOLLOWERS
 from roboloom.robots.base import Follower
 from roboloom.sensors import SENSORS
+from roboloom.ui.keys import DEFAULTS
 
 
 def _rakuda2_base() -> dict:
@@ -125,6 +127,85 @@ def test_min_free_gb_is_passed_to_the_recorder():
     assert parse_config(tree).recorder["min_free_gb"] == 10
     tree["recorder"]["min_free_gb"] = 0.5
     assert parse_config(tree).recorder["min_free_gb"] == 0.5
+
+
+def _session(text: str) -> dict:
+    """The settings of the operator screen from the text of nodes/session.yaml."""
+    tree = deepcopy(_MOCK_TREE)
+    tree["session"] = yaml.safe_load(text)
+    before = deepcopy(tree["session"])
+    session = parse_config(tree).session
+    assert tree["session"] == before  # no defaults: they would change every config hash
+    return session
+
+
+@pytest.mark.parametrize("text", ["type: terminal", "type: terminal\nkeys:"])
+def test_the_screens_keys_without_settings(text):
+    assert _session(text) == {"keys": DEFAULTS, "bell": False}
+
+
+def test_the_bell_is_on_only_when_it_is_asked_for():
+    assert _session("type: terminal\nbell: true")["bell"] is True
+    assert _session("type: terminal\nbell: false")["bell"] is False
+    for value in ("1", "'true'", "loud", "", "[true]"):
+        with pytest.raises(ConfigError, match="bell must be true or false"):
+            _session(f"type: terminal\nbell: {value}")
+
+
+def test_the_screens_keys_replace_the_defaults_of_their_operation():
+    keys = _session(
+        """
+        type: terminal
+        keys:
+          primary: f13        # one pedal: start, stop, then save as a success
+          success: [y, F13]
+          failure: n
+          finish_success: PageUp
+          finish_failure: y   # during the episode; `success` has it when stopped
+          home: 1
+          discard: []
+        """
+    )["keys"]
+    assert keys == {
+        **DEFAULTS,
+        "primary": ("f13",),
+        "success": ("y", "f13"),
+        "finish_success": ("pageup",),
+        "finish_failure": ("y",),
+        "home": ("1",),
+        "discard": (),
+    }
+
+
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        ("{sucess: f13}", r"keys: unknown keys sucess \(did you mean success\?\)"),
+        ("[f13]", r"keys must be a mapping"),
+        ("{estop: x}", r"keys: unknown keys estop"),
+        *(
+            (f"{{save: {key}}}", r"keys\.save: .* is fixed")
+            for key in ("e", "' '", "space", "Enter", "tab", "f2", "f6", "f12")
+        ),
+        *(
+            (f"{{save: {key}}}", r"keys\.save: .* is fixed")
+            for key in ("ctrl+g", "Ctrl-C", "shift+f6", "escape", "left", "home")
+        ),
+        *(
+            (f"{{save: {key}}}", r"keys\.save: .* is not a key")
+            for key in ("f25", "pedal", "yes", "10", "~", "{a: b}", "''", "[[f13]]")
+        ),
+        # the same key for two operations that a state has both
+        ("{primary: h}", r"keys: 'h' is given to primary and home"),
+        ("{finish_success: f13, primary: f13}", r"'f13' is given to primary and fin"),
+        ("{finish_success: x, finish_failure: x}", r"'x' is given to finish_success"),
+        ("{failure: s}", r"'s' is given to failure and save"),
+        ("{quit: y}", r"'y' is given to success and quit"),
+    ],
+)
+def test_keys_the_screen_cannot_take_are_refused(keys, message):
+    with pytest.raises(ConfigError, match=message):
+        _session(f"type: terminal\nkeys: {keys}")
 
 
 @pytest.mark.parametrize(

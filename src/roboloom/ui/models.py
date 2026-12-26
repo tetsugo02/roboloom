@@ -103,6 +103,8 @@ class Snapshot:
     # None when no first move is pending. An empty pose selects configured defaults.
     home_prompt: str | None = None
     saves: bool = True  # False: the run's episodes are discarded (NOT_SAVED)
+    # the quality warnings of the last saved episode, until the next save ("": none)
+    last_quality: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,7 +119,19 @@ class Closed:
     outcome: str = "done"
 
 
-Notice = Snapshot | LogEvent | Closed
+SignalKind = Literal["start", "end", "warning", "failure"]
+
+
+@dataclass(frozen=True)
+class Signal:
+    """Something an operator who is not looking at the screen should notice: an episode
+    started or ended, a warning (its quality, a refused start) or a failure (a save, a
+    node or policy, ESTOP, FAULT). The app rings the bell for it."""
+
+    kind: SignalKind
+
+
+Notice = Snapshot | LogEvent | Closed | Signal
 Publish = Callable[[Notice], None]
 
 

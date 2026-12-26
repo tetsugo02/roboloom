@@ -225,10 +225,14 @@ FAILED = ("exited with code", "exited with error")  # dora's node-failure lines
 NODE_ID = re.compile(r"\bnode_id=([^\s,]+)")
 AFTER_NODE_FAILURE = ("stop", "discard", "save", "release", "quit")
 RECORDER_COMMANDS = ("stop", "discard", "save")
+STOP_COMMANDS = ("stop", "discard", "stop_teleop")  # the followers stop following
 ERROR_LINE = re.compile(r"^[A-Za-z_.]*(Error|Exception): ")  # a traceback's last line
 WAIT_WARNING_DELAY_S = 1.0
 WAIT_WARNING_INTERVAL_S = 5.0
 SILENT_S = 30.0  # `load_policy` waits this long for a status during an inference
+# How long `home` and `teleop` wait for the followers' status to confirm the last stop;
+# usually a session reads it within 0.5 s of the stop.
+STOP_CONFIRM_S = 1.0
 
 
 def log_dir_for(cfg: RobotConfig) -> Path:
@@ -389,6 +393,8 @@ class Session:
     """
 
     _estop_sent = False  # by `estop`; it stays latched for the rest of the session
+    # when this session told the followers to stop; None once it let them follow again
+    _stop_ns: int | None = None
     # the streams `latest` reads, as given to `launch(latest=[...])`
     _latest_names: tuple[str, ...] = ()
 
@@ -1093,6 +1099,10 @@ class Session:
         ident = next(self._ids)
         request = {"id": ident, "command": command, "task": task, **extra}
         self.client.send(json.dumps(request))
+        if command in STOP_COMMANDS:
+            self._stop_ns = time.monotonic_ns()
+        elif command in ("start", "teleop"):
+            self._stop_ns = None
         return _CommandId(ident, command) if command in AFTER_NODE_FAILURE else ident
 
     def wait_report(self, ident: int, timeout: float = 10.0) -> dict:
@@ -1193,6 +1203,7 @@ class Session:
         """
         if not task.strip():
             raise ValueError("task is required")
+        stop_ns = self._stop_ns
         ident = self.send("start", task)
         try:
             self.wait_report(ident)
@@ -1207,6 +1218,8 @@ class Session:
             if "warning" not in exc.report:
                 with contextlib.suppress(OSError, SessionError):
                     self.send("stop")
+            elif self._stop_ns is None:  # else another thread has stopped meanwhile
+                self._stop_ns = stop_ns  # `home` still has to wait for that stop
             raise
         self._episode, self._episode_id = task, ident
 
@@ -1416,6 +1429,9 @@ class Session:
 
         Wait up to the positional timeout in seconds, or use the configured timeout
         when omitted. Raise SessionError if a node refuses the move or fails to arrive.
+        Right after a stop it first waits, at most 1 s, until every follower's status
+        confirms the stop; a follower that latched, hangs or still follows refuses the
+        move, and nothing moves.
         """
         sent_ns, limit = self.begin_home(pose)
         deadline = time.monotonic() + (timeout if timeout is not None else limit)
@@ -1427,8 +1443,44 @@ class Session:
                 raise SessionError(f"home not reached: {', '.join(waiting)}")
             time.sleep(0.1)
 
+    def _wait_stopped(
+        self,
+        on_pass: Callable[[], object] | None = None,
+        limit_s: float = STOP_CONFIRM_S,
+    ) -> None:
+        """After a stop, wait at most `limit_s` until every follower has reported since,
+        and none says that it follows.
+
+        A follower reports only four times a second, and the session node refuses `home`
+        and `teleop` while the last status says that it follows. The node decides in any
+        case: this gives a follower that stopped, or latched, the time to say so. Without
+        a stop before it, e.g. for an intervention during an episode, nothing waits.
+
+        `on_pass` is called on every pass (every 0.05 s) and may raise to end the wait: a
+        screen that reads its keys in this thread waits here with it first, then calls
+        `begin_home` or `teleop`, whose own wait is over by then."""
+        stop_ns = self._stop_ns  # another thread may send meanwhile
+        if stop_ns is None:
+            return
+        # counted from the stop: a second call does not wait for a silent follower again
+        deadline_ns = stop_ns + int(limit_s * 1e9)
+        while True:
+            if on_pass is not None:
+                on_pass()
+            self._check_alive()
+            status = self.status()
+            waiting = any(
+                # after an episode of a moment it can be from before the start
+                item.get("t_ns", 0) < stop_ns or item.get("fields", {}).get("armed")
+                for item in (status.get(name, {}) for name in self.cfg.followers)
+            )
+            if not waiting or time.monotonic_ns() >= deadline_ns:
+                return
+            time.sleep(0.05)
+
     def begin_home(self, pose: str | None = None) -> tuple[int, float]:
-        """Send `home`; returns (send time in monotonic ns, the YAML's timeout in s)."""
+        """Send `home`; returns (send time in monotonic ns, the YAML's timeout in s).
+        Right after a stop it first waits for the followers, as `home` does."""
         homes = [h for c in self.cfg.controllers.values() for h in c.homes.values()]
         if not homes:
             raise SessionError("no controller has a home pose (home: in its YAML)")
@@ -1441,6 +1493,7 @@ class Session:
                 raise SessionError(
                     f"unknown home pose {pose!r}; valid poses: {', '.join(valid) or 'none'}"
                 )
+        self._wait_stopped()
         sent_ns = time.monotonic_ns()
         self.wait_report(self.send("home", pose=pose) if pose else self.send("home"))
         return sent_ns, max(h.timeout_s for h in homes)
@@ -1503,7 +1556,10 @@ class Session:
           Use `start` to record an episode from the current position.
         - A policy with `teleop:`: also during an episode (an intervention, recorded as
           `action.intervention`). Each joint holds until the leader reaches it, then
-          follows; the policy's status lists the joints still to reach (`pickup`)."""
+          follows; the policy's status lists the joints still to reach (`pickup`).
+
+        Right after a stop it first waits for the followers, as `home` does."""
+        self._wait_stopped()
         self.wait_report(self.send("teleop"))
 
     def policy(self) -> None:
@@ -1517,8 +1573,16 @@ class Session:
         After command acknowledgement, wait up to `timeout` seconds for fresh disarmed
         status from each follower. Raises SessionError if confirmation times out.
         """
-        sent_ns = time.monotonic_ns()
-        self.wait_report(self.send("stop_teleop"))
+        before, sent_ns = self._stop_ns, time.monotonic_ns()
+        ident = self.send("stop_teleop")
+        stop_ns = self._stop_ns
+        try:
+            self.wait_report(ident)
+        except SessionError as exc:
+            # sent to nobody, e.g. during an episode: an intervention must not wait for it
+            if "warning" in exc.report and self._stop_ns == stop_ns:
+                self._stop_ns = before
+            raise
         deadline = time.monotonic() + timeout
         while True:
             self._check_cancelled()

@@ -684,6 +684,7 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
             except ValueError:
                 return default
 
+        seconds = float(number("seconds", float, 0.0))
         return replace(
             self.plan,
             mode=mode,
@@ -713,7 +714,9 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
             ),
             mock=self.query_one("#mock", Checkbox).value,
             task=self.query_one("#task", Input).value,
-            seconds=float(number("seconds", float, 0.0)),
+            seconds=seconds,
+            # not on this screen: from the command line or the experiment
+            steps=self.plan.steps if mode == "infer" and seconds <= 0 else 0,
             episodes=int(number("episodes", int, 0)),
             home=self.query_one("#home", Checkbox).value,
             confirm=self.query_one("#confirm", Checkbox).value,
@@ -905,6 +908,13 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         ]
         if self._launch_error:
             lines.insert(0, f"last launch failed: {self._launch_error}")
+        if self.experiment is not None:
+            lines.append(f"experiment: {self.experiment.name}")
+        if plan.steps:
+            lines.append(
+                f"length: {plan.steps} steps of the policy per episode, unless seconds "
+                "are typed"
+            )
         cfg, _ = self._validated_config(plan)
         target = policy_summary(cfg, self._policy_override) if cfg is not None else ""
         if target or INFER_OPTION in plan.options:
@@ -919,7 +929,12 @@ class LauncherApp(App[LaunchPlan | Literal["back"] | None]):
         if problem:
             return "\n".join([*lines, f"cannot launch: {problem}"])
         lines.append(
-            f"dataset: {self.repo_id}{dataset_suffix(self.options, plan.options)}"
+            "dataset: "
+            + (
+                cfg.repo_id  # the experiment's, or the robot's with the options' names
+                if cfg is not None
+                else f"{self.repo_id}{dataset_suffix(self.options, plan.options)}"
+            )
         )
         lines.append(
             "video codec: "
@@ -1025,8 +1040,8 @@ def choose(
     experiment: Experiment | None = None,
     policy: str | None = None,
 ) -> LaunchPlan | Literal["back"] | None:
-    """Show the launcher; the chosen plan (saved as the next initial one), BACK (only
-    with `back`) or None (cancelled)."""
+    """Show the launcher; the chosen plan (saved as the next initial one, unless it is
+    an experiment's), BACK (only with `back`) or None (cancelled)."""
     plan = LauncherApp(
         config,
         initial,
@@ -1035,6 +1050,6 @@ def choose(
         experiment=experiment,
         policy=policy,
     ).run()
-    if isinstance(plan, LaunchPlan):
+    if isinstance(plan, LaunchPlan) and experiment is None:
         save_last(config, plan)
     return plan

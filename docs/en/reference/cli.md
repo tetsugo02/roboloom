@@ -16,7 +16,7 @@ Real hardware is the default. Most commands that read the configuration accept t
 | `--without A,B` | list of names | — | Disable launch options (also ones with `default: true`; options requiring them are disabled too) |
 | `--mock` | flag | off | Use mock devices instead of the hardware |
 | `--video-codec CODEC` | `av1`, `libsvtav1`, `h264` | the recorder YAML | Codec of `storage: video` images (omitted: the recorder YAML; when appending, the saved videos' codec; H.264 when neither says; [Video codec](configuration/recorder.md#video-codec)) |
-| `--experiment NAME` | name or path | — | An experiment file (`configs/roboloom/<NAME>.yaml` of the project, or a file path). It gives the robot, the options, what the nodes are given (the policy) and the dataset, and for `record` and `infer` the task, length, episodes, home, and save confirmation. Values on the command line win ([experiment files](configuration/index.md#experiments)) |
+| `--experiment NAME` | name or path | — | An experiment file (`configs/roboloom/<NAME>.yaml` of the project, or a file path). It gives the robot, the options, what the nodes are given (the policy) and the dataset, and for `launch`, `record` and `infer` the task, length, episodes, home, and save confirmation. Values on the command line win ([experiment files](configuration/index.md#experiments)) |
 | `--sensors A,B` | list of names | the configuration's defaults | Sensors to start and record (`""` selects none; [sensor selection](#sensor-selection)) |
 | `--observe A,B` | list of names | the policy YAML's `observe` | Sensors the policy observes (`""` selects none) |
 
@@ -24,7 +24,7 @@ Real hardware is the default. Most commands that read the configuration accept t
 
 ## Launcher { #launcher }
 
-Running `roboloom` in a terminal (or `roboloom launch`) first opens the robot list: the robots with a `.roboloom/<robot>/config.yaml`, each with its dataset name and default options. In a terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. For the screens and keys, see [the launcher](operator-screen.md#launcher) on the operator screen page.
+Running `roboloom` in a terminal (or `roboloom launch`) first opens the robot list: the robots with a `.roboloom/<robot>/config.yaml`, each with its dataset name and default options. In a terminal, `run`, `record`, and `infer` also open the launcher first unless `--with`, `--without`, `--experiment`, or `--plain` is given; the command's arguments become its initial values. `roboloom` and `roboloom launch` always open it: what they are given only sets the [initial values](#launch). For the screens and keys, see [the launcher](operator-screen.md#launcher) on the operator screen page.
 
 Before a hardware launch from a terminal, the CLI compares each Dynamixel node's EEPROM (Operating Mode, Current Limit) with the chosen options. If they differ, it prints the differences and writes them after the operator confirms (the same procedure as [`roboloom commission`](#commission)). For example, turning `gravity` on or off changes the leader's Operating Mode.
 
@@ -42,9 +42,11 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `stop_teleop` | End teleop and hold the followers outside an episode. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop). |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Between episodes, load another policy into the running dataflow. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | Stop following and release actuated inputs and followers after confirming support |
-| `home [NAME]` | Move slowly to the configured default poses or the named pose. An actuated leader moves with its follower and returns to its normal laws after arrival |
+| `home [NAME]` | Move slowly to the configured default poses or the named pose. An actuated leader moves with its follower and returns to its normal laws after arrival. Refused while a follower follows or has reported nothing for 1 s. A follower reports four times a second, so a `home` typed in `run --plain` or sent with `roboloom session` right after `stop` can be refused: send it again |
 | `estop` | Emergency stop |
 | `quit` | Open the exit confirmation: Cancel, follower hold, choose options again, or supported release |
+
+The operator screen also takes `finish [success|failure]`, which stops and saves at once, and can give operations [other keys](operator-screen.md#key-map). <span class="status status--mock">Mock only</span>
 
 Textual shows state-specific action buttons and explains refusals. Ctrl-L opens the editable command input. Ctrl-G requests emergency stop. Ctrl-Q opens the exit dialog with Cancel selected. Ctrl-C sends ESTOP and quits with the followers holding. <span class="status status--mock">Mock only</span> See [Operator screen](operator-screen.md#exit-confirmation) for exit behavior, including `tune-gravity`.
 
@@ -114,8 +116,18 @@ roboloom launch [robot] [COMMON_OPTIONS]
 | `robot` | robot name or path | the only robot | Given, the robot list is skipped and the next screen opens |
 | Common options | — | — | [Common options](#common-options); they become the launcher's initial values |
 
+What the launcher starts with: <span class="status status--mock">Mock only</span>
+
+| Given | Initial values |
+| --- | --- |
+| nothing | The choices of the last launch, else the configuration's defaults |
+| `--with`, `--without` | The configuration's default options with these changes, instead of the options, sensors and observations of the last launch. When the last launch was `infer` and these options leave `policy` out, the operation is `run` |
+| `--experiment` | The experiment's options by the same rule, and the task, length, episodes, home and save confirmation the file gives. What it leaves out is as in the last launch. The operation is `infer` when its options enable `policy`, else `record` when it gives `seconds`. `infer` turns `policy` on by itself, so a file for it may leave the option out: with `steps`, or with `nodes` that are there only with `policy`, the launcher opens on `infer` with `policy` on, unless `--without policy` or an option that conflicts with `policy` is given. The robot list is skipped when the file names the robot. The choices are not kept for the next launch |
+| `--sensors`, `--observe`, `--video-codec`, `--mock` | These choices, over the ones above |
+
 ```bash
 uv run roboloom                                   # launcher
+uv run roboloom --experiment drawer               # launcher with the experiment's values
 ```
 
 ## roboloom init { #init }

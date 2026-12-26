@@ -65,7 +65,7 @@ The operator-screen toggle <span class="status status--mock">Mock only</span>
 | `TELEOP: OFF ⇄ ON` | `t` | Toggles leader control before an episode. Nothing is recorded |
 | `start pick up the cup` | — | starts the policy and the recording; after teleop the policy takes over from the current pose |
 | `DRIVER: POLICY ⇄ LEADER` | `t` | Toggles between policy and leader during an episode. Handing back calls `reset()` |
-| `stop`, `save success` | — | stops and saves with a verdict |
+| `stop`, `save success` | Space, `y` | stops and saves with a verdict (`n` for a failure) |
 
 - When switching to the leader every follower joint stops at its current target. Each joint follows the leader once the leader joint comes close or crosses its value. The policy row on the screen shows the joints not yet picked up and their differences (`pickup`).
 - The gripper does not move until the trigger is squeezed as far as the follower is open.

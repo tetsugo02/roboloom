@@ -11,9 +11,11 @@ start as soon as the controller is ready.
 
 from __future__ import annotations
 
+import contextlib
 import queue
 import sys
 import time
+from collections import deque
 from collections.abc import Callable
 
 from rich.text import Text
@@ -349,20 +351,37 @@ def _keys(
         screen.prompt = Text(text, style=style)
 
     with KeyReader() as keys:
+        later: deque[str] = deque()  # typed, but not acted on yet
 
-        def key() -> str | None:
-            try:
-                ch = keys.keys.get_nowait()
-            except queue.Empty:
-                return None
+        def check_quit(ch: str) -> None:
             if ch in ("q", "\x03", "\x04"):
                 raise Cancelled("stopped by the operator")
             if ch == "e":
                 session.estop()
                 raise Cancelled("emergency stop: the follower is latched in ESTOP")
+
+        def quit_keys() -> None:
+            """q and e act at once, also behind the repetitions of a key held down. The
+            other keys keep their order and act one per call of `key`: none of them while
+            the followers confirm a stop, before `home` or `teleop` is sent."""
+            with contextlib.suppress(queue.Empty):
+                for _ in range(1000):
+                    ch = keys.keys.get_nowait()
+                    check_quit(ch)
+                    later.append(ch)
+
+        def key() -> str | None:
+            quit_keys()
+            if not later:
+                return None
+            ch = later.popleft()
             if (teleop and ch == "t") or (handback and ch == "p"):
                 try:
-                    session.teleop() if ch == "t" else session.policy()
+                    if ch == "t":
+                        session._wait_stopped(quit_keys)
+                        session.teleop()
+                    else:
+                        session.policy()
                     session.note(
                         "the policy drives"
                         if ch == "p"
@@ -381,7 +400,10 @@ def _keys(
         def go_home(pose: str | None = None) -> None:
             """Move home; keys stay live (q, e) while the arms move."""
             if teleop and not handback:
-                session.stop_teleop()
+                # as `stop_teleop()`, which also waits up to 2 s, but not for the keys
+                session.wait_report(session.send("stop_teleop"))
+                session._wait_stopped(quit_keys, 2.0)
+            session._wait_stopped(quit_keys)
             sent_ns, limit = session.begin_home(pose)
             deadline = time.monotonic() + limit
             while waiting := session.home_waiting(sent_ns):

@@ -3,8 +3,8 @@ an episode in the plan starts at 1 in every run, its index in the dataset goes o
 
 from __future__ import annotations
 
-import itertools
 import json
+import queue
 import sys
 import time
 from pathlib import Path
@@ -198,7 +198,7 @@ def test_the_key_screen_shows_the_index(tmp_path, monkeypatch):
     keys = Mock()
     keys.__enter__ = lambda _: keys
     keys.__exit__ = lambda *_: None
-    keys.keys.get_nowait.side_effect = itertools.chain(["\r"], itertools.repeat("x"))
+    keys.keys.get_nowait.side_effect = ["\r", *[queue.Empty] * 20]
     monkeypatch.setattr(record_ui, "KeyReader", lambda: keys)
 
     def run(task, seconds, *, on_tick, **_):

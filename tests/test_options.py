@@ -786,6 +786,8 @@ def test_operate_robot_passes_home_to_recording_plan(
     recording = run_backend.call_args.args[0].recording
     assert recording is not None
     assert recording.home == expected
+    assert run_backend.call_args.kwargs["keys"]["success"] == ("y",)
+    assert run_backend.call_args.kwargs["bell"] is False
 
 
 @pytest.mark.asyncio

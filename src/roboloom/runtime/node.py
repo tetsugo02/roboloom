@@ -304,8 +304,14 @@ def home_warning(
     if recorder.get("state") == "recording":
         return "stop the episode before moving home"
     for name in cfg.followers:
-        fields = latest.get(name, {}).get("fields", {})
-        if fields.get("armed"):
+        status = latest.get(name)
+        if status is None:
+            continue
+        # A node that hangs reports nothing: its last status may be older than its fault,
+        # and the other followers would start without it.
+        if not 0 <= now_ns - status["t_ns"] <= 1_000_000_000:
+            return f"{name}: no recent follower status; wait and retry home"
+        if status.get("fields", {}).get("armed"):
             return (
                 f"{name} is following; stop it (stop, or stop_teleop) before moving "
                 "home"

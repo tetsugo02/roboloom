@@ -16,13 +16,15 @@ from conftest import add_tests_pythonpath, mock_project
 from test_policy_remote import KEY, _free_address
 
 from roboloom import cli
-from roboloom.config import load_config, load_experiment
+from roboloom.config import declared_options, load_config, load_experiment
 from roboloom.errors import ConfigError
 from roboloom.policy import remote
 from roboloom.recording import episodes
 from roboloom.recording.manifest import snapshot
 from roboloom.runtime.node import config_from_env
 from roboloom.runtime.session import Session, config_env, steps_done, steps_timeout
+from roboloom.ui import launcher
+from roboloom.ui.launcher import LaunchPlan, last_path, load_last, save_last
 
 EXPERIMENT = {
     "help": "the slow policy on the drawer task",
@@ -305,6 +307,238 @@ def test_confirm_requires_a_terminal_on_stdin(monkeypatch, plain):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     with pytest.raises(SystemExit, match="--confirm requires a terminal on stdin"):
         cli.main(["record", "--task", "pick", "--seconds", "1", "--confirm", *plain])
+
+
+def _launcher(monkeypatch, *answers) -> tuple[Mock, list]:
+    """A terminal whose launcher answers `answers` (a LaunchPlan, "ok": what it opened
+    with, or None: cancelled). Returns the launcher's mock, and what would be started;
+    no device's EEPROM is read before that."""
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    left = list(answers)
+
+    def show(_path, plan, **_):
+        answer = left.pop(0) if left else None
+        return plan if answer == "ok" else answer
+
+    choose = Mock(side_effect=show)
+    monkeypatch.setattr(launcher, "choose", choose)
+    started = _plans(monkeypatch)
+    # the comparison with the devices comes after the choice as well
+    monkeypatch.setattr(cli, "_commission", lambda cfg: started.append((cfg, None)))
+    return choose, started
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["--experiment", "drawer"],
+        ["launch", "--experiment", "drawer"],
+        ["launch", "rakuda2", "--with", "digit"],
+        ["rakuda2", "--without", "digit"],
+        ["rakuda2", "--sensors", "camera"],
+        ["rakuda2", "--observe", ""],
+    ],
+)
+def test_launch_starts_nothing_before_the_choice(tmp_path, monkeypatch, words):
+    _project(tmp_path, monkeypatch)
+    choose, started = _launcher(monkeypatch)
+    cli.main(words)
+    assert choose.call_count == 1 and started == []
+
+
+def test_the_launcher_opens_with_what_the_experiment_says(tmp_path, monkeypatch):
+    file = _project(tmp_path, monkeypatch, home="stow", confirm=True)
+    config = tmp_path / ".roboloom" / "rakuda2" / "config.yaml"
+    last = LaunchPlan(
+        mode="record",
+        options=("digit",),
+        mock=True,
+        task="another task",
+        seconds=99,
+        episodes=7,
+        sensors=["digit_left"],
+        observe=["digit_left"],
+        video_codec="av1",
+    )
+    save_last(config, last)
+    remembered = last_path(config).read_text()
+    choose, started = _launcher(monkeypatch, "ok")
+    cli.main(["--experiment", "drawer"])  # its robot: no robot list either
+    (shown,) = [call.args[1] for call in choose.call_args_list]
+    assert shown == LaunchPlan(
+        mode="infer",
+        options=("policy",),
+        mock=True,  # not said by the experiment: as last time
+        task="creep",
+        seconds=1.5,
+        episodes=2,
+        home=True,
+        home_pose="stow",
+        confirm=True,
+        video_codec="av1",
+        policy_before_infer=True,  # leaving infer keeps the experiment's policy
+    )
+    assert choose.call_args.kwargs["experiment"] == load_experiment(file)
+    ((cfg, plan),) = started
+    assert plan == shown and cfg.repo_id == "local/drawer"
+    assert cfg.controllers["policy"].rate_hz == 5
+    assert last_path(config).read_text() == remembered
+
+
+@pytest.mark.parametrize(
+    ("changes", "last", "expected"),
+    [
+        # a length without a policy: recording. Otherwise the operation of last time
+        ({"options": None, "nodes": None}, "run", ("record", 1.5, 0)),
+        ({"options": None, "nodes": None, "seconds": None}, "record", ("record", 9, 0)),
+        # the last run's policy is off with the experiment's options: not `infer`
+        ({"options": None, "nodes": None, "seconds": None}, "infer", ("run", 9, 0)),
+        ({"seconds": None}, "run", ("infer", 9, 0)),
+        ({"seconds": None, "steps": 50}, "run", ("infer", 0, 50)),
+        # `infer` turns the policy on by itself, so a file for it may leave it out: its
+        # nodes are there only with the policy, or its steps are a policy's
+        ({"options": None}, "record", ("infer", 1.5, 0)),
+        (
+            {"options": None, "nodes": None, "seconds": None, "steps": 50},
+            "run",
+            ("infer", 0, 50),
+        ),
+    ],
+)
+def test_the_launchers_operation_and_length_follow_the_experiment(
+    tmp_path, monkeypatch, changes, last, expected
+):
+    _project(tmp_path, monkeypatch, **changes)
+    config = tmp_path / ".roboloom" / "rakuda2" / "config.yaml"
+    save_last(
+        config,
+        LaunchPlan(last, ("policy",) if last == "infer" else ("digit",), seconds=9),
+    )
+    choose, _ = _launcher(monkeypatch)
+    cli.main(["--experiment", "drawer"])
+    shown = choose.call_args.args[1]
+    assert (shown.mode, shown.seconds, shown.steps) == expected
+    policy = expected[0] == "infer"
+    assert shown.options == (("policy",) if policy else ())  # never last time's
+    assert shown.policy_before_infer is (True if policy else None)
+    if "options" in changes:  # what the command line turns off stays off
+        cli.main(["--experiment", "drawer", "--without", "policy"])
+        assert choose.call_args.args[1].options == ()
+        # and what it turns on stays on, also when the policy cannot be used with it
+        cli.main(["--experiment", "drawer", "--with", "gravity"])
+        assert choose.call_args.args[1].options == ("gravity",)
+
+
+def test_options_given_to_launch_win_over_the_last_launch(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch)
+    config = tmp_path / ".roboloom" / "rakuda2" / "config.yaml"
+    choose, started = _launcher(monkeypatch, None, None, None, None, "ok", None)
+    cli.main(["launch", "rakuda2", "--with", "digit"])  # nothing remembered yet
+    assert choose.call_args.args[1] == LaunchPlan(options=("digit",))
+    last = LaunchPlan(
+        mode="record",
+        options=("gravity",),
+        task="pick",
+        seconds=9,
+        episodes=3,
+        sensors=["camera"],
+        observe=[],
+    )
+    save_last(config, last)
+    cli.main(["rakuda2"])
+    assert choose.call_args.args[1] == last  # nothing said: exactly the last choice
+    cli.main(["rakuda2", "--with", "digit"])
+    # the sensors chosen last time belonged to other options
+    assert choose.call_args.args[1] == LaunchPlan(
+        mode="record", options=("digit",), task="pick", seconds=9, episodes=3
+    )
+    cli.main(["rakuda2", "--sensors", "", "--observe", "leader", "--mock"])
+    shown = choose.call_args.args[1]
+    assert (shown.options, shown.sensors, shown.observe, shown.mock) == (
+        ("gravity",),
+        [],
+        ["leader"],
+        True,
+    )
+    cli.main(["rakuda2", "--with", "digit"])
+    ((cfg, plan),) = started
+    assert cfg.options == plan.options == ("digit",)
+
+
+def test_the_video_codec_given_to_launch_is_not_lost(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch)
+    choose, _ = _launcher(monkeypatch)
+    cli.main(["rakuda2", "--video-codec", "libsvtav1"])  # an alias: `av1` has a button
+    assert choose.call_args.args[1].video_codec == "av1"
+    choose.reset_mock()
+    with pytest.raises(SystemExit, match="'bogus' is not a video codec"):
+        cli.main(["rakuda2", "--with", "digit", "--video-codec", "bogus"])
+    choose.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["record", "infer", "run"])
+def test_the_other_commands_still_start_an_experiment_directly(
+    tmp_path, monkeypatch, command
+):
+    _project(tmp_path, monkeypatch)
+    choose, started = _launcher(monkeypatch)
+    cli.main([command, "--experiment", "drawer"])
+    choose.assert_not_called()
+    ((_, plan),) = started
+    assert plan.mode == command
+
+
+@pytest.mark.parametrize("experiment", [False, True])
+def test_an_experiments_choice_is_not_the_next_plain_launchs(
+    tmp_path, monkeypatch, experiment
+):
+    file = _project(tmp_path, monkeypatch)
+    config = tmp_path / ".roboloom" / "rakuda2" / "config.yaml"
+    chosen = LaunchPlan(mode="infer", options=("policy",), task="creep", seconds=1.5)
+    monkeypatch.setattr(launcher.LauncherApp, "run", lambda self: chosen)
+    run = load_experiment(file) if experiment else None
+    assert launcher.choose(config, LaunchPlan(), experiment=run) == chosen
+    remembered = load_last(config, declared_options(config))
+    assert remembered == (None if experiment else chosen)
+
+
+@pytest.mark.asyncio
+async def test_the_launcher_shows_the_experiment_and_its_length(tmp_path, monkeypatch):
+    from textual.widgets import Input, Static
+
+    file = _project(tmp_path, monkeypatch, seconds=None, steps=50)
+    config = tmp_path / ".roboloom" / "rakuda2" / "config.yaml"
+    initial = LaunchPlan(
+        "infer", ("policy",), task="creep", steps=50, policy_before_infer=True
+    )
+    app = launcher.LauncherApp(config, initial, experiment=load_experiment(file))
+    async with app.run_test(size=(120, 50)) as pilot:
+        summary = app.query_one("#summary", Static)
+        lines = str(summary.render()).splitlines()
+        assert "experiment: drawer" in lines
+        assert "dataset: local/drawer" in lines  # not the robot's name and `-eval`
+        steps = "length: 50 steps of the policy per episode, unless seconds are typed"
+        assert steps in lines
+        assert app._read().steps == 50
+
+        app.query_one("#mode-record").value = True  # steps count a policy's actions
+        await pilot.pause()
+        plan = app._read()
+        assert (plan.mode, plan.steps) == ("record", 0)
+        assert "seconds > 0" in app._problem(plan)
+        assert steps not in str(summary.render()).splitlines()
+        app.query_one("#mode-infer").value = True
+        await pilot.pause()
+        assert app._read().steps == 50
+
+        app.query_one("#seconds", Input).value = "4"
+        await pilot.pause()
+        assert steps not in str(summary.render()).splitlines()
+        await pilot.press("ctrl+s")
+    plan = app.return_value
+    assert isinstance(plan, LaunchPlan)
+    assert (plan.mode, plan.seconds, plan.steps) == ("infer", 4, 0)
 
 
 def test_an_episode_may_be_given_in_steps_of_the_policy(tmp_path, monkeypatch):

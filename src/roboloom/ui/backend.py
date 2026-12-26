@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import queue
 import threading
 import time
@@ -25,6 +26,7 @@ from ..runtime.node import (
 )
 from ..runtime.policy_load import load_warning, loaded, parse_words, policy_node
 from ..runtime.session import (
+    EpisodeFailed,
     EpisodeResult,
     Session,
     SessionError,
@@ -43,6 +45,8 @@ from .models import (
     Operation,
     OperatorState,
     Publish,
+    Signal,
+    SignalKind,
     Snapshot,
     Value,
 )
@@ -56,7 +60,12 @@ from .record import (
 from .render import STALE_S, describe_report, is_save_failure, save_failure_message
 
 _FIRST_HOME_PHASE = "confirm the first move home"
+SAME_FAILURE_S = 1.0  # one failure is found in several places within this time
 ESTOP_SENT = "ESTOP sent; follower stop is not yet confirmed"
+
+
+class _ServerAway(Exception):
+    """Ends the wait of `SessionBackend._wait_ready`."""
 
 
 @dataclass(frozen=True)
@@ -103,6 +112,7 @@ class SessionBackend:
         self._cancel = threading.Event()
         self._finish_recording = threading.Event()
         self._discard_requested = False
+        self._finish_save: str | None = None  # the save asked for with `finish`
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._lock = threading.RLock()
@@ -112,11 +122,15 @@ class SessionBackend:
         self._release = False
         self._phase = "launching"
         self._warning = ""
-        self._quality: tuple[str, ...] = ()
+        self._quality: tuple[str, ...] = ()  # the stopped episode's
+        # the last saved episode's, and how many in a row were saved with warnings
+        self._last_quality = ""
+        self._quality_streak = 0
         self._episode = False
         self._recording = False
         self._rec_started: float | None = None
         self._index = 0
+        self._task = ""  # the open episode's; of no meaning without one (`_episode`)
         # the plan's open episode in the dataset, as it stood when the episode started
         self._dataset: int | None = None
         self._first_prepare = True
@@ -125,6 +139,8 @@ class SessionBackend:
         self._estop_ns = 0
         self._estop_confirmed = False
         self._log_offset = 0
+        self._failure_signalled = float("-inf")
+        self._lost = False  # the operation running lost its episode, and signalled it
         self.failure = ""
         # teleop / policy asked for while an episode of the recording plan runs
         self._handovers: queue.Queue[str] = queue.Queue()
@@ -145,7 +161,42 @@ class SessionBackend:
     def _log(self, text: str, level: str = "info", style: str = "") -> None:
         self._publish(LogEvent(text, level, style))
 
+    def _signal(self, kind: SignalKind) -> None:
+        if kind == "failure":
+            with self._lock:
+                now = time.monotonic()
+                if now - self._failure_signalled < SAME_FAILURE_S:
+                    return
+                self._failure_signalled = now
+        self._publish(Signal(kind))
+
+    def _signal_end(self, result: EpisodeResult) -> None:
+        # the quality of a run that saves nothing is not shown
+        self._signal("warning" if result.warnings and self._saves else "end")
+
+    def _signal_error(self, exc: Exception, name: str) -> None:
+        """The operation `name` raised: a failure when it costs an episode or came from a
+        node, a warning when the next one cannot start, else nothing: it was asked for at
+        the screen, which says it."""
+        if self._lost:
+            return
+        report = exc.report if isinstance(exc, SessionError) else None
+        # still open or dropped: the episode was not saved
+        unsaved = report is not None and (self._episode or report.get("dropped"))
+        if isinstance(exc, _NodeFailed | EpisodeFailed) or (
+            unsaved and name in ("start", "stop", "finish", "save")
+        ):
+            self._signal("failure")
+        elif name == "start" or (
+            # it was saved or discarded; the move home after it failed
+            report is not None and not self._episode and name in ("save", "discard")
+        ):
+            self._signal("warning")
+
     def _report(self, report: dict) -> None:
+        # Session.poll gives the failure of a queued save as an error note
+        if is_save_failure(report) or report.get("level") == "error":
+            self._signal("failure")
         line = describe_report(report)
         self._log(line.plain, style=str(line.style))
 
@@ -292,7 +343,9 @@ class SessionBackend:
                 elapsed = max(0.0, now / 1e9 - self._rec_started)
             rows = recorder.get("rows")
             task = plan.task if plan is not None else ""
-            if recording or stopped:
+            if self._episode and self._task:
+                task = self._task
+            elif recording or stopped:
                 task = str(recorder.get("task") or task)
             saved = int(recorder.get("episodes") or 0)
             dataset = self._dataset
@@ -320,6 +373,14 @@ class SessionBackend:
                     "Stop recording",
                     self._recording,
                     busy_reason or "no recording",
+                ),
+                Operation(
+                    "finish",
+                    "Stop and save",
+                    self._recording
+                    and self._saves
+                    and (not self._busy or plan is not None),
+                    (busy_reason or "no recording") if self._saves else NOT_SAVED,
                 ),
                 Operation(
                     "save",
@@ -424,6 +485,7 @@ class SessionBackend:
                 quality=self._quality,
                 home_prompt=self._home_prompt if not self._busy else None,
                 saves=self._saves,
+                last_quality=self._last_quality,
             )
 
     @staticmethod
@@ -528,6 +590,17 @@ class SessionBackend:
                 self._discard_requested = True
                 self._finish_recording.set()
                 return
+            if name == "finish":
+                verdict = command.partition(" ")[2]
+                try:
+                    parse_save(verdict)
+                except ValueError as exc:  # before it ends the episode
+                    self._log(str(exc), "warn")
+                    return
+                if self.recording is not None and self._recording and self._saves:
+                    self._finish_save = f"save {verdict}".rstrip()
+                    self._finish_recording.set()
+                    return
             snapshot = self._snapshot()
             operation = next(
                 (o for o in snapshot.operations if o.command == name), None
@@ -551,6 +624,8 @@ class SessionBackend:
             elif not operation.enabled or name == "quit":
                 if name != "home" or not pending_home:
                     self._log(operation.reason, "warn")
+                    if name == "start":
+                        self._signal("warning")
                     return
                 self._log(
                     f"first move home skipped: {operation.reason}. "
@@ -603,8 +678,25 @@ class SessionBackend:
                 else:
                     session.home()
         self._phase = "waiting for readiness"
-        session.wait_ready(120)
+        self._wait_ready(session, 120)
         self._phase = self._ready_phase(session)
+
+    def _wait_ready(self, session: Session, timeout: float) -> None:
+        """Wait until an episode may start, but not for a policy server that went away.
+
+        Only Start needs the server, and it is refused with the server's address until
+        the run has connected again; waiting here would lock Home and Teleop too."""
+
+        def check(_: str = "") -> None:
+            status = session.status()
+            for name in session.cfg.controllers:
+                fields = status.get(name, {}).get("fields", {})
+                if fields.get("state") == "disconnected":
+                    raise _ServerAway
+
+        with contextlib.suppress(_ServerAway):
+            check()
+            session.wait_ready(timeout, on_wait=check)  # it can also go meanwhile
 
     def _ready_phase(self, session: Session) -> str:
         plan = self.recording
@@ -631,27 +723,48 @@ class SessionBackend:
         for warning in self._quality:
             self._log(f"quality: {warning}", "warn")
 
+    def _saved_quality(self, result: EpisodeResult) -> None:
+        """Keep a saved episode's quality warnings on the screen until the next save:
+        an automatic save does not stop for the operator to read them."""
+        with self._lock:
+            self._quality_streak = self._quality_streak + 1 if result.warnings else 0
+            self._last_quality = ""
+            if result.warnings:
+                n = self._quality_streak
+                which = "last episode" if n == 1 else f"last {n} episodes"
+                self._last_quality = f"{which}: {'; '.join(result.warnings)}"
+
     def _execute(self, session: Session, command: str) -> None:
         name, _, task = command.partition(" ")
         self._warning = ""
+        self._lost = False
         self._phase = name
         if name == "start":
             self._quality = ()
             plan = self.recording
             if plan is None:
-                session.wait_ready(10)  # e.g. the last episode is still being saved
+                # e.g. the last episode is still being saved
+                self._wait_ready(session, 10)
                 session.start(task)
+                self._signal("start")
+                self._task = task
                 self._episode = self._recording = True
                 self._phase = "recording"
             else:
                 self._finish_recording.clear()
                 self._discard_requested = False
-                session.wait_ready(120)
+                self._finish_save = None
+                self._wait_ready(session, 120)
                 dataset = dataset_index(session) if self._saves else None
-                session.start(plan.task)
+                typed = task.strip()  # for this episode only
+                task = typed or plan.task
+                session.start(task)
+                self._signal("start")
+                if typed and not self._saves:
+                    self._log(f"{NOT_SAVED}; {typed!r} goes to the policy only", "warn")
                 began = time.monotonic()
                 with self._lock:
-                    self._dataset = dataset
+                    self._task, self._dataset = task, dataset
                     self._episode = self._recording = True
                     self._rec_started = began
                 running = True
@@ -689,30 +802,40 @@ class SessionBackend:
                         self._recording = False
                         self._rec_started = None
                         discarded = self._discard_requested
+                        finish = None if discarded else self._finish_save
                         if discarded:
                             # A handover queued for this episode must end with it.
                             self._handovers = queue.Queue()
                     result = session.stop()
                     session._check_alive()  # the stop reply can arrive after a node exits
                     running = False
-                    if plan.confirm and not discarded:
+                    if not discarded:
+                        self._signal_end(result)
+                    if finish is not None:  # saved below, as from a stopped episode
+                        self._show_stopped(result)
+                    elif plan.confirm and not discarded:
                         self._show_stopped(result)
                         number = episode_number(self._index, plan.episodes, dataset)
                         self._phase = f"stopped: save or discard ({number})"
                         return
-                    if plan.save and not discarded:
+                    elif plan.save and not discarded:
                         self._phase = "saving"
                         result = session.save()
+                        self._saved_quality(result)
                         if result.pending:
                             self._phase = "queued for save"
                     else:
                         self._phase = "discarding"
                         session.discard()
-                    self._log(describe(result))
+                    if finish is None:
+                        self._log(describe(result))
                 except BaseException as exc:
                     with self._lock:
                         self._episode = self._recording = False
                         self._rec_started = None
+                    if not isinstance(exc, Cancelled):
+                        self._lost = True
+                        self._signal("failure")  # now: the discard can take a while
                     if session.alive:
                         # not a run that had ended, or that the operator is repeating
                         counts = running and plan.save and not self._discard_requested
@@ -722,6 +845,9 @@ class SessionBackend:
                                 aborted=cause
                             ) if cause else session.discard()
                     raise
+                if finish is not None:  # a save that fails keeps the episode to retry
+                    self._execute(session, finish)
+                    return
                 self._episode = False
                 if discarded:
                     self._prepare(session)
@@ -755,6 +881,13 @@ class SessionBackend:
                     "save or discard it, then restart",
                     "error",
                 )
+                self._signal("failure")
+            else:
+                self._signal_end(result)
+        elif name == "finish":  # without a plan, whose episode ends in `start` above
+            self._execute(session, "stop")
+            if not session.failed_nodes():  # else the operator decides, as after `stop`
+                self._execute(session, f"save {task}".rstrip())
         elif name == "save":  # `save failure cause=slip`: with the verdict and fields
             label, fields = parse_save(task)
             extra: dict[str, Any] = {"fields": fields} if fields else {}
@@ -767,6 +900,7 @@ class SessionBackend:
                 raise
             self._episode = False
             self._quality = ()
+            self._saved_quality(result)
             self._log(describe(result))
             if self.recording is not None:
                 self._advance(session)
@@ -848,6 +982,7 @@ class SessionBackend:
                         self._phase = exc.reason
                     self._warning = str(exc)
                     self._log(str(exc), "warn")
+                    self._signal_error(exc, "")
             self._busy = False
             while not self._closing:
                 try:
@@ -869,12 +1004,14 @@ class SessionBackend:
                         )
                     elif (
                         self.recording is not None
-                        and command.partition(" ")[0] == "save"
+                        # `start` leaves an episode only when the save of `finish` failed
+                        and command.partition(" ")[0] in ("save", "start")
                         and self._episode
                     ):
                         self._phase = "save failed; retry or discard"
                     else:
                         self._phase = "operation refused; retry when ready"
+                    self._signal_error(exc, command.partition(" ")[0])
                     if isinstance(exc, SessionError) and is_save_failure(exc.report):
                         # Session.poll already sent this failure to the log listener.
                         self._warning = save_failure_message(exc.report)
@@ -912,8 +1049,34 @@ class SessionBackend:
                     outcome = "reselect"
                 self._publish(Closed(outcome))
 
+    @staticmethod
+    def _alarm(snapshot: Snapshot) -> str:
+        """The state when it is an ESTOP or a FAULT. RELEASED followers latch too, but
+        the operator asked for that."""
+        if snapshot.state == "estop" or any(
+            n.role == "follower" and n.fields.get("mode") == "FAULT"
+            for n in snapshot.nodes
+        ):
+            return snapshot.state
+        return ""
+
+    def _drive_ended(self, session: Session) -> str:
+        """What stopped the policy or a controller during an episode without a plan, whose
+        loop ends the episode itself; "" while it drives, and when the operator released
+        the torque."""
+        if self.recording is not None or not self._recording:
+            return ""
+        try:
+            session._check_running()
+        except EpisodeFailed as exc:
+            return "" if exc.ended == "interrupt" else exc.ended or "policy"
+        except SessionError:  # a failed node: its episode is stopped, which signals it
+            pass
+        return ""
+
     def _monitor(self) -> None:
         stop_requested = False
+        alarm = ""
         while not self._stop.is_set():
             try:
                 session = self.session
@@ -946,6 +1109,10 @@ class SessionBackend:
                         self._estop_confirmed = True
                         self._log("ESTOP confirmed by all followers", "error")
                 self._publish(snapshot)
+                previous = alarm
+                alarm = self._alarm(snapshot) or self._drive_ended(session)
+                if alarm and alarm != previous:
+                    self._signal("failure")
                 try:
                     with session.log_path.open("rb") as stream:
                         stream.seek(self._log_offset)

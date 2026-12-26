@@ -6,6 +6,7 @@ import asyncio
 import threading
 import time
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -13,13 +14,17 @@ from conftest import mock_project
 from rich.console import Console
 from rich.text import Text
 from textual import events
+from textual._xterm_parser import XTermParser
 from textual.pilot import Pilot
 from textual.widgets import Button, Footer, OptionList, RichLog, Static, Tabs
 
 from roboloom import Session
+from roboloom.config import load_config
+from roboloom.recording import episodes
 from roboloom.ui.app import Confirmation, HomeModal, OperatorApp, run_backend
 from roboloom.ui.backend import ESTOP_SENT, RecordingPlan, SessionBackend
 from roboloom.ui.command import CommandInput
+from roboloom.ui.keys import parse_keys
 from roboloom.ui.models import (
     Capabilities,
     Closed,
@@ -29,6 +34,7 @@ from roboloom.ui.models import (
     Operation,
     OperatorState,
     Publish,
+    Signal,
     Snapshot,
 )
 from roboloom.ui.presenters import (
@@ -338,6 +344,18 @@ async def test_release_requires_confirmation_and_tuning_exit_choices():
 
 
 @pytest.mark.asyncio
+async def test_a_status_that_comes_while_the_screen_closes_is_ignored():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await app.screen.remove_children()  # as at the end; the backend still reports
+        last = replace(app.snapshot, phase="closing")
+        backend.publish(last)
+        await pilot.pause()
+        assert app.snapshot == last
+
+
+@pytest.mark.asyncio
 async def test_log_scroll_is_preserved_and_latest_is_explicit():
     backend = FakeBackend()
     app = OperatorApp(backend)
@@ -602,6 +620,72 @@ async def test_stopped_quality_is_shown_in_the_banner_and_above_the_actions():
 
 
 @pytest.mark.asyncio
+async def test_the_last_saved_episodes_quality_is_shown_until_one_is_stopped():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    last = "last 2 episodes: digit_left: 6% of rows missing (limit 5%)"
+    shown = replace(
+        backend.snapshot, mode="record / mock", task="pick", last_quality=last
+    )
+    states: tuple[OperatorState, ...] = ("hold", "teleop", "homing", "complete")
+    async with app.run_test(size=(80, 24)) as pilot:
+        for state in states:
+            backend.publish(replace(shown, state=state, saved_episodes=3))
+            await pilot.pause()
+            line = app.query_one("#summary-state", Static).content
+            assert isinstance(line, Text)
+            assert line.plain.endswith(f"  {last}"), line.plain
+            assert str(line.spans[-1].style) == WATCH
+            if state == "hold":  # between two episodes: whole at 80 columns
+                assert line.cell_len <= app.query_one("#summary-state").size.width
+
+        # during an episode the task goes first: a narrow terminal cuts the end
+        backend.publish(
+            replace(shown, state="recording", episode="episode 3/9", duration_s=30.0)
+        )
+        await pilot.pause()
+        line = _status_text(app, "#summary-state")
+        assert line.index("0%") < line.index("task: pick") < line.index(last)
+
+        # a stopped episode's own warnings are there instead
+        backend.publish(replace(shown, state="stopped", quality=("too few rows",)))
+        await pilot.pause()
+        line = _status_text(app, "#summary-state")
+        assert "Quality: too few rows" in line and last not in line
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("width", [80, 100, 120, 140])
+async def test_progress_and_task_come_before_the_rest_of_the_line(width):
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    number = " (dataset episode 141)"
+    progress = "00:12 / 00:30  [████░░░░░░] 40%"
+    task = "task: pick the pen and place it"  # 86 cells with the progress, + 22
+    async with app.run_test(size=(width, 30)) as pilot:
+        for last in ("", "last episode: digit_left: 6% of rows missing (limit 5%)"):
+            backend.publish(
+                replace(
+                    backend.snapshot,
+                    state="recording",
+                    mode="infer / mock",
+                    episode=f"episode 2/10{number}",
+                    elapsed_s=12.0,
+                    duration_s=30.0,
+                    task="pick the pen and place it",
+                    last_quality=last,
+                )
+            )
+            await pilot.pause()
+            shown = app.query_one("#summary-state", Static).render_line(0).text.strip()
+            beside = number if width >= 120 else ""
+            whole = f"● REC  episode 2/10{beside}  {progress}  {task}  {last}".strip()
+            assert whole.startswith(shown), shown
+            assert (task if width >= 100 else "task: pick the pen") in shown
+            assert app.query_one("#summary").region.height == 3
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("size", [(80, 24), (120, 36), (200, 50)])
 async def test_session_actions_fit_viewport(size):
     backend = FakeBackend()
@@ -795,6 +879,391 @@ async def test_teleop_toggle_and_space_shortcuts_use_current_operations():
         await pilot.press("space")
         assert app.focused is app.query_one(CommandInput)
         assert app.query_one(CommandInput).value == "start "
+
+
+# what each key requests in each state, with every operation available
+KEY_COMMANDS: dict[OperatorState, dict[str, str]] = {
+    "hold": {"space": "start", "h": "home", "s": "save", "t": "teleop"},
+    "teleop": {"space": "start", "t": "teleop"},
+    "complete": {"space": "start", "h": "home"},
+    "recording": {"space": "stop", "s": "save", "t": "teleop", "p": "policy"},
+    "stopped": {"s": "save", "h": "home", "t": "teleop", "p": "policy"},
+}
+
+
+def _operations_of_a_session(backend: FakeBackend, **changes) -> None:
+    """Every operation available, as in a `record` with a leader and a policy."""
+    backend.snapshot = replace(
+        backend.snapshot,
+        mode="record / mock",
+        capabilities=Capabilities(home=True, release=True, teleop=True, handback=True),
+        operations=tuple(
+            Operation(name, name, confirmation=confirmation)
+            for name, confirmation in (
+                ("start", None),
+                ("stop", None),
+                ("finish", None),
+                ("save", None),
+                ("discard", "discard"),
+                ("home", None),
+                ("release", "release"),
+                ("teleop", None),
+                ("policy", None),
+                ("estop", None),
+                ("quit", "quit"),
+            )
+        ),
+    )
+    backend.snapshot = replace(backend.snapshot, **changes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("focus", ["#nodes", "#btn-estop"])
+async def test_the_keys_without_a_key_map(focus):
+    backend = FakeBackend()
+    _operations_of_a_session(backend)
+    app = OperatorApp(backend)
+    async with app.run_test() as pilot:
+        for state, keys in KEY_COMMANDS.items():
+            backend.publish(replace(backend.snapshot, state=state))
+            await pilot.pause()
+            for key, command in keys.items():
+                app.query_one(focus).focus()
+                if key == "space" and focus == "#btn-estop":
+                    continue  # Space presses a focused button
+                backend.commands.clear()
+                await pilot.press(key)
+                assert backend.commands == [command], (state, key)
+            backend.stops = 0
+            await pilot.press("e", "ctrl+g", "f12")
+            assert backend.stops == 3, state
+        # the last state is "stopped"
+        for key, confirmed in (("d", ["discard"]), ("r", ["release"]), ("q", [])):
+            app.query_one(focus).focus()
+            backend.commands.clear()
+            await pilot.press(key)
+            assert isinstance(app.screen, Confirmation) and not backend.commands
+            if key == "q":
+                await pilot.press("escape")
+            else:
+                await pilot.press("down", "enter")
+            assert backend.commands == confirmed, key
+        assert not backend.choices
+
+
+@pytest.mark.asyncio
+async def test_y_and_n_save_a_stopped_episode_with_its_verdict():
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="stopped")
+    app = OperatorApp(backend)
+    async with app.run_test(size=(80, 24)) as pilot:
+        for key, button_id, label in (
+            ("y", "act-save-success", "[y] Save success"),
+            ("n", "act-save-failure", "[n] Save failure"),
+        ):
+            button = app.query_one(f"#{button_id}", Button)
+            assert str(button.label) == label
+            backend.commands.clear()
+            await pilot.press(key)
+            assert backend.commands == [f"save {label[9:]}"]
+
+        # an episode still running is not ended by them
+        reason = "stop an episode first"
+        backend.publish(
+            replace(
+                backend.snapshot,
+                state="recording",
+                operations=tuple(
+                    replace(op, enabled=False, reason=reason)
+                    if op.command == "save"
+                    else op
+                    for op in backend.snapshot.operations
+                ),
+            )
+        )
+        await pilot.pause()
+        backend.commands.clear()
+        for key in ("y", "n"):
+            await pilot.press(key)
+            assert _status_text(app, "#action-hint") == reason
+        assert not backend.commands
+        # typed, they are text
+        await pilot.press("ctrl+l", "y", "n")
+        assert app.query_one(CommandInput).value == "yn"
+        assert not backend.commands
+
+
+@pytest.mark.asyncio
+async def test_a_mistyped_finish_says_why_the_episode_goes_on():
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="recording")
+    app = OperatorApp(backend)
+    async with app.run_test(size=(80, 24)) as pilot:
+        entry = app.query_one(CommandInput)
+
+        async def typed(line: str) -> str:
+            entry.focus()
+            entry.value = line
+            await pilot.press("enter")
+            await pilot.pause()
+            return _status_text(app, "#action-hint")
+
+        for wrong in ("sucess", "failure cause slip"):
+            reason = f"label must be success or failure, not {wrong!r}"
+            assert await typed(f"finish {wrong}") == reason
+            assert app.query_one("#action-hint").has_class("refused")
+        assert not backend.commands
+        for line in ("finish", "finish success", "finish failure cause=slip"):
+            assert (await typed(line)).startswith("NEXT: ")
+        assert backend.commands == [
+            "finish",
+            "finish success",
+            "finish failure cause=slip",
+        ]
+
+
+PEDALS = {"primary": "f13", "success": ["y", "f13"], "finish_success": "pagedown"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "focus", ["#btn-estop", "#nodes", "#tabs", "#details", "#logs", "#command"]
+)
+async def test_mapped_keys_work_wherever_the_focus_is(focus):
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="hold")
+    app = OperatorApp(backend, keys=parse_keys(PEDALS, "session.yaml"))
+    async with app.run_test(size=(120, 40)) as pilot:
+        if focus == "#logs":
+            app.query_one("#tabs", Tabs).active = "tab-3"
+            await pilot.pause()
+        states: tuple[tuple[OperatorState, str, list[str]], ...] = (
+            ("hold", "f13", ["start"]),
+            ("recording", "f13", ["stop"]),
+            ("stopped", "f13", ["save success"]),
+            ("complete", "f13", ["start"]),
+            ("teleop", "f13", ["start"]),
+            ("recording", "pagedown", ["finish success"]),
+            ("homing", "f13", []),
+            ("fault", "f13", []),
+            ("estop", "f13", []),
+        )
+        for state, key, commands in states:
+            backend.publish(replace(backend.snapshot, state=state))
+            await pilot.pause()
+            app.query_one(focus).focus()
+            await pilot.pause()
+            backend.commands.clear()
+            await pilot.press(key)
+            assert backend.commands == commands, (state, key)
+        # the fixed keys stay
+        backend.stops = 0
+        for key in ("ctrl+g", "f12"):
+            await pilot.press(key)
+        assert backend.stops == 2
+        if focus != "#command":
+            await pilot.press("e")
+            assert backend.stops == 3
+            backend.publish(replace(backend.snapshot, state="recording"))
+            await pilot.pause()
+            app.query_one("#nodes").focus()
+            await pilot.press("space")
+            assert backend.commands[-1] == "stop"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "code"),
+    [
+        *((f"f{n}", f"\x1b[{n + 57363}u") for n in (13, 18, 24)),  # kitty protocol
+        *(  # a VT220's, xterm's own
+            (f"f{n}", f"\x1b[{code}~")
+            for n, code in enumerate((25, 26, 28, 29, 31, 32, 33, 34), 13)
+        ),
+        ("f13", "\x1b[1;2P"),  # terminals that count F13 as Shift-F1
+        ("f24", "\x1b[24;2~"),
+        ("f7", "\x1b[18~"),
+        ("pageup", "\x1b[5~"),
+    ],
+)
+async def test_the_codes_that_terminals_send_reach_the_mapped_keys(key, code):
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="recording")
+    app = OperatorApp(backend, keys=parse_keys({"finish_success": key}, ""))
+    async with app.run_test() as pilot:
+        for focus in ("#nodes", "#command"):
+            app.query_one(focus).focus()
+            backend.commands.clear()
+            for event in XTermParser().feed(code):
+                app.post_message(event)
+            await pilot.pause()
+            assert backend.commands == ["finish success"], (focus, code)
+        # what those codes are mistaken for stays what it is
+        await pilot.press("space", "!", '"')
+        assert app.query_one(CommandInput).value == ' !"'
+
+
+@pytest.mark.asyncio
+async def test_a_dialog_suppresses_the_mapped_keys():
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="recording")
+    app = OperatorApp(backend, keys=parse_keys({**PEDALS, "home": "f5"}, ""))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("d")
+        choices = app.screen.query_one(OptionList)
+        await pilot.press("f13", "f5", "y")
+        assert isinstance(app.screen, Confirmation) and not backend.commands
+        await pilot.press("pagedown")  # moves in the list, as without a map
+        assert choices.highlighted == 1 and not backend.commands
+        await pilot.press("ctrl+g", "escape")
+        assert backend.stops == 1
+        await pilot.press("h")  # replaced by F5
+        assert not backend.commands
+        await pilot.press("f5")
+        assert backend.commands == ["home"]
+
+
+@pytest.mark.asyncio
+async def test_gravity_tuning_keeps_its_own_keys():
+    backend = FakeBackend(gravity=True)
+    app = OperatorApp(backend, keys=parse_keys({"primary": "f13", "save": "0"}, ""))
+    async with app.run_test() as pilot:
+        await pilot.press("f13")
+        assert not backend.commands
+        await pilot.press("s")
+        assert backend.commands == ["save"]
+
+
+@pytest.mark.asyncio
+async def test_the_labels_show_the_mapped_keys():
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="hold")
+    keys = {
+        "primary": ["f13", "g"],
+        "finish_success": "f14",
+        "finish_failure": "[",
+        "home": "pageup",
+        "teleop": "x",
+        "save": [],
+        "quit": "f3",
+    }
+    app = OperatorApp(backend, keys=parse_keys(keys, "session.yaml"))
+
+    def label(button_id: str) -> str:
+        return str(app.query_one(f"#{button_id}", Button).label)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        assert label("act-start") == "[F13] ▶ START"
+        assert label("act-home") == "[PgUp] Home…"
+        assert label("act-teleop") == "[x] teleop"
+        assert label("sec-quit") == "[F3] Quit…"
+        assert label("sec-release") == "[r] Release…"
+        assert "F14" not in _status_text(app, "#action-hint")
+
+        backend.publish(replace(backend.snapshot, state="recording"))
+        await pilot.pause()
+        assert label("act-stop") == "[F13] ■ STOP"
+        # the keys that end and save at once have no button: the hint names them
+        hint = _status_text(app, "#action-hint")
+        assert hint.endswith(" · [F14] success · [[] failure")
+
+        backend.publish(replace(backend.snapshot, state="stopped"))
+        await pilot.pause()
+        assert label("act-save") == "✓ SAVE"
+        await pilot.press("s")  # taken from Save, given to nothing
+        assert not backend.commands
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "keys", [{}, {"success": "f13", "failure": "f14", "save": "f15", "discard": "f16"}]
+)
+async def test_the_stopped_buttons_are_readable_at_80_columns(keys):
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="stopped")
+    app = OperatorApp(backend, keys=parse_keys(keys, "session.yaml"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        for name in ("save", "save-success", "save-failure", "discard"):
+            button = app.query_one(f"#act-{name}", Button)
+            shown = "".join(segment.text for segment in button.render_line(0))
+            assert str(button.label) in shown, name
+
+
+def _bells(app: OperatorApp, monkeypatch) -> list[float]:
+    """When the terminal's bell rang (`App.bell` does nothing under a test)."""
+    rings: list[float] = []
+    monkeypatch.setattr(app, "bell", lambda: rings.append(time.monotonic()))
+    return rings
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "count"), [("start", 1), ("end", 1), ("warning", 2), ("failure", 3)]
+)
+async def test_the_bell_rings_by_the_kind_of_the_signal(monkeypatch, kind, count):
+    backend = FakeBackend()
+    app = OperatorApp(backend, bell=True)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        shown = app.snapshot
+        for _ in range(3):  # the same thing found in several places
+            backend.publish(Signal(kind))
+        await pilot.pause(1.3)
+        assert len(rings) == count
+        assert all(b - a >= 0.2 for a, b in pairwise(rings))  # not one long bell
+        assert app.snapshot is shown  # it is not a state of the robot
+        backend.publish(Signal(kind))  # after a second it is another one
+        await pilot.pause(1.6)
+        assert len(rings) == 2 * count
+
+
+@pytest.mark.asyncio
+async def test_two_signals_do_not_merge_and_a_failure_goes_first(monkeypatch):
+    backend = FakeBackend()
+    app = OperatorApp(backend, bell=True)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        for kind in ("start", "warning", "failure"):
+            backend.publish(Signal(kind))
+        await pilot.pause(4.0)
+    gaps = [b - a for a, b in pairwise(rings)]
+    assert len(rings) == 1 + 3 + 2
+    # 1 bell, a pause, the 3 of the failure, a pause, the 2 of the warning
+    assert [gap >= 0.7 for gap in gaps] == [True, False, False, True, False], gaps
+
+
+@pytest.mark.asyncio
+async def test_a_start_the_screen_refuses_rings(monkeypatch):
+    backend = FakeBackend()
+    _operations_of_a_session(backend, state="hold")
+    refused = tuple(
+        replace(op, enabled=False, reason="not ready")
+        for op in backend.snapshot.operations
+    )
+    backend.snapshot = replace(backend.snapshot, operations=refused)
+    app = OperatorApp(backend, bell=True)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press("s", "h", "t", "y")  # asked for at the keyboard
+        await pilot.pause(0.6)
+        assert not rings
+        await pilot.press("space", "space")
+        await pilot.pause(0.8)
+        assert len(rings) == 2
+        assert not backend.commands
+
+
+@pytest.mark.asyncio
+async def test_no_bell_unless_it_is_asked_for(monkeypatch):
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    rings = _bells(app, monkeypatch)
+    async with app.run_test() as pilot:
+        for kind in ("start", "end", "warning", "failure"):
+            backend.publish(Signal(kind))
+        await pilot.pause(1.0)
+        assert not rings and app.snapshot is backend.snapshot
 
 
 @pytest.mark.asyncio
@@ -1048,6 +1517,48 @@ async def test_textual_records_and_saves_a_mock_episode(tmp_path: Path):
             await asyncio.sleep(0.1)
     assert backend.session.episodes == 1  # quit drains the accepted save
     assert not (project / "config.fifo").exists()
+
+
+@pytest.mark.e2e
+@pytest.mark.asyncio
+async def test_two_pedals_record_and_label_a_mock_episode(tmp_path: Path):
+    project = mock_project(tmp_path / ".roboloom")
+    with (project / "nodes" / "session.yaml").open("a") as settings:
+        settings.write("keys:\n  primary: f13\n  finish_failure: f14\n")
+    cfg = load_config(project / "config.yaml")
+    backend = SessionBackend(
+        lambda: Session.launch(cfg, screen=False, operator=None),
+        mode="record",
+        recording=RecordingPlan("Pedals", 30),
+    )
+    app = OperatorApp(backend, keys=cfg.session["keys"])
+
+    async def shown(state: OperatorState) -> None:
+        deadline = time.monotonic() + 40
+        while app.snapshot.state != state or (
+            state == "hold"
+            and not any(
+                o.command == "start" and o.enabled for o in app.snapshot.operations
+            )
+        ):
+            assert time.monotonic() < deadline, app.snapshot
+            await asyncio.sleep(0.1)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await shown("hold")
+        app.action_command()  # the focus is not on the buttons
+        await pilot.press("f13")
+        await shown("recording")
+        await asyncio.sleep(0.5)
+        await pilot.press("f14")
+        await shown("complete")
+        await pilot.press("down", "enter")
+        deadline = time.monotonic() + 20
+        while backend.session is not None and backend.session.alive:
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.1)
+    entry = episodes.read(cfg.output)[0]
+    assert (entry["task"], entry["label"]) == ("Pedals", "failure")
 
 
 @pytest.mark.asyncio

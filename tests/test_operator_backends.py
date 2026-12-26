@@ -31,6 +31,7 @@ from roboloom.ui.models import (
     HomeOption,
     LogEvent,
     Notice,
+    Signal,
     Snapshot,
 )
 from roboloom.ui.record import record
@@ -114,6 +115,7 @@ class FakeSession(Session):
         self.started: list[str] = []
         self.stopped = 0
         self.stop_warnings: list[str] = []
+        self.queued = False  # background saving: `save` returns before the write
         self.homed = 0
         self.home_poses: list[str | None] = []
         self.discarded = 0
@@ -193,7 +195,15 @@ class FakeSession(Session):
         while not self.save_gate.wait(0.01):
             self._check_cancelled()
         self.saved += 1
-        return EpisodeResult(self.started[-1], True, 10, self.saved - 1, label=label)
+        return EpisodeResult(
+            self.started[-1],
+            not self.queued,
+            10,
+            None if self.queued else self.saved - 1,
+            warnings=self.stop_warnings,
+            label=label,
+            pending=self.queued,
+        )
 
     def discard(self, *, aborted: dict | None = None) -> None:
         self._check_cancelled()
@@ -825,6 +835,752 @@ def test_a_run_that_saves_nothing_says_so_from_the_start(tmp_path, recording, sa
         assert len(warnings) == (0 if saves else 1)
         shown = [n.saves for n in notices.items if isinstance(n, Snapshot)]
         assert set(shown) == {saves}  # from the first snapshot, before the launch
+    finally:
+        backend.shutdown()
+
+
+def _recording(notices: Notices, backend: SessionBackend, command: str) -> Snapshot:
+    """Submit a start and return the first snapshot of its episode."""
+    since = len(notices.items)
+    backend.submit(command)
+    shown = notices.wait(
+        lambda n: isinstance(n, Snapshot) and n.state == "recording", since=since
+    )
+    assert isinstance(shown, Snapshot)
+    return shown
+
+
+def _ended(notices: Notices, backend: SessionBackend, command: str) -> Snapshot:
+    since = len(notices.items)
+    backend.submit(command)
+    shown = notices.wait(ready, since=since)
+    assert isinstance(shown, Snapshot)
+    return shown
+
+
+def test_a_typed_task_is_that_of_one_episode_of_the_plan(tmp_path):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("task", 30, 5)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        # the task shows before the recorder has reported it, and only for its episode
+        assert _recording(notices, backend, "start other").task == "other"
+        assert _ended(notices, backend, "stop").task == "task"
+        notices.wait(
+            lambda n: isinstance(n, LogEvent) and "episode 0: 'other'" in n.text
+        )
+        assert _recording(notices, backend, "start").task == "task"
+        assert _ended(notices, backend, "stop").task == "task"
+        # an episode repeated after a discard has the plan's task again
+        assert _recording(notices, backend, "start  third ").task == "third"
+        assert _ended(notices, backend, "discard").task == "task"
+        assert _recording(notices, backend, "start").task == "task"
+        _ended(notices, backend, "stop")
+        assert session.started == ["other", "task", "third", "task"]
+        assert (session.saved, session.discarded) == (3, 1)
+
+        session.refuse = True
+        since = len(notices.items)
+        backend.submit("start refused")
+        refused = notices.wait_phase(
+            "operation refused; retry when ready", "start", since=since
+        )
+        assert refused.task == "task" and session.started[-1] == "task"
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("decision", ["save", "discard"])
+def test_a_typed_task_stays_until_its_episode_is_decided(tmp_path, decision):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("task", 30, 2, confirm=True)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start other")
+        backend.submit("stop")
+        stopped = notices.wait_phase("stopped: save or discard (episode 1/2)", decision)
+        assert stopped.task == "other"
+        assert _ended(notices, backend, decision).task == "task"
+    finally:
+        backend.shutdown()
+
+
+def test_a_typed_task_does_not_make_inference_save(tmp_path):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("inference", 30, 2, save=False)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+
+    def said() -> list[LogEvent]:
+        return [
+            n for n in notices.items if isinstance(n, LogEvent) and "'pick'" in n.text
+        ]
+
+    try:
+        notices.wait(ready)
+        assert not _recording(notices, backend, "start pick").saves
+        assert said() == [
+            LogEvent(f"{NOT_SAVED}; 'pick' goes to the policy only", "warn")
+        ]
+        _ended(notices, backend, "stop")
+        _recording(notices, backend, "start")  # nothing was typed: nothing to say
+        _ended(notices, backend, "stop")
+        assert session.started == ["pick", "inference"]  # the policy gets it
+        assert (session.saved, session.discarded) == (0, 2)
+        assert len([n for n in said() if n.level == "warn"]) == 1
+    finally:
+        backend.shutdown()
+
+
+MISSING = "digit_left: 6% of rows missing (limit 5%)"
+STALLED = "follower: control tick stalled 140 ms (limit 100 ms)"
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_the_quality_of_an_automatic_save_stays_until_the_next_one(tmp_path, queued):
+    session = FakeSession(tmp_path)
+    session.queued = queued
+    plan = RecordingPlan("task", 30, 9)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+
+    def episode(warnings: list[str], end: str = "stop") -> tuple[str, str]:
+        """What the screen says of the last episode during one and after it."""
+        session.stop_warnings = warnings
+        during = _recording(notices, backend, "start")
+        after = _ended(notices, backend, end)
+        # never as that of a stopped episode, which waits for save or discard
+        assert during.quality == after.quality == ()
+        return during.last_quality, after.last_quality
+
+    try:
+        assert notices.wait_phase("ready: episode 1/9", "start").last_quality == ""
+        first = f"last episode: {MISSING}"
+        assert episode([MISSING]) == ("", first)
+        # a discarded episode is not one of the dataset: it changes nothing
+        assert episode([STALLED], "discard") == (first, first)
+        second = f"last 2 episodes: {MISSING}; {STALLED}"
+        assert episode([MISSING, STALLED]) == (first, second)
+        assert episode([MISSING]) == (second, f"last 3 episodes: {MISSING}")
+        assert episode([]) == (f"last 3 episodes: {MISSING}", "")
+        assert episode([STALLED]) == ("", f"last episode: {STALLED}")
+        assert session.saved == 5
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("plan", [None, RecordingPlan("task", 30, 3, confirm=True)])
+def test_a_chosen_save_keeps_the_episodes_quality_on_the_screen(tmp_path, plan):
+    session = FakeSession(tmp_path)
+    session.stop_warnings = [MISSING]
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        backend.submit("stop")
+        stopped = notices.wait(
+            lambda n: isinstance(n, Snapshot) and n.state == "stopped" and n.quality
+        )
+        assert isinstance(stopped, Snapshot)
+        assert (stopped.quality, stopped.last_quality) == ((MISSING,), "")
+        saved = _ended(notices, backend, "save")
+        assert (saved.quality, saved.last_quality) == ((), f"last episode: {MISSING}")
+        _recording(notices, backend, "start task")
+        since = len(notices.items)
+        backend.submit("stop")
+        phase = stopped.phase.replace("1/3", "2/3")
+        notices.wait_phase(phase, "discard", since=since)
+        kept = _ended(notices, backend, "discard")
+        assert kept.last_quality == f"last episode: {MISSING}"
+    finally:
+        backend.shutdown()
+
+
+def test_an_episode_that_is_not_saved_leaves_no_quality(tmp_path):
+    session = FakeSession(tmp_path)
+    session.stop_warnings = [MISSING]
+    plan = RecordingPlan("inference", 30, 3, save=False)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        assert _ended(notices, backend, "stop").last_quality == ""
+    finally:
+        backend.shutdown()
+
+
+def _labels(session: FakeSession, monkeypatch) -> list[str | None]:
+    """The verdict of every save the session is asked for, in order."""
+    labels: list[str | None] = []
+    save = session.save
+
+    def noted(*args, **kwargs):
+        labels.append(kwargs.get("label"))
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(session, "save", noted)
+    return labels
+
+
+def _operation(snapshot: Snapshot, name: str):
+    return next(o for o in snapshot.operations if o.command == name)
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [None, RecordingPlan("task", 30, 9), RecordingPlan("task", 30, 9, confirm=True)],
+    ids=["run", "plan", "confirm"],
+)
+def test_finish_stops_and_saves_with_the_verdict(tmp_path, monkeypatch, plan):
+    session = FakeSession(tmp_path)
+    session.stop_warnings = [MISSING]
+    labels = _labels(session, monkeypatch)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        idle = notices.wait(ready)
+        assert isinstance(idle, Snapshot)
+        assert not _operation(idle, "finish").enabled
+        for command in ("finish success", "finish failure", "finish"):
+            assert _operation(
+                _recording(notices, backend, "start task"), "finish"
+            ).enabled
+            since = len(notices.items)
+            after = _ended(notices, backend, command)
+            assert after.last_quality.endswith(MISSING) and not after.quality
+            # what the review would have shown is in the log
+            assert LogEvent(f"quality: {MISSING}", "warn") in notices.items[since:]
+        assert labels == ["success", "failure", None]
+        assert (session.stopped, session.discarded) == (3, 0)
+
+        # what comes too late is refused, and is not the next episode's verdict
+        since = len(notices.items)
+        backend.submit("finish failure")
+        notices.wait(lambda n: n == LogEvent("no recording", "warn"), since=since)
+        _recording(notices, backend, "start task")
+        backend.submit("stop")
+        if plan is None or plan.confirm:
+            notices.wait(
+                lambda n: (
+                    isinstance(n, Snapshot)
+                    and n.state == "stopped"
+                    and _operation(n, "save").enabled
+                )
+            )
+            backend.submit("save")
+        notices.wait(lambda _: len(labels) == 4)
+        assert labels[3] is None
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("plan", [None, RecordingPlan("task", 30, 9)])
+def test_a_mistyped_finish_does_not_end_the_episode(tmp_path, monkeypatch, plan):
+    session = FakeSession(tmp_path)
+    labels = _labels(session, monkeypatch)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        backend.submit("finish succes")
+        notices.wait(lambda n: isinstance(n, LogEvent) and "label must be" in n.text)
+        since = len(notices.items)
+        notices.wait(
+            lambda n: isinstance(n, Snapshot) and n.state == "recording", since=since
+        )
+        assert session.stopped == 0 and not labels
+        _ended(notices, backend, "finish success")
+        assert labels == ["success"]
+    finally:
+        backend.shutdown()
+
+
+def test_finish_is_refused_when_the_run_saves_nothing(tmp_path):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("inference", 30, 2, save=False)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        finish = _operation(_recording(notices, backend, "start"), "finish")
+        assert not finish.enabled and finish.reason == NOT_SAVED
+        since = len(notices.items)
+        backend.submit("finish success")
+        notices.wait(lambda n: n == LogEvent(NOT_SAVED, "warn"), since=since)
+        _ended(notices, backend, "stop")  # it was still running
+        assert (session.stopped, session.saved, session.discarded) == (1, 0, 1)
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_a_failed_save_after_finish_keeps_the_episode(tmp_path, monkeypatch, confirm):
+    session = FakeSession(tmp_path)
+    save = Mock(
+        side_effect=[
+            SessionError("try saving again"),
+            EpisodeResult("task", True, 10, 0, label="failure"),
+        ]
+    )
+    monkeypatch.setattr(session, "save", save)
+    plan = RecordingPlan("task", 30, 2, confirm=confirm)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        backend.submit("finish success")
+        kept = notices.wait_phase("save failed; retry or discard", "save", "discard")
+        assert kept.state == "stopped" and kept.episode == "episode 1/2"
+        assert session.discarded == 0
+        backend.submit("save failure")
+        notices.wait_phase("ready: episode 2/2", "start")
+        assert [call.kwargs for call in save.call_args_list] == [
+            {"label": "success"},
+            {"label": "failure"},
+        ]
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("plan", [None, RecordingPlan("task", 30, 2)])
+def test_estop_during_finish_leaves_the_episode_to_the_operator(tmp_path, plan):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        session.save_gate.clear()
+        backend.submit("finish success")
+        notices.wait(lambda n: isinstance(n, Snapshot) and n.phase == "save")
+        backend.emergency()
+        notices.wait_phase("cancelled", "save", "discard")
+        assert (session.saved, session.discarded) == (0, 0)
+        session.save_gate.set()
+        backend.submit("save failure")
+        notices.wait(lambda n: isinstance(n, LogEvent) and "labelled failure" in n.text)
+        assert session.saved == 1
+    finally:
+        backend.shutdown()
+
+
+def test_finish_leaves_an_episode_with_a_failed_node_to_the_operator(tmp_path):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        stop = session.stop
+
+        def failing() -> EpisodeResult:
+            with session.log_path.open("a") as log:
+                log.write("node exited with error: ExitCode(1) node_id=leader\n")
+            return stop()
+
+        session.stop = failing  # type: ignore[method-assign]
+        backend.submit("finish success")
+        notices.wait_phase("stopped: save or discard", "save", "discard")
+        assert (session.stopped, session.saved) == (1, 0)
+    finally:
+        backend.shutdown()
+
+
+def test_a_discard_asked_for_wins_over_finish(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path)
+    labels = _labels(session, monkeypatch)
+    plan = RecordingPlan("task", 30, 2)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        with backend._lock:  # both before the recording loop looks
+            backend.submit("finish success")
+            backend.submit("discard")
+            since = len(notices.items)
+        notices.wait_phase("ready: episode 1/2", "start", since=since)
+        assert session.discarded == 1 and not labels
+    finally:
+        backend.shutdown()
+
+
+def _signals(notices: Notices, since: int = 0) -> list[str]:
+    return [n.kind for n in notices.items[since:] if isinstance(n, Signal)]
+
+
+def _some_snapshots(notices: Notices) -> None:
+    """Wait until the monitor has looked several times more."""
+    for _ in range(4):
+        since = len(notices.items)
+        notices.wait(lambda n: isinstance(n, Snapshot), since=since)
+
+
+@pytest.mark.parametrize(
+    ("plan", "ends"),
+    [
+        (None, ["stop", "finish success"]),
+        (RecordingPlan("task", 30, 9), ["stop", "finish success"]),
+        (RecordingPlan("task", 30, 9, confirm=True), ["stop", "finish success"]),
+        (RecordingPlan("task", 0.05, 9), [""]),  # its time is over
+    ],
+    ids=["run", "plan", "confirm", "timed"],
+)
+def test_an_episode_signals_its_start_and_its_end_once(tmp_path, plan, ends):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        assert _signals(notices) == []
+        for warnings, kind in (([], "end"), ([MISSING, STALLED], "warning")):
+            session.stop_warnings = warnings
+            for end in ends:
+                since, stopped = len(notices.items), session.stopped
+                backend.submit("start task")
+                notices.wait(lambda n: n == Signal("start"), since=since)
+                if end:
+                    _some_snapshots(notices)
+                    assert _signals(notices, since) == ["start"]
+                    backend.submit(end)
+                notices.wait(lambda n: n == Signal(kind), since=since)  # noqa: B023
+                if _operation(backend._snapshot(), "save").enabled:
+                    backend.submit("save")
+                notices.wait(
+                    lambda n: ready(n) and session.saved == session.stopped,
+                    since=since,
+                )
+                _some_snapshots(notices)
+                assert _signals(notices, since) == ["start", kind], (end, warnings)
+                assert session.stopped == stopped + 1
+    finally:
+        backend.shutdown()
+
+
+def test_a_discarded_episode_does_not_signal_its_end(tmp_path):
+    session = FakeSession(tmp_path)
+    plan = RecordingPlan("task", 30, 9)
+    backend = SessionBackend(lambda: session, mode="record", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        _ended(notices, backend, "discard")
+        assert _signals(notices) == ["start"]
+    finally:
+        backend.shutdown()
+
+
+def test_a_run_that_saves_nothing_does_not_signal_its_quality(tmp_path):
+    session = FakeSession(tmp_path)
+    session.stop_warnings = [MISSING]  # not shown either
+    plan = RecordingPlan("inference", 30, 9, save=False)
+    backend = SessionBackend(lambda: session, mode="infer", recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        _ended(notices, backend, "stop")
+        assert _signals(notices) == ["start", "end"]
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("plan", [None, RecordingPlan("task", 30, 9)])
+def test_a_refused_start_signals_a_warning(tmp_path, plan):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        session.refuse = True  # by a node, after it was sent
+        backend.submit("start task")
+        notices.wait(lambda n: n == Signal("warning"))
+        notices.wait_phase("operation refused; retry when ready", "start")
+        assert _signals(notices) == ["warning"]
+        _recording(notices, backend, "start task")
+        since = len(notices.items)
+        backend.submit("start again")  # by the screen itself
+        notices.wait(lambda n: n == Signal("warning"), since=since)
+        for command in ("save", "home", "teleop"):  # the operator looks at the screen
+            backend.submit(command)
+        assert _signals(notices, since) == ["warning"]
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("plan", "command", "reported"),
+    [
+        (None, "save", True),
+        (None, "finish success", False),
+        (RecordingPlan("task", 30, 9, confirm=True), "save", False),
+        (RecordingPlan("task", 30, 9, confirm=True), "finish success", True),
+        (RecordingPlan("task", 30, 9), "finish success", False),
+        (RecordingPlan("task", 30, 9), "stop", False),
+        (RecordingPlan("task", 30, 9), "stop", True),
+    ],
+)
+def test_a_failed_save_signals_one_failure(
+    tmp_path, monkeypatch, plan, command, reported
+):
+    session = FakeSession(tmp_path)
+    report = {"command": "save", "error": "not saved", "cause": "OSError: disk full"}
+
+    def save(**_):
+        if reported:  # as Session.poll does before the answer reaches the caller
+            session.listener(report)
+        raise SessionError("save: not saved", report if reported else None)
+
+    def discard(**_):  # an answer that takes longer than two failures are apart
+        time.sleep(1.2)
+
+    monkeypatch.setattr(session, "save", save)
+    monkeypatch.setattr(session, "discard", discard)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        if command == "save":
+            backend.submit("stop")
+            notices.wait(
+                lambda n: (
+                    isinstance(n, Snapshot)
+                    and n.state == "stopped"
+                    and _operation(n, "save").enabled
+                )
+            )
+        since = len(notices.items)
+        backend.submit(command)
+        notices.wait(
+            lambda n: (
+                isinstance(n, Snapshot)
+                and n.phase.startswith(("save failed", "operation refused"))
+            ),
+            since=since,
+        )
+        _some_snapshots(notices)
+        assert _signals(notices) == ["start", "end", "failure"]
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_a_dropped_episode_signals_one_failure(tmp_path, monkeypatch, confirm):
+    session = FakeSession(tmp_path)
+    report = {"command": "save", "error": "disk full", "dropped": True}
+    save = Mock(side_effect=SessionError("save: disk full", report))
+    monkeypatch.setattr(session, "save", save)
+    plan = RecordingPlan("task", 30, 9, confirm=confirm)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start")
+        backend.submit("finish success")
+        notices.wait_phase("operation refused; retry when ready", "start")
+        _some_snapshots(notices)
+        assert _signals(notices) == ["start", "end", "failure"]
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("command", ["stop", "finish success", "save", "discard"])
+def test_a_failed_move_home_after_an_episode_is_no_failed_save(
+    tmp_path, monkeypatch, command
+):
+    session = FakeSession(tmp_path, home=True)
+    chosen = command in ("save", "discard")
+    plan = RecordingPlan("task", 30, 9, home=True, confirm=chosen)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait_phase("confirm the first move home", "home")
+        backend.submit("home")
+        notices.wait(ready)
+        home = Mock(side_effect=SessionError("home not reached: follower"))
+        monkeypatch.setattr(session, "home", home)
+        _recording(notices, backend, "start")
+        if chosen:
+            backend.submit("stop")
+            notices.wait_phase("stopped: save or discard (episode 1/9)", "save")
+        backend.submit(command)
+        notices.wait_phase("operation refused; retry when ready", "start")
+        _some_snapshots(notices)
+        assert _signals(notices) == ["start", "end", "warning"]
+        assert session.saved == (command != "discard")
+    finally:
+        backend.shutdown()
+
+
+def test_a_mistyped_save_signals_nothing(tmp_path):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        backend.submit("stop")
+        notices.wait_phase("stopped: save or discard", "save")
+        backend.submit("save succes")
+        notices.wait(lambda n: isinstance(n, LogEvent) and "label must be" in n.text)
+        _some_snapshots(notices)
+        assert _signals(notices) == ["start", "end"]
+    finally:
+        backend.shutdown()
+
+
+def test_a_failed_background_save_signals_a_failure(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path)
+    # the real poll: it gives its listeners the message, not the report
+    session._listeners, session._reports, session._save_failures = [], [], []
+    session._queued_saves, session._save_progress = {}, {}
+    monkeypatch.setattr(session, "listen", lambda f: Session.listen(session, f))
+    monkeypatch.setattr(session, "poll", lambda: Session.poll(session))
+    reports: list[dict] = []
+
+    def new_reports() -> list[dict]:
+        new = reports.copy()
+        reports.clear()
+        return new
+
+    monkeypatch.setattr(session.client, "new_reports", new_reports)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        reports.append({"command": "saved", "episodes": 1, "index": 0, "task": "pick"})
+        _some_snapshots(notices)
+        assert _signals(notices) == []
+        reports.append(
+            {"command": "saved", "save_id": 2, "task": "pick", "error": "disk full"}
+        )
+        notices.wait(lambda n: n == Signal("failure"))
+        _some_snapshots(notices)
+        assert _signals(notices) == ["failure"]
+        assert any(
+            isinstance(n, LogEvent) and "was not saved" in n.text for n in notices.items
+        )
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("plan", "recording", "mode"),
+    [
+        (None, False, "button"),
+        (None, True, "FAULT"),
+        (RecordingPlan("task", 30, 9), False, "FAULT"),
+        (RecordingPlan("task", 30, 9), True, "FAULT"),
+        (RecordingPlan("task", 30, 9), True, "ESTOP"),
+        (RecordingPlan("task", 30, 9), True, "button"),
+    ],
+)
+def test_a_latched_follower_signals_one_failure(
+    tmp_path, monkeypatch, plan, recording, mode
+):
+    session = FakeSession(tmp_path)
+    usual = session.status
+    latched = threading.Event()
+
+    def status() -> dict:
+        live = usual()
+        if latched.is_set():
+            live["follower"]["fields"].update(mode=mode)
+        return live
+
+    def discard(**_):
+        time.sleep(1.2)
+
+    monkeypatch.setattr(session, "status", status)
+    monkeypatch.setattr(session, "discard", discard)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        if recording:
+            _recording(notices, backend, "start task")
+        since = len(notices.items)
+        if mode == "button":
+            backend.emergency()
+        else:
+            latched.set()
+        notices.wait(lambda n: n == Signal("failure"), since=since)
+        # held for many snapshots, and through the discard of the plan's episode
+        time.sleep(1.5)
+        assert _signals(notices, since) == ["failure"]
+    finally:
+        backend.shutdown()
+
+
+def test_a_released_follower_is_no_failure(tmp_path, monkeypatch):
+    session = FakeSession(tmp_path)
+    usual = session.status
+
+    def status() -> dict:
+        live = usual()
+        live["follower"]["fields"].update(mode="RELEASED")
+        return live
+
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        monkeypatch.setattr(session, "status", status)
+        notices.wait(lambda n: isinstance(n, Snapshot) and n.state == "fault")
+        _some_snapshots(notices)
+        assert _signals(notices) == []
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize("plan", [None, RecordingPlan("task", 30, 9)])
+def test_a_failed_node_during_an_episode_signals_a_failure(tmp_path, plan):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, recording=plan)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        _recording(notices, backend, "start task")
+        with session.log_path.open("a") as log:
+            log.write("node exited with error: ExitCode(1) node_id=leader\n")
+        notices.wait(lambda n: n == Signal("failure"))
+        _some_snapshots(notices)
+        assert _signals(notices) == ["start", "failure"]
     finally:
         backend.shutdown()
 
@@ -1504,10 +2260,70 @@ def test_infer_plan_discards_a_stopped_policy_and_can_retry(tmp_path, monkeypatc
         assert snapshot.episode == "episode 1/1"
         assert any(isinstance(n, LogEvent) and n.text == message for n in notices.items)
         assert session.discarded == 1 and session.saved == session.stopped == 0
+        assert _signals(notices) == ["start", "failure"]
+
+        session.refuse = True  # what fails next is told too
+        backend.submit("start")
+        notices.wait(lambda n: n == Signal("warning"))
+        notices.wait_phase("operation refused; retry when ready", "start")
 
         backend.submit("start")
         notices.wait_phase("complete")
+        assert _signals(notices) == ["start", "failure", "warning", "start", "end"]
         assert session.saved == session.stopped == 1
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("fields", "signals"),
+    [
+        ({"running": False, "ended": "interrupted", "stopped_by": "arm silent"}, 1),
+        ({"state": "failed", "error": "out of memory"}, 1),
+        # the operator asked for it; the status can say so before the answer comes
+        ({"running": False, "ended": "stopped"}, 0),
+        ({"running": False, "ended": "discarded"}, 0),
+        ({"running": False, "ended": "released"}, 0),
+    ],
+)
+def test_a_policy_that_stops_in_a_run_signals_a_failure(
+    tmp_path, monkeypatch, fields, signals
+):
+    session = FakeSession(tmp_path)
+    project = mock_project(tmp_path / ".roboloom")
+    session.cfg = load_config(project / "config.yaml", options=["policy"])
+    usual = session.status
+    ended: list[int] = []  # the episodes it stopped in
+
+    def status():
+        nodes = usual()
+        episode = session.episode_id
+        nodes["policy"]["fields"].update(episode=episode, state="running", running=True)
+        if episode in ended and session.stopped < episode:
+            nodes["policy"]["fields"].update(fields)
+        return nodes
+
+    monkeypatch.setattr(session, "status", status)
+    backend = SessionBackend(lambda: session)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        for episode in (1, 2):
+            since = len(notices.items)
+            _recording(notices, backend, "start task")
+            _some_snapshots(notices)
+            assert _signals(notices, since) == ["start"]
+            ended.append(episode)
+            _some_snapshots(notices)  # once, however long it lasts
+            assert _signals(notices, since) == ["start", *["failure"] * signals]
+            time.sleep(1.1)  # until another failure is not taken for the same
+            assert session.stopped == episode - 1  # the operator ends the episode
+            backend.submit("stop")
+            notices.wait_phase("stopped: save or discard", "save", since=since)
+            _ended(notices, backend, "save")
+            expected = ["start", *["failure"] * signals, "end"]
+            assert _signals(notices, since) == expected
     finally:
         backend.shutdown()
 
