@@ -29,6 +29,7 @@ from .estimators import ESTIMATORS
 from .estimators.base import Estimator
 from .inputs import INPUTS
 from .inputs.base import InputDevice
+from .loaded import loaded_settings
 from .recording import features
 from .recording.metrics import QUALITY
 from .recording.video import normalize_video_codec
@@ -464,7 +465,10 @@ def dataset_suffix(options: dict[str, Option], enabled: Iterable[str]) -> str:
 @dataclass
 class RobotConfig:
     """A robot's validated configuration: its nodes by role and the recording settings.
-    `robot` is the robot's name (the configuration's directory, e.g. `rakuda2`)."""
+    `robot` is the robot's name (the configuration's directory, e.g. `rakuda2`).
+
+    Do not change a loaded one: the dataflow's nodes load the files again, so
+    `Session.launch` refuses it. Give the values to `load_config` instead."""
 
     robot: str
     repo_id: str
@@ -487,6 +491,8 @@ class RobotConfig:
     available_options: dict[str, Option] = field(default_factory=dict)
     # the experiment it was loaded with (`Experiment.settings()`), if any
     experiment: dict | None = None
+    # the settings `parse_config` ended with (`loaded.changed_settings`); None: built by hand
+    _loaded: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
     @property
     def mock(self) -> bool:
@@ -1002,6 +1008,16 @@ def _check_keys(owner: object, cfg: dict, where: str) -> None:
         unknown_keys(cfg, declared, where)
 
 
+def _check_kind(source: Source, where: str) -> None:
+    """An input or sensor class says what its samples are (inherited or its own)."""
+    kind = getattr(source, "kind", None)
+    if not isinstance(kind, str) or not kind:
+        raise ConfigError(
+            f"{where}: {type(source).__name__} does not set `kind`, the text its samples "
+            'are published as (e.g. kind = "force")'
+        )
+
+
 def parse_config(tree: dict) -> RobotConfig:
     missing = placeholders({k: v for k, v in tree.items() if k != "path"})
     if missing:
@@ -1052,6 +1068,7 @@ def parse_config(tree: dict) -> RobotConfig:
     }
     for name, held in inputs.items():
         _check_keys(held, tree["inputs"][name], f"inputs.{name}")
+        _check_kind(held, f"inputs.{name}")
         system = getattr(held, "tracker_system", lambda: None)()
         if system is not None and system not in trackers:
             raise ValueError(
@@ -1064,6 +1081,7 @@ def parse_config(tree: dict) -> RobotConfig:
     }
     for name, sensor in sensors.items():
         _check_keys(sensor, tree["sensors"][name], f"sensors.{name}")
+        _check_kind(sensor, f"sensors.{name}")
     estimators = {}
     for name, c in tree["estimators"].items():
         estimator = ESTIMATORS.get(c.get("type"), _search(c))(name, c)
@@ -1226,6 +1244,7 @@ def parse_config(tree: dict) -> RobotConfig:
     if tree["session"].get("type") != "terminal":
         raise ValueError("session must be terminal")
     features(cfg)  # rejects colliding LeRobot keys
+    cfg._loaded = loaded_settings(cfg)
     return cfg
 
 
@@ -1375,8 +1394,10 @@ def load_config(
 ) -> RobotConfig:
     """Load and validate a configuration file, or one named under the project root.
 
-    `experiment`: an Experiment (`load_experiment`) or its `settings()`; see
-    `read_config`. Its options are not applied here: pass them as `options`.
+    `experiment`: an Experiment (`load_experiment`), its `settings()` or a mapping with
+    the keys of an experiment file, checked like the file (a relative `dataset.root` is
+    taken from where the command runs). Its robot and options are not applied here:
+    pass them as `config` and `options`.
 
     `sensors`: active recorded sensors (None: defaults, []: none).
     `observe`: policy inputs (None: YAML, []: follower state only).
@@ -1389,6 +1410,8 @@ def load_config(
     sensors = None if sensors is None else tuple(sensors)
     observe = None if observe is None else tuple(observe)
     video_codec = normalize_video_codec(video_codec)
+    if isinstance(experiment, Mapping):
+        experiment = load_experiment(experiment)
     path = resolve_config(config, root)
     try:
         cfg = parse_config(

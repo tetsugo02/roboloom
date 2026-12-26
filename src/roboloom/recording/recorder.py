@@ -42,6 +42,7 @@ from ..core.checks import whole
 from ..core.protocol import Envelope
 from ..errors import ConfigError
 from . import episodes, journal, manifest, spool
+from .first_row import check_first_row
 from .metrics import summarize
 from .schema import (
     FILTERED,
@@ -233,6 +234,8 @@ class EpisodeRecorder:
             raise RuntimeError("finish or discard the previous episode first")
         if not task.strip():
             raise ValueError("task is required")
+        if write:  # before anything is written: row 0 as it stands now
+            check_first_row(self.cfg, self.preroll, spooled=self.background_save)
         if write and self.background_save:
             if self.root is None:
                 raise RuntimeError("open the dataset before recording to a spool")

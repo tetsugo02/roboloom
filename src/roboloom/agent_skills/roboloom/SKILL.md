@@ -89,7 +89,8 @@ outdated, run `uv run roboloom skills install --force`.
 | Checking a policy and its hooks on a recorded episode (`roboloom check-policy`) | Mock only | [policy.md](references/policy.md#checking-on-a-recording) |
 | LeRobot checkpoints (`roboloom.policy.lerobot:load`), `lerobot-train` | Mock only (PiPER + Pika) | [policy.md](references/policy.md) |
 | Background episode saving in the dora dataflow (`background_save`, `max_pending_saves`) | Mock only | [recording.md](references/recording.md#background-saving) |
-| Dora recorder start checks (`min_free_gb`, consecutive save failures) | Mock only | [recording.md](references/recording.md#background-saving) |
+| Dora recorder start checks (`min_free_gb`, consecutive save failures, columns that could not be saved) | Mock only | [recording.md](references/recording.md#background-saving) |
+| Read the newest samples from a script (`Session.launch(latest=[...])`, `s.latest(name)`), end an episode from `on_tick` | Mock only | [python-api.md](references/python-api.md) |
 | Live view in Rerun's browser viewer (`viewer` option / `viewer:`, `viz` extra, `public_host` for remote URLs) | Mock only | [configuration.md](references/configuration.md#live-viewer), [recording.md](references/recording.md#live-view-rerun) |
 | PiPER follower, Pika Gripper, Pika Sense + `pose_ik` | In development, mock only | [robots/piper-pika.md](references/robots/piper-pika.md) |
 | Hand-held Pika Sense collection, `convert-handheld` | In development, mock only | [robots/handheld.md](references/robots/handheld.md) |

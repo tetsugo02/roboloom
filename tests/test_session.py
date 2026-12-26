@@ -13,6 +13,7 @@ import pytest
 from conftest import make_fake_session, mock_project
 
 from roboloom.config import load_config
+from roboloom.errors import ConfigError
 from roboloom.runtime import session as session_runtime
 from roboloom.runtime.node import MAX_FAILED_SAVES
 from roboloom.runtime.session import EpisodeInfo, Session, SessionError, steps_done
@@ -113,6 +114,33 @@ def test_hardware_is_the_default_and_mock_overrides_it(tmp_path):
     path.write_text(path.read_text().replace("mode: mock\n", ""))
     assert not load_config(path).mock  # no `mode:` means the hardware
     assert load_config(path, mock=True).mock
+
+
+@pytest.mark.parametrize(
+    "chosen",
+    [
+        {"mock": True},
+        {"mock": False},
+        {"options": ["policy"]},
+        {"options": []},
+        {"mock": True, "options": ["policy"]},
+    ],
+    ids=str,
+)
+def test_launch_refuses_mock_and_options_for_a_loaded_config(
+    tmp_path, monkeypatch, chosen
+):
+    """They were ignored in silence, so `mock=True` launched the real robot."""
+    cfg = load_config(mock_project(tmp_path / ".roboloom") / "config.yaml")
+    launching = Mock(side_effect=AssertionError("the launch went on"))
+    monkeypatch.setattr(session_runtime, "check_video_encoding", launching)
+    monkeypatch.setattr(session_runtime, "_dora", launching)
+    monkeypatch.setattr(session_runtime.subprocess, "Popen", launching)
+    with pytest.raises(ConfigError) as refused:
+        Session.launch(cfg, **chosen, screen=False, operator=None)
+    assert f"choose {', '.join(chosen)} in load_config" in str(refused.value)
+    launching.assert_not_called()
+    assert not session_runtime.fifo_for(cfg).exists()
 
 
 @pytest.mark.e2e

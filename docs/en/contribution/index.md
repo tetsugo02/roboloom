@@ -112,6 +112,7 @@ A robot, input device, sensor, controller or estimator roboloom does not ship ca
 
 - Write the class as `module:Class` in the node YAML's `type`. It is imported from the installed packages first, then from the robot's directory (`.roboloom/<robot>/`).
 - Every node runs as a process of its own and loads the configuration again. That is why a class is named by reference (`module:Class`): registering it in a registry inside one process is not seen by the other nodes.
+- The class must not write into `self.cfg`, its YAML mapping. It keeps the values it works out in attributes, which are [not compared](../reference/python-api/session.md#changing-a-value) at launch.
 - The class subclasses the base class of its role (`roboloom.robots.base.Follower`, `roboloom.inputs.base.JointInput` and `PoseInput`, `roboloom.core.source.Source`, `roboloom.controllers.base.Controller`, `roboloom.estimators.base.Estimator`). A class that does not is refused on loading.
 - List the YAML keys the class reads in `keys`, and any other key is refused on loading (a misspelled key is not ignored in silence). A class without `keys` is not checked.
 
@@ -121,6 +122,9 @@ A robot, input device, sensor, controller or estimator roboloom does not ship ca
     class MyArm(Follower):
         keys = (*FOLLOWER_KEYS, "address")
     ```
+
+- An input or sensor class sets `kind`, the text its samples are published as (`kind = "force"`), unless its base class does (`JointInput`, `PoseInput`, `ImageSensor`). A class without it is refused on loading.
+- `frame()` of an input or sensor returns exactly the columns of `features()`, each with the declared dtype and shape. An episode whose first row differs [is not recorded](../data/recording.md#recorder-start-checks). <span class="status status--mock">Mock only</span>
 
 - A `Controller` subclass that follows one operator input (`uses_input` defaults to `True`) supports [teleop outside an episode](../controllers/index.md#teleop). A controller that wraps other controllers overrides `follows_operator()` to describe its own behavior. <span class="status status--mock">Mock only</span>
 

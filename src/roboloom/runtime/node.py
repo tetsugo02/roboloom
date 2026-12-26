@@ -463,6 +463,17 @@ def _session(node, cfg: RobotConfig):
             if state is not None or progress:
                 recorder["t_ns"] = msg.t_ready_ns
         report({**payload, "recorder_t_ns": msg.t_ready_ns} if progress else payload)
+        if (
+            payload.get("command") == "start"
+            and "error" in payload
+            and payload.get("id") is None
+            # not when it came right behind another start: that episode goes on
+            and latest.get("recorder", {}).get("fields", {}).get("state") != "recording"
+        ):
+            # The others took a typed `start` that the recorder refused, and no Session
+            # waits for the answer to stop them (`Session.start`).
+            stop = {"command": "stop", "task": ""}
+            _send(node, "control", p.make("session", stop))
 
     try:
         while True:
@@ -1735,6 +1746,10 @@ def main() -> None:
         from roboloom.runtime.viewer import run as _run_viewer
 
         _run_viewer(node, cfg)
+    elif name == "latest" and "ROBOLOOM_LATEST" in os.environ:
+        from roboloom.runtime import latest_samples
+
+        latest_samples.run(node, cfg)
     elif name in cfg.followers:
         _follower(node, cfg.followers[name], cfg)
     elif name in cfg.controllers:

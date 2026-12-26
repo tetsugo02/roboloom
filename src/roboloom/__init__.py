@@ -11,6 +11,7 @@ from .core.source import Sample
 from .errors import ConfigError, HardwareError, RoboloomError, SetupError
 from .policy import Policy
 from .project import init_project
+from .runtime.latest_samples import Latest
 from .runtime.session import (
     EpisodeFailed,
     EpisodeInfo,
@@ -26,6 +27,7 @@ __all__ = [
     "EpisodeResult",
     "HardwareError",
     "InProcessSession",
+    "Latest",
     "Policy",
     "RoboloomError",
     "Sample",

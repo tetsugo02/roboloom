@@ -84,6 +84,7 @@ by object:
 
 - `record(..., label="success")` と `save(label="failure", note="...")` で，保存するepisodeに成否（`success` か `failure`）とメモを付けられます．
   - `record` の `label` には，停止したepisode（`result`）を受け取って成否を返す関数も渡せます．`None` を返すと成否を付けません．
+    関数の中で，最後の画像や関節値を [`latest`](../reference/python-api/session.md#latest) で読めます．<span class="status status--mock">Mock only</span>
   - `success`・`failure` 以外の文字列は，保存の前に `ValueError` になります．
 - `record` と `save` の `fields` には，名前と値の組を渡します（例：`fields={"object": "cup", "distance_cm": 5}`）．`record` では，停止したepisodeを受け取って組を返す関数も渡せます．値はrobotが動く前に検査します．関数が返した値は停止のあとに検査し，正しくなければepisodeを破棄します．<span class="status status--mock">模擬のみ</span>
 - recorderはdatasetへの書き込みが終わってから，成否の有無にかかわらず [episodeごとの記録](../data/recording.md#episode-records) を追記します．[background保存](../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> では，記録を読む前に `wait_saves()` を呼ぶか，1 episodeなら `save(wait=True)` で保存完了を待ちます．

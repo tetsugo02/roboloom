@@ -37,6 +37,31 @@ print(cfg.options, cfg.repo_id)  # ('digit', 'gravity') local/rakuda2-digit
 
 `load_config(..., video_codec="av1")` と `Session.launch(..., video_codec="av1")` で，`storage: video` の画像を AV1 で記録します（`"h264"` は H.264，`None` は recorder の YAML の指定．どちらもなければ H.264）．構成済みの `RobotConfig` を渡すときは `load_config` で選びます．既存のdatasetと codec が違うときの扱いは [Video codec](../configuration/recorder.md#video-codec) を参照してください．
 
+### 値を変える { #changing-a-value }
+
+値は，読み込むときに渡します．読み込み済みの `RobotConfig` は書き換えません（`dataclasses.replace` で写したものも同じです）．nodeは別のprocessでfileを読み直すので，objectに書いた値のほとんどはnodeに届きません．`Session.launch(cfg)` は，変わった項目（`output`，`controllers.controller.max_speed`）と正しい渡し方を示して `ConfigError` にします．
+
+```python
+cfg = load_config(
+    "rakuda2",
+    mock=True,
+    experiment={
+        "dataset": {"root": "data/trial", "repo_id": "local/trial"},
+        "nodes": {"controllers.controller": {"max_speed": 500}},
+    },
+)
+```
+
+| 変えるもの | 渡し方 |
+| --- | --- |
+| 保存先（`output`，`repo_id`） | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| nodeの設定（followerを除く） | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| option，模擬か実機か，sensor，観測，video codec | `options`，`mock`，`sensors`，`observe`，`video_codec` |
+| `dataset_fps`，recorder・viewer・followerの設定，ほかのcontrollerの中のcontroller（`teleop:`，`parts:`）の設定 | YAML file |
+
+- `load_config` は，`experiment` のmappingを `Session.launch` と同じく[実験file](../configuration/index.md#experiments)として検査します．未知のkeyは拒否し，相対pathの `dataset.root` はcommandを実行したdirectoryから見ます．mappingの `robot` と `options` は使わないので，最初の引数と `options=` で渡します．
+- 比べるのは，`RobotConfig` のfield，各nodeのYAML，組み込みのnode classの属性のうちkeyと同じ名前のものです．nodeがkeyから計算した属性（`deadline_ms` など），方策のcontrollerの属性 `hold`（方策の `options()` が置き換えます），自作のnode classの属性は比べません．自作のclassは，自分で求めた値を属性に持ち，`self.cfg` には書き込みません．読み込んだ後に書き込むと変更とみなされ，同じ `RobotConfig` の次の `launch` が拒否されます．
+
 ## episodeを録る { #recording-episodes }
 
 ```python
@@ -53,7 +78,7 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 - `launch` は，すべてのnodeが状態を報告し始めるまで待ちます．
 - 毎回の `start` の前に，followerがleaderから `alignment_tolerance` 以内にあるかを確かめます（最初の位置合わせだけではありません）．`record` はepisodeごとに，揃うまで待ちます（`ready_timeout`，既定 60 秒）．`start` は，ずれていると `SessionError` を出します．
 - 既定は実機です．mock deviceで動かすときは `mock=True` を渡します．
-- `launch` の `options`・`mock` は，設定をpathか機体名で渡したときだけ使われます．読み込み済みの `RobotConfig` を渡す場合は，`load_config(..., options=..., mock=...)` で選んでおきます．
+- `launch` の `options`・`mock` は，設定をpathか機体名で渡すときに使います．読み込み済みの `RobotConfig` を渡す場合は，`load_config(..., options=..., mock=...)` で選んでおきます．`Session.launch(cfg, mock=True)` は，`experiment`・`sensors`・`observe`・`video_codec` と同じく `ConfigError` になります．
 - 各nodeのprocessには，有効なoptionが `ROBOLOOM_OPTIONS`，modeが `ROBOLOOM_MODE` で渡ります．
 - 通常は `with` を抜けると `close()` を呼びます．
   - 途中のepisodeがあれば破棄する．
@@ -139,6 +164,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 - 状態を見る：
   - `status()`：各nodeの最新の状態．
+  - `latest(name)`：起動のときに名前を渡したnodeの，最新の関節値や画像（[robotの状態をscriptから読む](#latest)）．<span class="status status--mock">模擬のみ</span>
   - `episode_id: int | None`：直近に成功した `start()` のcommand ID（読み取り専用）．初回の開始前は `None`．`stop()`・`save()`・`discard()` の後も参照できる．<span class="status status--mock">Mock only</span>
   - `roboloom.runtime.session.steps_done(status, episode=None) -> int`：取得した状態に含まれる最大の `step`．episode中に `episode=s.episode_id` を渡すと，IDが一致するnodeの報告だけを数える．一致する報告が届くまではゼロを返す．`episode` を省略すると全報告を対象とする．<span class="status status--mock">Mock only</span>
   - `reports()`：未読の報告．robot のmodeの変化など．
@@ -164,6 +190,42 @@ while not task_done():
 stopped = s.stop()
 s.save(wait=True) if stopped.ok else s.discard()
 ```
+
+## robotの状態をscriptから読む { #latest }
+
+<span class="status status--mock">模擬のみ</span> `status()` には関節値と画像が入りません．起動のときに読みたいnodeの名前を渡すと，それぞれの最新のsampleを `latest` で読めます．`on_tick` が `True` を返すと，そこでepisodeを終えます．
+
+```python
+import numpy as np
+
+from roboloom import Session
+
+with Session.launch("rakuda2", latest=["follower", "camera"]) as s:
+    s.wait_ready()
+    joint = s.cfg.followers["follower"].joint_names.index("r_arm_sh_pitch1")
+
+    def raised(status) -> bool:
+        now = s.latest("follower")
+        return now is not None and now.values["observation.state"][joint] > 2600
+
+    def verdict(stopped) -> str:
+        image = s.latest("camera").values["observation.images.camera"]
+        return "success" if np.mean(image[..., 0]) > 100 else "failure"
+
+    s.record("pick up the cup", seconds=30, on_tick=raised, label=verdict)
+```
+
+| 呼び出し・引数 | 動作 |
+| --- | --- |
+| `Session.launch(..., latest=[...])` | 記録するfollower，入力，sensor，estimatorの名前（`None`：なし）．ほかの名前は，何も起動しないうちに `ConfigError` になる．dataflowに `latest` というnodeを1つ足すので，同じ名前のnodeは使えない．渡さなければdataflowは変わらない |
+| `latest(name) -> Latest \| None` | 最新のsample．最初の1つが届くまでは `None`．`on_tick`，`keep`，`label` の中でも，episodeの間でも使える．起動のときに渡していない名前は `ConfigError`，dataflowが終わった後は `SessionError` になる |
+| `Latest.values` | datasetにそのnodeから記録する値．[特徴量の名前](../dataset-features.md#observation) で引く．`observation.state` に入るのは，そのfollowerの関節だけ |
+| `Latest.payload` | nodeが送ったままのsample．followerなら `positions`，`target`，`mode` など |
+| `Latest.capture_ns`，`Latest.age_ms` | 取得した時刻（`time.monotonic_ns()`）と，それから経った時間．送らなくなったnodeは最後のsampleが残るので，経った時間を確かめる |
+| `record(..., on_tick=...)` | `tick_s`（既定は0.2 s）ごとに `status()` を渡して呼ぶ．`True` を返すとepisodeを終え，時間が来たときと同じように，残すかの判断，成否の記録，保存へ進む．ほかの値（`None` や回数）なら記録を続ける |
+
+- `latest` のnodeは最新のsampleだけを受け取り，scriptはその写しを読みます．scriptが遅くても，制御も記録も待たされません．
+- `on_tick` を安全のための制限に使わないでください．1秒に数回しか動かず，episodeを終えるだけです．指令は [follower](../configuration/followers.md) の制限が1つずつ確かめます．
 
 ## 方策・評価・episodeの選別 { #guides }
 
@@ -248,6 +310,10 @@ with InProcessSession.from_components(
       heading_level: 3
 
 ::: roboloom.EpisodeResult
+    options:
+      heading_level: 3
+
+::: roboloom.Latest
     options:
       heading_level: 3
 

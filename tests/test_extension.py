@@ -239,3 +239,91 @@ def test_the_example_has_no_key_its_class_does_not_read():
         "SET_ARM_ADDRESS": "mock://arm"
     }
     assert load_config(Path(EXAMPLE) / "config.yaml", mock=True).robot == "own_robot"
+
+
+# -- a sensor class of your own --------------------------------------------------------
+
+SENSOR = """
+import numpy as np
+
+from roboloom.core.source import ConstantReader, Source
+
+
+class Bare(Source):
+    def open(self, mock, dataset_fps):
+        return ConstantReader(np.zeros(1, np.float32))
+
+    def encode(self, sample):
+        return {"value": sample.value}
+
+    def features(self, dataset_fps):
+        return {f"observation.{self.name}": {"dtype": "float32", "shape": (1,), "names": None}}
+
+    def frame(self, msg, dataset_fps):
+        value = msg.payload["value"] if msg else np.zeros(1, np.float32)
+        return {f"observation.{self.name}": value}
+
+
+class Kind(Bare):
+    kind = "probe"
+
+
+class Inherited(Kind):
+    pass
+
+
+class Chosen(Bare):
+    def __init__(self, name, cfg):
+        super().__init__(name, cfg)
+        self.kind = "chosen"
+
+
+class Empty(Bare):
+    kind = ""
+
+
+class Double(Kind):
+    def frame(self, msg, dataset_fps):
+        return {k: v.astype(float) for k, v in super().frame(msg, dataset_fps).items()}
+"""
+
+
+def _with_probe(tmp_path: Path, cls: str) -> Path:
+    project = _project(tmp_path)
+    (project / "my_sensor.py").write_text(SENSOR)
+    (project / "nodes" / "probe.yaml").write_text(f"type: my_sensor:{cls}\nfps: 10\n")
+    recorder = project / "nodes" / "recorder.yaml"
+    recorder.write_text(recorder.read_text().rstrip() + "\n  probe: 500\n")
+    config = project / "config.yaml"
+    config.write_text(config.read_text() + "sensors:\n  probe: nodes/probe.yaml\n")
+    return config
+
+
+@pytest.mark.parametrize("cls", ["Kind", "Inherited", "Chosen"])
+def test_a_sensor_class_says_the_kind_of_its_samples(tmp_path, cls):
+    cfg = load_config(_with_probe(tmp_path, cls), mock=True)
+    assert cfg.sensors["probe"].kind in ("probe", "chosen")
+
+
+@pytest.mark.parametrize("cls", ["Bare", "Empty"])
+def test_a_sensor_class_without_a_kind_is_refused_on_loading(tmp_path, cls):
+    config = _with_probe(tmp_path, cls)
+    with pytest.raises(ConfigError, match=rf"sensors\.probe: {cls} .*`kind`"):
+        load_config(config, mock=True)
+
+
+@pytest.mark.e2e
+def test_an_episode_that_could_not_be_saved_does_not_start(tmp_path):
+    from roboloom.recording import spool
+    from roboloom.runtime.session import Session, SessionError
+
+    config = _with_probe(tmp_path, "Double")
+    with Session.launch(config, mock=True, log_dir=tmp_path / "logs") as s:
+        s.wait_ready(60)
+        with pytest.raises(
+            SessionError, match=r"probe: observation\.probe is float64.*says float32"
+        ):
+            s.record("hold", 1.0)
+        assert s.alive and s.status()["recorder"]["fields"]["state"] == "idle"
+        root = Path(s.cfg.output)
+    assert not list((root / spool.DIRECTORY).glob("*"))

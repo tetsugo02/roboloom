@@ -15,6 +15,7 @@ def launch(  # Session.launch
     cls,
     config,  # robot name ("rakuda2"), path, or a loaded RobotConfig
     *,
+    experiment=None,  # an experiment's name, file or mapping (see configuration.md)
     options=None,  # whole set of options to enable; None = defaults
     mock=None,  # True mock devices, False hardware, None = YAML mode (default hardware)
     sensors=None,  # recorded sensors to start; None = defaults, [] = none
@@ -26,12 +27,13 @@ def launch(  # Session.launch
     timeout=60.0,  # wait until every node reports status
     screen="auto",  # Rich status table when stdout is a TTY; False disables
     operator="auto",  # ask to support arms on exit when stdin is a TTY; None skips
+    latest=None,  # recorded nodes whose newest sample s.latest(name) reads (Mock only)
 ) -> Session: ...
 ```
 
-- `options` / `mock` apply only when `config` is a name or path. For a `RobotConfig`,
-  choose them in `load_config(config, options=..., mock=...)`; `sensors`, `observe`
-  and `video_codec` with a `RobotConfig` are an error (choose them in `load_config`).
+- `options`, `mock`, `experiment`, `sensors`, `observe` and `video_codec` go with a name
+  or path. With a loaded `RobotConfig` each of them is a `ConfigError`: choose them in
+  `load_config(config, options=..., mock=...)`.
 - Use it as a context manager. Leaving the block discards an in-progress episode, asks
   the operator (if any) to support the arms, stops the dataflow. The leader goes limp;
   the follower keeps torque unless release was chosen. From a script decide explicitly:
@@ -93,6 +95,9 @@ ends the wait immediately with `SessionError`. Low disk space can clear while wa
   that episode's actions. `Session.episode_id` is the last successful start command
   ID and stays available after save or discard. Without `episode`, `steps_done`
   uses the largest step across all reported nodes (Mock only for episode filtering).
+- `on_tick(status)` runs every `tick_s`; returning `True` (only `True`) ends the episode
+  early, then `keep`, `label` and the save follow as usual (Mock only). Not a safety
+  limit: the follower's `limits` are.
 - `label`: an evaluation verdict, `"success"` / `"failure"`, or a function of the
   stopped `EpisodeResult` returning one (None: none); `note`: free text; `fields`:
   a mapping of names to text, numbers or booleans, or a function of the stopped
@@ -124,6 +129,7 @@ s.record(lambda info: f"pick up the {next(objects)}", seconds=20, keep=lambda ep
 | `estop()` | emergency stop (latched); goes out even after a node failed |
 | `release(confirm=False)` | torque off; with `confirm=False` raises `HardwareError` carrying `release_note()` |
 | `status() -> dict` | latest status per node `{name: {"role", "level", "fields", "t_ns"}}`, e.g. `s.status()["follower"]["fields"]["mode"]` |
+| `latest(name) -> Latest \| None` | newest sample of a node named in `launch(latest=[...])`: `.values` (by dataset feature name), `.payload`, `.capture_ns`, `.age_ms`; `None` before the first (Mock only, below) |
 | `reports() -> list[dict]` | unread reports (mode changes, ...) |
 | `episodes` (property) | episodes in the dataset |
 | `pending_saves` (property) | recorder's latest count of queued and in-progress saves |
@@ -139,11 +145,33 @@ stopped = s.stop()
 s.save(wait=True) if stopped.ok else s.discard()
 ```
 
+`status()` holds no joint values or images. To decide from them, name the nodes at launch
+(followers, inputs, sensors, recorded estimators; another name is a `ConfigError`):
+
+```python
+with Session.launch("rakuda2", latest=["follower", "camera"]) as s:
+    s.wait_ready()
+
+    def raised(status) -> bool:
+        now = s.latest("follower")  # None before the first sample
+        return now is not None and now.values["observation.state"][3] > 2600
+
+    def verdict(stopped) -> str:  # the last image, after the episode has stopped
+        image = s.latest("camera").values["observation.images.camera"]
+        return "success" if image.mean() > 100 else "failure"
+
+    s.record("pick up the cup", seconds=30, on_tick=raised, label=verdict)
+```
+
+`InProcessSession` is not needed for this and refuses an actuated leader. A source that
+stopped sending keeps its last sample: check `age_ms`. With several followers,
+`observation.state` in `values` holds the named follower's joints only.
+
 Each node process gets `ROBOLOOM_OPTIONS` and `ROBOLOOM_MODE` in its environment.
 
 ## Policies
 
-`Session.launch(cfg, options=["policy"], policy="pkg.mod:load", policy_kwargs={...})`;
+`Session.launch("rakuda2", options=["policy"], policy="pkg.mod:load", policy_kwargs={...})`;
 then `record(...)` saves evaluation episodes to the `-eval` dataset. See
 [policy.md](policy.md).
 
@@ -155,6 +183,26 @@ from roboloom import load_config, resolve_config
 cfg = load_config("rakuda2", options=["digit"], mock=True)  # validates; opens nothing
 cfg.options, cfg.repo_id, cfg.mock
 ```
+
+Never change a loaded `RobotConfig` (or copy it with `dataclasses.replace`): the nodes
+load the files again, so `Session.launch(cfg)` raises a `ConfigError` that names what was
+changed. Give the values when loading:
+
+```python
+cfg = load_config(
+    "rakuda2",
+    mock=True,
+    experiment={
+        "dataset": {"root": "data/trial", "repo_id": "local/trial"},
+        "nodes": {"controllers.controller": {"max_speed": 500}},
+    },
+)
+```
+
+`load_config` checks the mapping like an experiment file (an unknown key is refused; a
+relative `dataset.root` is taken from where the command runs) but does not apply its
+`robot` and `options`: name the robot and pass `options=`. `dataset_fps` and the settings of
+the recorder, the viewer and the followers are changed in the YAML files only.
 
 ## Errors
 

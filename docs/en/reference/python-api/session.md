@@ -37,6 +37,31 @@ print(cfg.options, cfg.repo_id)  # ('digit', 'gravity') local/rakuda2-digit
 
 `load_config(..., video_codec="av1")` and `Session.launch(..., video_codec="av1")` record `storage: video` images as AV1 (`"h264"` for H.264, `None` for the recorder YAML's choice, else H.264). With a loaded `RobotConfig`, choose it in `load_config`. For appending with a codec that differs from the existing dataset, see [Video codec](../configuration/recorder.md#video-codec).
 
+### Changing a value { #changing-a-value }
+
+Give the values when loading. Do not change a loaded `RobotConfig` (nor copy it with `dataclasses.replace`): the nodes load the files again in processes of their own, so most of what is set on the object does not reach them. `Session.launch(cfg)` raises a `ConfigError` that names what was changed (`output`, `controllers.controller.max_speed`) and how to give it instead.
+
+```python
+cfg = load_config(
+    "rakuda2",
+    mock=True,
+    experiment={
+        "dataset": {"root": "data/trial", "repo_id": "local/trial"},
+        "nodes": {"controllers.controller": {"max_speed": 500}},
+    },
+)
+```
+
+| To change | Where |
+| --- | --- |
+| Where the episodes go (`output`, `repo_id`) | `experiment={"dataset": {"root": ..., "repo_id": ...}}` |
+| A setting of a node (except followers) | `experiment={"nodes": {"<role>.<node>": {...}}}` |
+| Options, mock or hardware, sensors, observations, video codec | `options`, `mock`, `sensors`, `observe`, `video_codec` |
+| `dataset_fps`; the settings of the recorder, the viewer, the followers and the controllers inside another one (`teleop:`, `parts:`) | The YAML files |
+
+- `load_config` checks an `experiment` mapping like an [experiment file](../configuration/index.md#experiments), as `Session.launch` does: an unknown key is refused, and a relative `dataset.root` is taken from the directory where the command runs. Its `robot` and `options` are not applied: name the robot as the first argument and pass `options=`.
+- Compared are the fields of `RobotConfig`, the YAML of each node, and the attributes of a built-in node class named like its keys. Not compared are the attributes a node works out from its keys (e.g. `deadline_ms`), the `hold` of a policy controller (the policy's `options()` replace it), and the attributes of a node class of your own. Such a class keeps the values it works out in attributes and does not write into `self.cfg`: written after loading, they count as a change, and the next `launch` of the same `RobotConfig` is refused.
+
 ## Recording episodes { #recording-episodes }
 
 ```python
@@ -53,7 +78,7 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
 - `launch` waits until every node has started reporting its status.
 - Every `start` is checked: the follower must be within `alignment_tolerance` of the leader, not only at the first alignment. `record` waits for this (`ready_timeout`, default 60 s) before each episode; `start` raises `SessionError` when the arms differ.
 - Real hardware is the default. Pass `mock=True` to run mock devices.
-- `launch` uses `options` and `mock` only when the configuration is given as a path or robot name. When passing a loaded `RobotConfig`, choose them with `load_config(..., options=..., mock=...)` first.
+- `options` and `mock` go with a path or a robot name. When passing a loaded `RobotConfig`, choose them with `load_config(..., options=..., mock=...)` first: `Session.launch(cfg, mock=True)` is a `ConfigError`, as with `experiment`, `sensors`, `observe` and `video_codec`.
 - Each node process receives the enabled options in `ROBOLOOM_OPTIONS` and the mode in `ROBOLOOM_MODE`.
 - Leaving the `with` block normally calls `close()`.
   - Discards any in-progress episode.
@@ -139,6 +164,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 - Inspecting state:
   - `status()`: latest status of each node.
+  - `latest(name)`: the newest joint values or image of a node named at launch ([Reading the robot from a script](#latest)). <span class="status status--mock">Mock only</span>
   - `episode_id: int | None`: read-only command ID of the last successful `start()`. It is `None` before the first start and remains available after `stop()`, `save()`, or `discard()`. <span class="status status--mock">Mock only</span>
   - `roboloom.runtime.session.steps_done(status, episode=None) -> int`: largest reported `step` in the status snapshot. Pass `episode=s.episode_id` during an episode to count only matching node reports. The result is zero while those reports are missing. Omitting `episode` counts all reports. <span class="status status--mock">Mock only</span>
   - `reports()`: unread reports, such as robot mode changes.
@@ -164,6 +190,42 @@ while not task_done():
 stopped = s.stop()
 s.save(wait=True) if stopped.ok else s.discard()
 ```
+
+## Reading the robot from a script { #latest }
+
+<span class="status status--mock">Mock only</span> `status()` has no joint values and no images. Name the streams at launch, then read the newest sample of each with `latest`; `on_tick` ends the episode when it returns `True`.
+
+```python
+import numpy as np
+
+from roboloom import Session
+
+with Session.launch("rakuda2", latest=["follower", "camera"]) as s:
+    s.wait_ready()
+    joint = s.cfg.followers["follower"].joint_names.index("r_arm_sh_pitch1")
+
+    def raised(status) -> bool:
+        now = s.latest("follower")
+        return now is not None and now.values["observation.state"][joint] > 2600
+
+    def verdict(stopped) -> str:
+        image = s.latest("camera").values["observation.images.camera"]
+        return "success" if np.mean(image[..., 0]) > 100 else "failure"
+
+    s.record("pick up the cup", seconds=30, on_tick=raised, label=verdict)
+```
+
+| Call or argument | Behavior |
+| --- | --- |
+| `Session.launch(..., latest=[...])` | Names of recorded followers, inputs, sensors or estimators (`None`: none). Another name is a `ConfigError` before anything starts. Adds one node, `latest`, to the dataflow, so no other node may have that name. Without it the dataflow is unchanged |
+| `latest(name) -> Latest \| None` | The newest sample, `None` until the first one has arrived. Works in `on_tick`, `keep` and `label`, and between episodes. A name not given at launch is a `ConfigError`; after the dataflow has ended it raises `SessionError` |
+| `Latest.values` | What the dataset records of that node, by [feature name](../dataset-features.md#observation). `observation.state` holds the joints of that follower only |
+| `Latest.payload` | The sample as the node published it, e.g. a follower's `positions`, `target` and `mode` |
+| `Latest.capture_ns`, `Latest.age_ms` | When it was captured (`time.monotonic_ns()`) and how long ago that is. A source that has stopped sending keeps its last sample, so check the age |
+| `record(..., on_tick=...)` | Called with `status()` every `tick_s` (0.2 s by default). `True` ends the episode, which is then kept, labelled and saved as when its time is up. Any other value (`None`, a count) goes on recording |
+
+- The `latest` node takes the newest sample only and a script reads a copy, so a slow script holds back neither the control loops nor the recorder.
+- Do not use `on_tick` as a safety limit: it runs a few times per second and only ends the episode. The limits of the [followers](../configuration/followers.md) guard every command.
 
 ## Policies, evaluation and choosing episodes { #guides }
 
@@ -248,6 +310,10 @@ For the data collection procedure on real hardware, see [Rakuda2: teleoperated c
       heading_level: 3
 
 ::: roboloom.EpisodeResult
+    options:
+      heading_level: 3
+
+::: roboloom.Latest
     options:
       heading_level: 3
 

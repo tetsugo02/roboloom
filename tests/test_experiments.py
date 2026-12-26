@@ -141,6 +141,35 @@ def test_what_an_experiment_may_not_say_is_named(tmp_path, monkeypatch):
             load_config("rakuda2", options=run.options, experiment=run)
 
 
+def test_load_config_checks_a_mapping_like_the_file(tmp_path, monkeypatch):
+    """It ignored a key it does not know, where `Session.launch` refuses it."""
+    _project(tmp_path, monkeypatch)
+    for change, problem in (
+        ({"dataset_fps": 10}, "experiment: unknown keys dataset_fps"),
+        ({"dataset": {"rooot": "x"}}, "experiment.dataset: unknown keys rooot"),
+        ({"seconds": 0}, "experiment.seconds: expected a positive number"),
+    ):
+        with pytest.raises(ConfigError, match=problem):
+            load_config(
+                "rakuda2", options=["policy"], experiment={**EXPERIMENT, **change}
+            )
+    cfg = load_config("rakuda2", options=["policy"], experiment=EXPERIMENT)
+    assert cfg.output == str(tmp_path / "data" / "drawer")  # from the project
+    assert cfg.controllers["policy"].rate_hz == 5
+    assert cfg.experiment == {
+        "name": "experiment",
+        "nodes": EXPERIMENT["nodes"],
+        "dataset": {**EXPERIMENT["dataset"], "root": cfg.output},
+    }
+    saved = snapshot(cfg)
+    assert saved is not None and saved["experiment"] == "experiment"
+    # what a configuration was loaded with loads it again
+    again = load_config("rakuda2", options=cfg.options, experiment=cfg.experiment)
+    assert again.experiment == cfg.experiment and again.output == cfg.output
+    child = config_from_env(cfg.path, config_env(cfg))
+    assert child.experiment == cfg.experiment and child.output == cfg.output
+
+
 def test_infer_runs_as_the_experiment_says(tmp_path, monkeypatch):
     file = _project(tmp_path, monkeypatch)
     started = _plans(monkeypatch)

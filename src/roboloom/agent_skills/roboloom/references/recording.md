@@ -79,6 +79,12 @@ streaming_encoding: false
   shows `saving N queued` and logs acceptance and completion separately.
 - The dora recorder refuses `start` below `min_free_gb` (default `10` GB, `0`
   disables the limit). Its status shows `free_gb` and `min_free_gb`.
+- It also refuses `start` when `frame()` of an input or sensor differs from its
+  `features()` (columns, dtype, shape) or raises: the episode could not be saved. A
+  source that has sent no sample yet is checked with `frame(None)`, and the message says
+  so: wait for its first sample and retry, or correct the class. The followers and the
+  policy have received `start` by then: at every attempt they may move for a moment
+  before they are stopped. See [extending.md](extending.md).
 - Two consecutive failed saves accepted during this run block `start`. The status
   shows `failed_saves` and `last_save_error`. The streak covers synchronous saves
   and background saves with a `save_id`. A successful save in the streak clears

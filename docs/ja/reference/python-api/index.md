@@ -27,7 +27,7 @@
 | 重力補償を確かめる | `roboloom gravity-check [robot] leader right_arm --with gravity` | `setup.gravity_check(...)` |
 | 重力補償を調整する | `roboloom tune-gravity [robot] leader right_arm --with gravity` | `setup.open_tuning(...)` → `TuningSession` |
 | episodeを録る | `roboloom record [robot] --task ... --seconds 30` | `Session.launch(...)` → `record(...)` |
-| 方策で動かす | `roboloom infer [robot] --policy pkg:make --seconds 30` | `Session.launch(cfg, options=["policy"], policy="pkg:make")` → `record(...)` |
+| 方策で動かす | `roboloom infer [robot] --policy pkg:make --seconds 30` | `Session.launch("rakuda2", options=["policy"], policy="pkg:make")` → `record(...)` |
 | 操作画面で続けて録る | `roboloom run [robot]` | `Session.launch(...)` の状態画面と `start()`／`stop()`／`save()` |
 | coding agent向けのskillを入れる | `roboloom skills install` | `roboloom.agent_skills.install(root=".", targets=("agents", "claude"), force=False)`，`agent_skills.check(...)` |
 
