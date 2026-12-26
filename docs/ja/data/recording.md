@@ -6,7 +6,7 @@ episodeを保存・破棄する流れと，保存したdatasetに残るもので
 
 - episodeは `start` で始まり，`stop` で止まります．止めたepisodeは，`save` で保存するか `discard` で捨てます．`roboloom record` と `Session.record` は，止めたあと保存します（[残すepisodeを選ぶ](#choosing-episodes)）．
 - dora dataflowでは，既定で `save` は停止したepisodeを保存待ちにします．`background_save: false` ではdatasetへの書き込み完了を待ちます．`InProcessSession` は常に同期保存します．
-- episodeの途中でcontrollerが失敗したとき（方策の例外など）と，followerがFAULT・ESTOPになったときは，そのepisodeを破棄します．
+- episodeの途中でcontrollerが失敗したとき（方策の例外など）と，followerがFAULT・ESTOPになったときは，そのepisodeを破棄します．行は残りませんが，結果は別のfileに残します（[途中で終わった回](#aborted-runs)）．
 - Pythonの操作は [Session](../reference/python-api/session.md) にあります．
 
 ## Live view（Rerun） { #live-view }
@@ -120,13 +120,15 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 - leaderを合わせます．episodeを記録してStop，Saveを選び，recorder行に `saving 1 queued` が出ることを確かめます．保存待ちに空きがあれば，すぐStartできます．
 - 保存待ちが `max_pending_saves` 件の状態でStartし，`N episodes are waiting to be saved (max_pending_saves M); wait, then retry start` が出ることを確かめます．
-- 保存待ちの処理が終わるとlogに `saved episode N '...'` が出ることを確かめます．
+- 保存待ちの処理が終わるとlogに `saved dataset episode N '...'` が出ることを確かめます．
 - 保存待ちがある間に終了し，保存が終わってから操作画面が閉じることを確かめます．終了後に検査用datasetを調べます．
 - 保存に失敗した場合は，操作画面に `episode #<n> '...' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` がerrorとして出ることを確かめます．
 
 ## 再開 { #resuming }
 
 同じdatasetに次のepisodeを追記できます．再開時はFPSとfeatureの互換性を検査します．記録するfeatureを変えるoptionには `dataset` を付け，datasetを分けます（[起動option](../reference/configuration/index.md#launch-options)）．
+
+以前の版が小数の `dataset_fps` から作ったdatasetは，`meta/info.json` に `"fps": 15.0` が残っていて，LeRobotが動画を保存できません．recorderはこのdatasetへの動画の追記を拒否し，直し方（`"fps": 15`）を示します．動画のないdatasetには，今までどおり追記できます．
 
 ## 保存したepisodeの扱い { #saved-episodes }
 
@@ -143,6 +145,8 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 起動時に方策のfactoryやkwargsを上書きすると，`sessions[].policy` に上書きした `factory`・`kwargs` の項目が入ります．設定のsnapshotには設定fileの値を残します．<span class="status status--mock">Mock only</span>
 
+[`roboloom delete-episodes`](check-and-train.md#delete-episodes) で作ったdatasetには，`edited` のリストがあります．1回の削除ごとに，`date`，`removed_episodes`（元のdatasetでの番号），`reason`，`by`（roboloomの版），`source`（元のdatasetのdirectory名）が入ります．<span class="status status--mock">模擬のみ</span>
+
 ## episodeごとの記録 { #episode-records }
 
 datasetへの書き込みが成功すると，recorderは `meta/roboloom_episodes.jsonl` への1行（JSON）の追記を試みます．このfileへの追記が中断・失敗した場合も，datasetへの書き込みは確定したままです．
@@ -156,12 +160,42 @@ datasetへの書き込みが成功すると，recorderは `meta/roboloom_episode
 | `controllers` | `save` を指示したときの各controllerの状態．方策では `infer_ms`・`infer_max_ms`（推論時間），`dropped`（非同期の推論で遅れて捨てた手数），`error`（そのとき [方策server](../policy/remote.md#restart) が切れていた場合も入る），`hook_errors` と `hook_error`（hook），`log`（error の後，その node の log file）など |
 | `controllers.<controller>.policy` | 読み込んだ方策のfactory，kwargs，fileのmetadata，または方策serverの接続設定．任意の `describe` の結果か `describe_error` も入る．[記録される方策のmetadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`，`note` | 評価の成否（`success`・`failure`．付けなければ `null`）とメモ |
+| `fields` | episodeに付けた名前と値．例：`{"object": "cup", "cause": "slip"}`（[条件と失敗の種類](../policy/evaluation.md#fields)）．付けなければ，このkeyはない <span class="status status--mock">模擬のみ</span> |
 
 - 成否は保存のときに付けます：Pythonの `save(label=...)`・`record(..., label=...)`（[評価の成否を残す](../policy/evaluation.md#labels)），操作画面のcommand欄や `--plain` の行入力で `save success`・`save failure`，別端末から `roboloom session save success`．
-- あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．`{"episode", "label", "labelled", "note"}` の行を追記し，読むときは同じepisodeの行をあとのものを優先して重ねます．行を書き換えることはありません．
+- あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．メモと `fields` も付けられます．`episode`，`label`，`labelled`（付けた時刻）と，あれば `note` と `fields` を持つ行を追記します．1つだけを変えたときも，行には変更後の成否・メモ・`fields` がすべて入ります．読むときは，同じepisodeの行をあとのものを優先して重ねます．行を書き換えることはありません．
 - `roboloom check-dataset` が，成否の数を表示します．
-- LeRobotはこのfileを読みません．学習には影響しません．保存に失敗したepisodeと破棄したepisodeの行はありません．
+- LeRobotはこのfileを読みません．学習には影響しません．保存に失敗したepisodeと破棄したepisodeの行はありません．[途中で終わった回](#aborted-runs) は別のfileに残ります．
 - Pythonからは `roboloom.recording.episodes.read(...)` で読めます（[Python API：記録](../reference/python-api/recording.md)）．学習から除くepisodeを選ぶ例は [悪いepisodeを除く](check-and-train.md#excluding-episodes) にあります．
+
+## 途中で終わった回 { #aborted-runs }
+
+<span class="status status--mock">模擬のみ</span> ESTOP，FAULT，失敗で途中で終わった回は破棄し，その結果だけを `meta/roboloom_aborted.jsonl` に1行（JSON）で追記します．評価では，成功しなかった回として数えられます．fileは，そのような回がはじめて出たときにできます．
+
+| key | 内容 |
+| --- | --- |
+| `aborted` | 破棄した時刻 |
+| `ended` | 終わった理由（次の表） |
+| `node`，`reason` | 起きたnode（分からなければ空）と，そのmessage（1024 byteまで） |
+| `task`，`frames` | task と，捨てた行数 |
+| `controllers` | 破棄したときの各controllerの状態．keyは [episodeごとの記録](#episode-records) と同じ |
+| `fields` | `record(..., fields={...})` で渡した値．渡さなかったときと，`fields` が関数のときは，このkeyはない |
+
+| `ended` | どんなとき |
+| --- | --- |
+| `estop` | 操作画面・別の端末・PythonからのESTOP，またはfollowerがESTOPになった |
+| `fault` | followerがFAULTになった |
+| `policy` | 最初のactionのあとで方策が例外を出したか，自分で止まった |
+| `controller` | 方策以外のcontrollerが失敗した |
+| `node` | nodeが異常終了したか，followerの状態が届かなくなった |
+| `interrupt` | `--plain` かPythonでのCtrl-C，または途中でのトルクの解放 |
+
+- 書くのは `roboloom record`，taskを付けた `roboloom infer`，`Session.record` です．自分で `start` と `stop` を呼ぶときは，`Session.discard(aborted={"ended": "fault", "reason": "..."})` を使います．
+- 数えないもの：操作者が破棄したepisode，`keep` が退けたepisode，終了（quit），`on_tick` が出した例外，方策が開始を拒否した回（最初のactionの前に例外を出した場合など），回が終わったあとのESTOPとCtrl-C（`--confirm` のpromptなど）．
+- recorderかdataflow全体が止まったとき，起動したprocessが強制終了したときは，書けません．`roboloom run` で手動で始めたepisodeと，保存中に失われたepisodeも対象外です．
+- 行に `episode` はありません．datasetの中の番号を持たないので，episodeの番号と `meta/roboloom_episodes.jsonl` は変わりません．LeRobotはこのfileを読みません．
+- `roboloom check-dataset` が件数を表示します：`aborted: 2 runs ended early and were not saved (1 estop, 1 policy)`．数えたくない回は，その行を消します．
+- Pythonからは `roboloom.recording.episodes.read_aborted(...)` で読めます（[Python API：記録](../reference/python-api/recording.md)）．
 
 ## 残すepisodeを選ぶ { #choosing-episodes }
 

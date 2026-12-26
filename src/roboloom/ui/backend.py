@@ -8,16 +8,18 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from ..config import CONFIG_FILE, RobotConfig
 from ..controllers.teleop import teleop_mode
 from ..core.node_log import with_log
 from ..core.traits import ending_note
 from ..errors import Cancelled
+from ..recording.episodes import parse_save
 from ..runtime.node import (
     follower_latch_warning,
     latched_follower_warning,
+    next_episode_index,
     start_warning,
     teleop_warning,
 )
@@ -28,10 +30,12 @@ from ..runtime.session import (
     SessionError,
     _NodeFailed,
     _ui_launch,
+    aborted_by,
     steps_done,
 )
 from .home import home_details
 from .models import (
+    NOT_SAVED,
     Capabilities,
     Closed,
     LogEvent,
@@ -42,7 +46,13 @@ from .models import (
     Snapshot,
     Value,
 )
-from .record import describe, describe_stopped, episode_number, progress
+from .record import (
+    dataset_index,
+    describe,
+    describe_stopped,
+    episode_number,
+    progress,
+)
 from .render import STALE_S, describe_report, is_save_failure, save_failure_message
 
 _FIRST_HOME_PHASE = "confirm the first move home"
@@ -81,6 +91,7 @@ class SessionBackend:
         """`reselect`: the quit dialog also offers to close and choose the launch options
         again (the run then ends with the outcome "reselect")."""
         self.launch, self.mode, self.recording = launch, mode, recording
+        self._saves = recording is None or recording.save
         self.reselect = reselect
         self._reselected = False
         self.session: Session | None = None
@@ -106,6 +117,8 @@ class SessionBackend:
         self._recording = False
         self._rec_started: float | None = None
         self._index = 0
+        # the plan's open episode in the dataset, as it stood when the episode started
+        self._dataset: int | None = None
         self._first_prepare = True
         self._home_prompt: str | None = None
         self._estop = False
@@ -121,6 +134,8 @@ class SessionBackend:
             raise RuntimeError("backend already started")
         self._publish = publish
         publish(self._snapshot())
+        if not self._saves:
+            self._log(NOT_SAVED, "warn")
         emergency = threading.Thread(target=self._emergency_loop, name="operator-estop")
         worker = threading.Thread(target=self._work, name="operator-session")
         self._threads = [worker, emergency]
@@ -147,6 +162,7 @@ class SessionBackend:
                         Operation("quit", "Quit", confirmation="quit"),
                     ),
                     state="launching",
+                    saves=self._saves,
                 )
             status = session.status()
             failed = session.failed_nodes()
@@ -279,6 +295,9 @@ class SessionBackend:
             if recording or stopped:
                 task = str(recorder.get("task") or task)
             saved = int(recorder.get("episodes") or 0)
+            dataset = self._dataset
+            if not self._episode:  # the next one: goes on counting with the saves
+                dataset = next_episode_index(recorder) if self._saves else None
             steps = plan.steps if plan is not None else None
             home_options, home_moves = home_details(session.cfg, status)
 
@@ -385,7 +404,7 @@ class SessionBackend:
                 state=state,
                 control=control_owner,
                 episode=(
-                    episode_number(self._index, plan.episodes)
+                    episode_number(self._index, plan.episodes, dataset)
                     if plan is not None
                     else f"saved {saved}"
                     if saved
@@ -404,6 +423,7 @@ class SessionBackend:
                 home_moves=home_moves,
                 quality=self._quality,
                 home_prompt=self._home_prompt if not self._busy else None,
+                saves=self._saves,
             )
 
     @staticmethod
@@ -584,13 +604,14 @@ class SessionBackend:
                     session.home()
         self._phase = "waiting for readiness"
         session.wait_ready(120)
-        self._phase = self._ready_phase()
+        self._phase = self._ready_phase(session)
 
-    def _ready_phase(self) -> str:
+    def _ready_phase(self, session: Session) -> str:
         plan = self.recording
         if plan is None:
             return "ready"
-        return f"ready: {episode_number(self._index, plan.episodes)}"
+        dataset = dataset_index(session) if self._saves else None
+        return f"ready: {episode_number(self._index, plan.episodes, dataset)}"
 
     def _advance(self, session: Session) -> None:
         plan = self.recording
@@ -602,7 +623,7 @@ class SessionBackend:
         elif self._index < plan.episodes:
             self._prepare(session)
         else:  # past the plan: the operator moves the robot (Home, Teleop)
-            self._phase = self._ready_phase()
+            self._phase = self._ready_phase(session)
 
     def _show_stopped(self, result: EpisodeResult) -> None:
         self._quality = tuple(result.warnings)
@@ -626,11 +647,14 @@ class SessionBackend:
                 self._finish_recording.clear()
                 self._discard_requested = False
                 session.wait_ready(120)
+                dataset = dataset_index(session) if self._saves else None
                 session.start(plan.task)
                 began = time.monotonic()
                 with self._lock:
+                    self._dataset = dataset
                     self._episode = self._recording = True
                     self._rec_started = began
+                running = True
                 try:
                     end, done = began + plan.seconds, 0
                     while (
@@ -647,6 +671,7 @@ class SessionBackend:
                             plan.seconds,
                             done,
                             plan.steps,
+                            dataset,
                         )
                         if plan.steps and done >= plan.steps:
                             break
@@ -669,9 +694,10 @@ class SessionBackend:
                             self._handovers = queue.Queue()
                     result = session.stop()
                     session._check_alive()  # the stop reply can arrive after a node exits
+                    running = False
                     if plan.confirm and not discarded:
                         self._show_stopped(result)
-                        number = episode_number(self._index, plan.episodes)
+                        number = episode_number(self._index, plan.episodes, dataset)
                         self._phase = f"stopped: save or discard ({number})"
                         return
                     if plan.save and not discarded:
@@ -683,13 +709,18 @@ class SessionBackend:
                         self._phase = "discarding"
                         session.discard()
                     self._log(describe(result))
-                except BaseException:
+                except BaseException as exc:
                     with self._lock:
                         self._episode = self._recording = False
                         self._rec_started = None
                     if session.alive:
+                        # not a run that had ended, or that the operator is repeating
+                        counts = running and plan.save and not self._discard_requested
+                        cause = aborted_by(exc, self._estop) if counts else None
                         with session._cancellable(None):
-                            session.discard()
+                            session.discard(
+                                aborted=cause
+                            ) if cause else session.discard()
                     raise
                 self._episode = False
                 if discarded:
@@ -705,7 +736,7 @@ class SessionBackend:
             # for what drives the followers next, and Start and Teleop check it (their
             # disabled reasons show the joint); waiting here made a leader that stopped
             # short look like a failed home.
-            self._phase = self._ready_phase()
+            self._phase = self._ready_phase(session)
         elif name == "skip_first_home":
             self._prepare(session, skip_home=True)
         elif name == "stop":
@@ -724,9 +755,11 @@ class SessionBackend:
                     "save or discard it, then restart",
                     "error",
                 )
-        elif name == "save":  # `save success` / `save failure`: with the verdict
+        elif name == "save":  # `save failure cause=slip`: with the verdict and fields
+            label, fields = parse_save(task)
+            extra: dict[str, Any] = {"fields": fields} if fields else {}
             try:
-                result = session.save(label=task.strip() or None)
+                result = session.save(label=label, **extra)
             except SessionError as exc:
                 if exc.report.get("dropped"):
                     self._episode = False
@@ -767,7 +800,7 @@ class SessionBackend:
             change = parse_words(task)
             self._phase = "loading the policy"
             session.load_policy(change.get("kwargs"), factory=change.get("factory"))
-            self._phase = self._ready_phase()
+            self._phase = self._ready_phase(session)
             node = policy_node(session.cfg) or ""
             self._log(loaded(session.status().get(node, {}).get("fields", {})))
 

@@ -65,7 +65,7 @@ node YAMLのpathと `output` は設定fileのdirectoryが基準です．option�
 | --- | --- | --- | --- | --- |
 | `repo_id` | 文字列 | 必須 | — | datasetの `namespace/name`．有効なoptionの `dataset` が末尾に付く |
 | `output` | path | 必須 | — | datasetの保存先．optionの `dataset` が末尾に付く |
-| `dataset_fps` | 数値 | 必須 | Hz | datasetの行の周期．各followerの `control_hz` 以下 |
+| `dataset_fps` | 整数 | 必須 | Hz | datasetの行の周期．各followerの `control_hz` 以下．`15.0` は15として読み，`12.5` のような端数は読み込み時に拒否する |
 | `mode` | 文字列 | `hardware` | — | `hardware` か `mock`．CLIの `--mock` とPython APIの `mock=` が優先する |
 | `trackers` | `{name: path}` | `{}` | — | 追跡system（[入力](inputs.md#trackers)） |
 | `inputs` | `{name: path}` | `{}` | — | 入力機器（[入力](inputs.md)） |
@@ -280,7 +280,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 - command lineに書いた値が優先します（`--experiment drawer --seconds 10`）．`seconds` も `steps` もどちらにもなければ拒否します．
 - `steps` のepisodeは，方策が指定の手数を実行した時点で終わります．推論待ちで遅れる場合に備えて，上限時間（`steps / rate_hz × 1.5 + 5` 秒）でも終わり，そのときは何手で終わったかを表示します．
 - 未知のkeyは拒否します．
-- `validate`，`check-dataset`，`label` も `--experiment` を受けます（その実験の構成と保存先を指します）．
+- `validate`，`check-dataset`，`delete-episodes`，`label`，`results` も `--experiment` を受けます（その実験の構成と保存先を指します）．
 - 保存したdatasetの `meta/roboloom.json` には，実験の名前と，重ねたあとの設定が残ります．
 - `backend: server` の方策は，同じfileからserverを起動できます（`roboloom serve-policy --experiment <file>`）．
 

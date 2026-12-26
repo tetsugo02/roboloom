@@ -17,7 +17,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 画面・欄 | 内容 |
 | --- | --- |
 | robotの一覧 | 左に `.roboloom/` の下で `config.yaml` を持つrobot（dataset名と既定で有効なoptionつき），右に選択中のrobotの設定（file，dataset名，各optionの説明・`requires`・競合・dataset名，既定で有効か）．前回のrobotにcursorがある |
-| Operation | `run`・`record`・`infer` から選ぶ．`record` と `infer` では task・seconds・episodes を入力する |
+| Operation | `run`・`record`・`infer` から選ぶ．`record` と `infer` では task・seconds・episodes を入力する．`infer` で task が空のときは，episode を保存しないことを入力欄の下に表示する <span class="status status--mock">模擬のみ</span> |
 | Home controls | `Move home before every episode` にチェックを入れ，姿勢を選ぶか既定の姿勢を使う．選択した設定に `home:` がある場合に `record` と `infer` で表示する |
 | Ask to save or discard after every episode | `record` と `infer` で，episodeごとの保存確認を有効にする．選択はlauncherに記憶される <span class="status status--mock">模擬のみ</span> |
 | Options | 設定の `options:` を `help` の説明付きのカードで並べる（有効は緑，競合で外れるものは黄の線と理由）．チェックを入れると `requires` のoptionも有効になり，`conflicts` のoptionは外れる．外すと，それを必要とするoptionも外れる．競合の理由はtooltipに出る．`infer` に切り替えると，定義済みの `policy` option が有効になる．別の操作へ切り替えると，`infer` を選ぶ前の状態に戻る <span class="status status--mock">Mock only</span> |
@@ -53,7 +53,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 
 | 領域 | 内容 |
 | --- | --- |
-| header と状態 banner | 3行で表示する．1行目は機体名と mode，赤い `[e] ESTOP` ボタン．2行目は状態と進捗で，`run` で記録中は経過時間・行数・保存済み episode 数・task を表示する．3行目は該当する場合の `Driver: POLICY` または `Driver: LEADER` badge，警告，node の状態を表示する．`start` の準備状態は Operations に表示する |
+| header と状態 banner | 3行で表示する．1行目は機体名と mode，赤い `[e] ESTOP` ボタン．2行目は状態と進捗で，`run` で記録中は経過時間・行数・保存済み episode 数・task を表示する．task のない `infer` には `NOT SAVED` が付く．3行目は該当する場合の `Driver: POLICY` または `Driver: LEADER` badge，警告，node の状態を表示する．`start` の準備状態は Operations に表示する |
 | Status tab | node一覧と詳細．幅100文字以上では左右に並べ，それ未満ではDetailsで選択nodeの詳細を確認する |
 | `teleop_sync` の方策の行 | `teleop: syncing leader` は許容差を外れた同期対象の関節の差を符号付きで表示する．`hold N s` は残りの保持時間（`sync_hold_s`）を示す．pickup 前に同期が timeout すると `teleop sync timed out` を表示する．[leader の同期](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
 | `backend: server` の方策の行 | server がいない間は `disconnected` と server の address を表示する．つなぎ直したあとは，次の `start` まで `policy server connected again: <describe()>` を表示する．[server の起動し直し](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
@@ -145,7 +145,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- |
 | `start <task>` | `run` の Start は task 入力欄を開く．teleop 中は現在の姿勢から開始する |
 | `stop` | 追従・記録を止める．保存か破棄を待つ episode に品質の警告がある場合は，状態 banner と Save・Discard の上に `Quality: ...` と表示する．各警告は停止時に log にも出る <span class="status status--mock">模擬のみ</span> |
-| `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)） |
+| `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)）．command 欄では [項目](../policy/evaluation.md#fields) も付けられる：`save failure cause=slip` <span class="status status--mock">模擬のみ</span> |
 | `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | command 欄だけで使う．方策の controller が必要．終わるまで方策の行に `loading` と表示し，Start と Teleop は無効になる．読み込みが終わると，log に方策の名前が出る．断ったときは今の方策が残り，次の `start` まで行に `policy not loaded: <理由>` と表示する．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
@@ -156,7 +156,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 保存のlog | 意味 |
 | --- | --- |
 | `queued for save (N pending)` | recorderが `save` を受け付けた <span class="status status--mock">模擬のみ</span> |
-| `saved episode N 'task' (F frames)` | backgroundでの書き込みが完了した．同じ行に品質の指標が続くことがある <span class="status status--mock">模擬のみ</span> |
+| `saved dataset episode N 'task' (F frames)` | backgroundでの書き込みが完了した．`N` はdatasetでのepisode番号．同じ行に品質の指標が続くことがある <span class="status status--mock">模擬のみ</span> |
 | `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | backgroundでの書き込みが失敗した．外部からの保存は `episode 'task'`，起動時の再試行は `an episode left from an earlier run ('task')` と表示する．reportにspoolのpathがあれば再試行の案内が付く <span class="status status--mock">模擬のみ</span> |
 | `the episode was not saved (<cause>); dropped` | 同期書き込みが失敗し，recorderがepisodeを破棄した <span class="status status--mock">模擬のみ</span> |
 
@@ -168,7 +168,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- |
 | dataflow が稼働中に node が異常終了した | 状態 banner に node 名と再起動が必要なことを示す．Start・Home・Teleop・Policy は無効になる．Stop・Save・Discard・Release・ESTOP・Quit は現在の状態で可能な操作を引き続き使える |
 | 手動で episode を記録中 | 操作画面が Stop を一度要求する．recorder が停止を確認したら Save か Discard を選び，終了して再起動する |
-| 記録計画の episode を記録中 | recorder が稼働していれば episode を破棄する．log に node 名と再起動が必要なことを示す |
+| 記録計画の episode を記録中 | recorder が稼働していれば episode を破棄し，結果を残す（[途中で終わった回](../data/recording.md#aborted-runs)）．log に node 名と再起動が必要なことを示す |
 | recorder が異常終了した | Stop・Save・Discard は `the recorder failed: restart required` を返す．終了して再起動する |
 
 ### Latched followers { #latched-followers }
@@ -227,10 +227,11 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | Discard | 記録中または保存の判断を待つ間に Discard を確定すると episode を破棄する．同じ episode 番号を再び準備し，home の指定があれば自動で初期姿勢へ移動する <span class="status status--mock">Mock only</span> |
 | 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由と，方策のlog fileのpathをlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
+| episode番号 | `episode 3/10 (dataset episode 42)` は，今回の実行の3回目で，保存すればdatasetの42番になることを示す．前の番号は起動のたびに1から始まる．後ろの番号は0から始まり，前の実行のepisodeから続く．`roboloom label` に渡すのは後ろの番号．保存待ちのepisodeは，保存できたものとして数える．その保存が失敗すると番号は1つ減るので，確定した番号は `saved dataset episode N` の行で確かめる．何も保存しない実行では出ない <span class="status status--mock">模擬のみ</span> |
 | Detail | 説明 |
 | --- | --- |
 | — | episode 中は状態 banner の2行目に進捗が出ます． |
-| — | `● REC  episode 2/10  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
+| — | `● REC  episode 2/10 (dataset episode 41)  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
 | — | 長さをstep数で指定すると（`infer --steps`，実験fileの `steps`），現在のepisode内の方策の手数を表示します．ゼロから数え，目標の手数または制限時間でepisodeを終えます．長さを秒数で指定すると，経過時間の割合を表示します．<span class="status status--mock">Mock only</span> |
 
 ## Gravity tuning { #gravity-tuning }

@@ -80,7 +80,9 @@ Plain mode prints session notes to stderr as `[level] note`. It waits for queued
 | [`serve-policy`](#serve-policy) | Serve a policy from another process |
 | [`check-policy`](#check-policy) | Check a policy and its hooks on a recorded episode |
 | [`check-dataset`](#check-dataset) | Check a recorded dataset |
+| [`delete-episodes`](#delete-episodes) | Copy a dataset without some of its episodes |
 | [`label`](#label) | Give a saved episode its evaluation verdict |
+| [`results`](#results) | Count an evaluation's successes by task, policy and field |
 | [`convert-handheld`](#convert-handheld) | Turn a hand-held recording into a training dataset |
 | [`setup`](#setup) | Find which device is which node and write it to the configuration (PiPER, Pika) |
 | [`probe`](#probe) | Inspect a bus or device read-only |
@@ -207,7 +209,7 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--seconds N` | float | required (or `seconds:` in the experiment file) | Length of an episode, in seconds |
 | `--episodes N` | int | 1 | Number of episodes |
 | `--home [NAME]` | flag or pose name | off | Move to the controllers' default poses or the named pose before every episode. In the operator screen, confirm or skip the first move in [Move home](operator-screen.md#move-home). Plain mode with a TTY on stdin waits for readiness, then prints the pose and the estimate (worst joint, distance, and ETA) when available. Press Enter to move or type `skip` to begin in place. Later moves are automatic <span class="status status--mock">Mock only</span> |
-| `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work). Discard repeats the episode number. EOF discards the episode and closes the session. Ctrl-C sends ESTOP before discarding and quits with the followers holding. <span class="status status--mock">Mock only</span> |
+| `--confirm` | flag | off | Ask whether to save or discard after each episode. In plain mode, stdin must be a TTY. Answer `save`, `save success`, `save failure`, or `discard` (`s` and `d` also work); [fields](../policy/evaluation.md#fields) may follow, as in `save failure cause=slip`. Discard repeats the episode number. EOF discards the episode and closes the session. Ctrl-C sends ESTOP before discarding and quits with the followers holding. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen |
 | Common options | — | — | [Common options](#common-options) |
 
@@ -234,7 +236,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--home [NAME]` | flag or pose name | off | Move to the policy's default poses or the named pose before every episode ([policy home](../policy/run.md#home)). On a TTY the first move uses the same confirmation as [`record --home`](#record) <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | the YAML's `factory` | The callable returning the policy |
 | `--policy-kwargs JSON` | JSON object | the YAML's `kwargs` | Replaces the factory arguments. Use `{}` to pass no arguments. <span class="status status--mock">Mock only</span> |
-| `--task TEXT` | str | — | Task given to the policy; with it, runs are saved |
+| `--task TEXT` | str | — | Task given to the policy; with it, runs are saved. Without it the run starts with `episodes are not saved: give --task (or task: in the experiment) to keep them` <span class="status status--mock">Mock only</span> |
 | `--confirm` | flag | off | Same prompt as [`record --confirm`](#record). Requires a task from `--task` or the experiment file. <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | off | Start episodes automatically without the operator screen. The launch line shows the factory or server address and any overridden kwargs. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
@@ -262,7 +264,7 @@ roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration of the running `run` (whatever its options) |
 | `operation` | one of below | required | `start`, `stop`, `save`, `discard`, `home`, `estop`, `release`, `quit`; with a policy controller also `load_policy`; with `teleop:` in the policy also `teleop`, `policy`, `stop_teleop` ([teleoperation and interventions](../policy/intervention.md#teleop)). When every controller follows operator input, `teleop` and `stop_teleop` are available for [teleop outside an episode](../controllers/index.md#teleop) without recording. <span class="status status--mock">Mock only</span> |
-| `argument` | str | — | Task for `start`, verdict (`success` or `failure`) for `save`, pose name for `home`. Omit `NAME` to use each controller's configured default |
+| `argument` | str | — | Task for `start`, verdict (`success` or `failure`) for `save`, with [fields](../policy/evaluation.md#fields) in the same quotes (`'failure cause=slip'`), pose name for `home`. Omit `NAME` to use each controller's configured default |
 | `KEY=VALUE` | text, repeatable | — | Only for `load_policy`: `kwargs.<key>=<value>` changes one of the loaded policy's kwargs, `factory=<module:callable>` names another policy. The operator screen and the plain output say when it is loaded or why not ([values and rules](../policy/run.md#load-policy)) <span class="status status--mock">Mock only</span> |
 
 ```bash
@@ -337,7 +339,7 @@ uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my
 
 ## roboloom check-dataset { #check-dataset }
 
-Check a recorded dataset by reading it only: episode counts against the files, video length against the rows, the share of rows whose `valid` is 0, the count of verdicts. Exit code 1 when something is wrong ([Checking the data](../data/check-and-train.md)).
+Check a recorded dataset by reading it only: episode counts against the files, video length against the rows, the share of rows whose `valid` is 0, the count of verdicts and of [runs that ended early](../data/recording.md#aborted-runs). Exit code 1 when something is wrong ([Checking the data](../data/check-and-train.md)).
 
 <span class="status status--mock">Mock only</span> The `episode spool:` note reports ready and unfinished [spool episodes](../data/recording.md#background-saving).
 
@@ -355,24 +357,79 @@ roboloom check-dataset [robot | DATASET_DIR] [--recover] [COMMON_OPTIONS]
 uv run roboloom check-dataset --with digit
 ```
 
-## roboloom label { #label }
+## roboloom delete-episodes { #delete-episodes }
 
-Give a saved episode its evaluation verdict, or change it. Appends to the dataset's `meta/roboloom_episodes.jsonl` and prints the count of verdicts ([Episode records](../data/recording.md#episode-records)).
+<span class="status status--mock">Mock only</span> Copy a dataset without some of its episodes, keeping the verdicts, notes, fields and policy records of the others under their new numbers ([Deleting episodes](../data/check-and-train.md#delete-episodes)). The dataset it reads is not changed. The new one is checked as `check-dataset` does; nothing is left behind when that fails.
 
 ```text
-roboloom label [robot | DATASET_DIR] <episode> success|failure [--note TEXT] [COMMON_OPTIONS]
+roboloom delete-episodes [robot | DATASET_DIR] <episode> [<episode> ...] --output DIR [--reason TEXT] [COMMON_OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset to read; select a dataset whose name an option changes with `--with` |
+| `episode` | int | required | The indices of the episodes to leave out |
+| `--output DIR` | path | required | The new dataset's directory; refused when it exists |
+| `--reason TEXT` | str | — | Kept in the new dataset's `meta/roboloom.json` |
+| Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
+
+It refuses a dataset with an episode still being recorded or saved, a dataset with other `problems` than a wrong video length of an episode to leave out, and leaving out every episode. When the recorder was killed before it wrote the newest episode's record, the command refuses too and names the file that still holds the verdict, note and fields; give them to the episode with [`label`](#label) before you record into the dataset again. LeRobot cannot write every mixture of one-row and longer episodes when more than ten are kept; the command then names the one-row episodes to delete too.
+
+```bash
+uv run roboloom delete-episodes --with digit 2 5 --output datasets/clean --reason "dropped the cup"
+```
+
+## roboloom label { #label }
+
+Give a saved episode its evaluation verdict, a note or [fields](../policy/evaluation.md#fields), or change them. What is left out stays as it is. Appends to the dataset's `meta/roboloom_episodes.jsonl` and prints the count of verdicts ([Episode records](../data/recording.md#episode-records)).
+
+```text
+roboloom label [robot | DATASET_DIR] <episode | last> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset; select a dataset whose name an option changes with `--with` |
-| `episode` | int | required | The episode's index in the dataset |
-| `verdict` | `success`, `failure` | required | The verdict |
+| `episode` | int or `last` | required | The episode's index in the dataset. `last`: the newest saved episode, whose task and time of saving are printed. An episode that is being recorded, or that is stopped and not yet saved or discarded, is not counted. Refused while an episode accepted by `save` is not written yet <span class="status status--mock">Mock only</span> |
+| `verdict` | `success`, `failure` | — | The verdict; required without `--note` and `--field` |
 | `--note TEXT` | str | — | Free text kept with the verdict |
+| `--field NAME=VALUE` | str | — | A named value kept with the episode; may be repeated. `NAME=` removes the field <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
 
 ```bash
 uv run roboloom label --with policy 3 failure     # episode 3 of the evaluation dataset
+uv run roboloom label --with policy last failure  # the newest one
+uv run roboloom label --with policy 3 --field object=cup --field cause=slip
+```
+
+## roboloom results { #results }
+
+<span class="status status--mock">Mock only</span> Show how the runs of an evaluation went: every episode and every [run that ended early](../data/recording.md#aborted-runs), then the successes by task, policy and [field](../policy/evaluation.md#fields). Reads the dataset's metadata only. The output is explained in [Counting the results](../policy/evaluation.md#results).
+
+```text
+roboloom results [robot | DATASET_DIR] [--by NAME ...] [--csv PATH] [COMMON_OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `robot` | robot name or path, or a dataset directory | the only robot's dataset | The dataset; select a dataset whose name an option changes with `--with` |
+| `--by NAME ...` | `task`, `policy` or the name of a field | the task, the policy and every field | What to count by. `fields.NAME` is always a field, also one called `task` or `policy`. A field that no run has is an error |
+| `--csv PATH` | path | — | Also write one line per run to this file, replacing it |
+| Common options | — | — | [Common options](#common-options) (`--with`, `--without` and `--experiment` decide the dataset name) |
+
+| CSV column | Content |
+| --- | --- |
+| `episode` | The episode's index; empty for an aborted run |
+| `result` | `success`, `failure`, `unlabelled` or `aborted` |
+| `ended` | What ended an aborted run (`estop`, `fault`, ...) |
+| `saved` | When the episode was saved, or the run aborted |
+| `task`, `frames` | The task and the number of rows |
+| `policy`, `policy_kwargs` | The factory and its arguments as JSON; for a policy server, `server <address>` and what its policy describes. `unknown` when not recorded, empty without a policy |
+| `note` | The note; the reason of an aborted run |
+| `fields.<name>` | One column per field |
+
+```bash
+uv run roboloom results --with policy --by policy --csv results.csv
 ```
 
 ## roboloom convert-handheld { #convert-handheld }

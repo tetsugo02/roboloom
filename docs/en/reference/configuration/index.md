@@ -65,7 +65,7 @@ Only the keys in this table are allowed at the top level; any other key is refus
 | --- | --- | --- | --- | --- |
 | `repo_id` | text | required | — | The dataset's `namespace/name`; the enabled options' `dataset` names are appended |
 | `output` | path | required | — | Where the dataset is saved; the options' `dataset` names are appended |
-| `dataset_fps` | number | required | Hz | Row rate of the dataset; at most each follower's `control_hz` |
+| `dataset_fps` | integer | required | Hz | Row rate of the dataset; at most each follower's `control_hz`. `15.0` is read as 15; a fraction such as `12.5` is refused at load |
 | `mode` | text | `hardware` | — | `hardware` or `mock`; the CLI's `--mock` and the Python API's `mock=` take precedence |
 | `trackers` | `{name: path}` | `{}` | — | Tracking systems ([Inputs](inputs.md#trackers)) |
 | `inputs` | `{name: path}` | `{}` | — | Input devices ([Inputs](inputs.md)) |
@@ -280,7 +280,7 @@ uv run roboloom infer --experiment path/to/file.yaml
 - Values on the command line win (`--experiment drawer --seconds 10`). The command is refused when neither has `seconds` or `steps`.
 - An episode given in `steps` ends as soon as the policy has executed that many actions. In case inference keeps it waiting, it also ends after a time limit (`steps / rate_hz × 1.5 + 5` seconds) and says at how many steps.
 - Unknown keys are refused.
-- `validate`, `check-dataset` and `label` take `--experiment` too (the experiment's configuration and dataset).
+- `validate`, `check-dataset`, `delete-episodes`, `label` and `results` take `--experiment` too (the experiment's configuration and dataset).
 - `meta/roboloom.json` of a saved dataset keeps the experiment's name and the resulting settings.
 - A policy with `backend: server` is served from the same file (`roboloom serve-policy --experiment <file>`).
 

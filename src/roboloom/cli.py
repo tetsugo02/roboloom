@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import shlex
 import sys
 import tempfile
 import time
@@ -41,7 +42,9 @@ if TYPE_CHECKING:
 CONFIGURED = {
     "check-dataset",
     "check-policy",
+    "delete-episodes",
     "label",
+    "results",
     "convert-handheld",
     "launch",
     "run",
@@ -67,7 +70,9 @@ ONLY_CONFIG = {
     "convert-handheld",
     "check-dataset",
     "check-policy",
+    "results",
 }
+LAST = "last"  # `label last`: the newest episode of the dataset
 SESSION_OPERATIONS = (
     "start",
     "stop",
@@ -132,6 +137,25 @@ class _VersionAction(argparse.Action):
         parser.exit()
 
 
+def _episode(text: str) -> int | str:
+    """The episode `label` names: its index in the dataset, or LAST."""
+    try:
+        return text if text == LAST else int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected an episode's index in the dataset or {LAST}, not {text!r}"
+        ) from None
+
+
+def _starts_with_episode(words: list[str]) -> bool:
+    """`label 3 ...` or `label last ...`. `last` followed by an episode is a robot or a
+    dataset directory of that name."""
+    following = words[1] if len(words) > 1 else ""
+    return words[0].isdigit() or (
+        words[0] == LAST and not (following == LAST or following.isdigit())
+    )
+
+
 def _with_config(argv: list[str]) -> list[str]:
     """Move an optional leading configuration word into `--config`, so `roboloom run`,
     `roboloom run rakuda2` and `roboloom commission follower` all parse."""
@@ -148,7 +172,8 @@ def _with_config(argv: list[str]) -> list[str]:
     if (
         command in ONLY_CONFIG
         or (command == "session" and word not in SESSION_OPERATIONS)
-        or (command == "label" and not word.isdigit())  # before the episode number
+        or (command == "label" and not _starts_with_episode(rest))
+        or (command == "delete-episodes" and not word.isdigit())
         or is_configuration(word)
     ):
         return [command, "--config", word, *rest[1:]]
@@ -495,6 +520,22 @@ def main(argv: list[str] | None = None) -> None:
     offline.add_argument(
         "--out", metavar="DIR", help="write rows.parquet, one row per action, here"
     )
+    cut = sub.add_parser(
+        "delete-episodes",
+        parents=[configured, devices],
+        help="copy a dataset without some of its episodes, with the verdicts, notes and "
+        "policy records of the others; names a robot (its dataset, with --with/--without "
+        "as recorded) or a dataset directory, which is not changed",
+    )
+    cut.add_argument(
+        "episodes", nargs="+", type=int, help="the episodes' indices in the dataset"
+    )
+    cut.add_argument(
+        "--output", required=True, metavar="DIR", help="the new dataset's directory"
+    )
+    cut.add_argument(
+        "--reason", metavar="TEXT", help="kept in the new dataset's meta/roboloom.json"
+    )
     sess = sub.add_parser(
         "session", parents=[configured], help="send one command to a running `run`"
     )
@@ -503,7 +544,8 @@ def main(argv: list[str] | None = None) -> None:
         "task",
         nargs="?",
         default="",
-        help="start: the task; home: the pose name; save: the episode's verdict (success or failure)",
+        help="start: the task; home: the pose name; save: the episode's verdict "
+        "(success or failure) and fields, quoted as one word: 'failure cause=slip'",
     )
     sess.add_argument(
         "changes",
@@ -515,13 +557,41 @@ def main(argv: list[str] | None = None) -> None:
     lab = sub.add_parser(
         "label",
         parents=[configured, devices],
-        help="give a saved episode its verdict (an evaluation's success or failure); "
-        "names a robot (its dataset, with --with/--without as recorded) or a dataset "
-        "directory",
+        help="give a saved episode its verdict (an evaluation's success or failure), a "
+        "note or named values; names a robot (its dataset, with --with/--without as "
+        "recorded) or a dataset directory",
     )
-    lab.add_argument("episode", type=int, help="the episode's index in the dataset")
-    lab.add_argument("verdict", choices=LABELS)
+    lab.add_argument(
+        "episode",
+        type=_episode,
+        help="the episode's index in the dataset, or `last` for its newest one",
+    )
+    lab.add_argument("verdict", nargs="?", choices=LABELS)
     lab.add_argument("--note", help="free text kept with the verdict")
+    lab.add_argument(
+        "--field",
+        action="append",
+        metavar="NAME=VALUE",
+        help="a named value kept with the episode, e.g. cause=slip (NAME= removes "
+        "it); may be repeated",
+    )
+    counted = sub.add_parser(
+        "results",
+        parents=[configured, devices],
+        help="how the runs of an evaluation went: every episode, and the successes by "
+        "task, policy and field (reads the dataset's metadata only); names a robot (its "
+        "dataset, with --with/--without as recorded) or a dataset directory",
+    )
+    counted.add_argument(
+        "--by",
+        nargs="+",
+        action="extend",
+        metavar="NAME",
+        help="count by these: task, policy or the name of a field (default: all of them)",
+    )
+    counted.add_argument(
+        "--csv", metavar="PATH", help="also write one line per run to this file"
+    )
     serve = sub.add_parser(
         "serve-policy",
         help="serve a policy to a policy node with backend: server (--from its YAML)",
@@ -543,9 +613,16 @@ def main(argv: list[str] | None = None) -> None:
     skills.add_argument(
         "--force", action="store_true", help="replace a copy that differs"
     )
-    args = parser.parse_args(_with_config(list(sys.argv[1:] if argv is None else argv)))
-    if args.command == "session" and args.operation != "load_policy" and args.changes:
-        parser.error(f"unrecognized arguments: {' '.join(args.changes)}")
+    args, rest = parser.parse_known_args(
+        _with_config(list(sys.argv[1:] if argv is None else argv))
+    )
+    if args.command == "label" and args.verdict is None and rest and rest[0] in LABELS:
+        # Python 3.12.3 leaves an optional word that follows an option (`3 --note x success`)
+        args.verdict = rest.pop(0)
+    if args.command == "session" and args.operation != "load_policy":
+        rest = [*args.changes, *rest]
+    if rest:
+        parser.error(f"unrecognized arguments: {' '.join(rest)}")
     try:
         _run_settings(args)
         _dispatch(args)
@@ -830,14 +907,47 @@ def _dispatch(args: argparse.Namespace) -> None:
 
         target = _dataset_root(args)
         try:
-            record = episodes.label(target, args.episode, args.verdict, args.note)
+            fields = dict(episodes.parse_field(text) for text in args.field or ())
+            if args.episode == LAST:
+                args.episode = episodes.last(target)
+                known = episodes.read(target).get(args.episode, {})
+                print(
+                    f"last: dataset episode {args.episode}"
+                    + (
+                        f", {known['task']!r}, saved {known['saved']}"
+                        if "saved" in known
+                        else " (no record)"
+                    )
+                )
+            record = episodes.label(
+                target, args.episode, args.verdict, args.note, fields
+            )
         except ValueError as exc:
             raise ConfigError(str(exc)) from exc
+        named = episodes.describe_fields(record.get("fields") or {})
         print(
-            f"episode {args.episode} of {target}: {record['label']}"
+            f"episode {args.episode} of {target}: {record['label'] or 'not labelled'}"
             + (f" ({record['note']})" if record.get("note") else "")
+            + (f", {named}" if named else "")
         )
         print(episodes.summary(target, episodes.total(target)))
+        return
+    if args.command == "results":
+        from .recording import results
+
+        target = _dataset_root(args)
+        try:
+            rows = results.table(target)
+            text = results.describe(rows, args.by)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
+        print(f"dataset: {target}\n{text}")
+        if args.csv:
+            try:
+                results.write_csv(rows, args.csv)
+            except OSError as exc:
+                raise ConfigError(f"cannot write {args.csv}: {exc.strerror}") from exc
+            print(f"wrote {args.csv}")
         return
     if args.command == "check-dataset":
         from .recording.check import check_dataset
@@ -847,6 +957,26 @@ def _dispatch(args: argparse.Namespace) -> None:
         print(checked.describe())
         if not checked.ok:
             raise SystemExit(1)
+        return
+    if args.command == "delete-episodes":
+        from .recording import edit, episodes
+
+        target = _dataset_root(args)
+        try:
+            kept = edit.renumber(episodes.total(target), args.episodes)
+            made = edit.delete_episodes(target, args.episodes, args.output, args.reason)
+        except (ValueError, OSError) as exc:
+            raise ConfigError(str(exc)) from exc
+        print(made.describe())
+        print(f"renumbered: {edit.describe_renumbering(kept)}")
+        # `mv` onto a directory (kept from an earlier deletion) would move into it
+        names = (f"{target}.before{n}" for n in ("", *range(2, 1000)))
+        aside = next(name for name in names if not os.path.lexists(name))
+        old, new = shlex.quote(str(target)), shlex.quote(args.output)
+        print(
+            f"{target} is unchanged. To go on recording into the new dataset, give it "
+            f"that name:\n  mv {old} {shlex.quote(aside)} && mv {new} {old}"
+        )
         return
     if args.command == "validate":
         cfg = _load(args)
@@ -1029,6 +1159,9 @@ def _start(
         from .runtime.session import steps_timeout
 
         plan = replace(plan, seconds=steps_timeout(cfg, steps))
+    # a task names an `infer` run and keeps it; without one nothing is saved
+    saves = plan.mode != "infer" or bool(plan.task.strip())
+    task = plan.task if saves else "inference"
     if live:
         from .ui.app import run_backend
         from .ui.backend import RecordingPlan, SessionBackend
@@ -1036,10 +1169,10 @@ def _start(
         recording = None
         if plan.mode in ("record", "infer"):
             recording = RecordingPlan(
-                plan.task or "inference",
+                task,
                 plan.seconds,
                 plan.episodes,
-                save=plan.mode == "record" or bool(plan.task),
+                save=saves,
                 home=home,
                 steps=steps,
                 confirm=plan.confirm,
@@ -1103,16 +1236,16 @@ def _start(
                     else ""
                 )
                 print(f"policy: {target}{arguments}", flush=True)
-            # a task names the run and keeps it; without one nothing is saved
             record(
                 session,
-                plan.task or "inference",
+                task,
                 plan.seconds,
                 plan.episodes,
-                keep=lambda _: bool(plan.task),
+                keep=lambda _: saves,
                 home=home,
                 steps=steps,
                 confirm=plan.confirm,
+                saves=saves,
             )
         else:
             _plain_loop(session)
@@ -1182,7 +1315,7 @@ def _plain_loop(session: Session) -> None:
 
     usages = {
         "start": "<task>",
-        "save": "[success|failure]",
+        "save": "[success|failure] [name=value ...]",
         "home": "[pose]",
         "load_policy": USAGE,
     }
@@ -1233,9 +1366,13 @@ def _plain_loop(session: Session) -> None:
                     print(f"error: {exc}", flush=True)
                 else:
                     print(f"recording '{task}'", flush=True)
+            elif command == "save" and "error" in request:
+                print(f"save failed: {request['error']}", flush=True)
             elif command == "save":
                 extra = {
-                    key: request[key] for key in ("label", "note") if key in request
+                    key: request[key]
+                    for key in ("label", "note", "fields")
+                    if key in request
                 }
                 ident = session._send_save(**extra)
             elif command == "load_policy":

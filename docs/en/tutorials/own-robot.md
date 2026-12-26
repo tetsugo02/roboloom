@@ -60,7 +60,7 @@ uv run roboloom infer lab_arm --mock --seconds 5 --plain --task hold
 uv run roboloom check-dataset lab_arm --mock
 ```
 
-- The first line saves nothing (`discarded 'inference'`). The second saves, because it has `--task`.
+- The first line saves nothing: it starts with `episodes are not saved: ...` and ends with `discarded 'inference'`. The second saves, because it has `--task`.
 - Check `episodes: 1` and `problems: none` with `check-dataset`.
 
 ## 4. Connect the hardware

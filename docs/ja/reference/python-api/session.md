@@ -130,8 +130,9 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 
 | 呼び出し・項目 | 動作 |
 | --- | --- |
-| `save(timeout=300, *, label=None, note=None, wait=None)` | `wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
+| `save(timeout=300, *, label=None, note=None, wait=None, fields=None)` | `label`・`note`・`fields` は [episodeごとの記録](../../policy/evaluation.md#labels-python) に残る．`wait=None` は `background_save` に従う．`wait=True` はこのepisodeの確定した保存結果を待つ．`background_save: false` では常に書き込み完了を待つ． |
 | `EpisodeResult.pending` | background保存では既定の `save()` と，保持するepisodeに対する `record()` が `pending=True`，`saved=False`，`index=None` の結果を返す．保存済みepisodeの番号は確定した結果から取得する． |
+| `discard(*, aborted=None, fields=None)` | 途中のepisodeを破棄します．`aborted={"ended": "fault", "node": "...", "reason": "..."}` を渡すと，途中で終わった回として，結果を `fields` とともに [途中で終わった回](../../data/recording.md#aborted-runs) に残します．`record` は自動で渡します．保存できない値なら，結果を残さずepisodeを破棄してから `ValueError` を上げます．<span class="status status--mock">模擬のみ</span> |
 | `wait_saves(timeout=None) -> list[EpisodeResult]` | このSessionで保存待ちに入れたepisodeの結果を，未回収の完了分も含めて受け付け順に集める．対象の保存がすべて終わってから，失敗があれば `SessionError` を上げる．`report["results"]` に成功分，`report["failures"]` に失敗分が入る．background保存の失敗報告では，`error` に全文，`cause` に例外の型とmessage，`kept` に保持したspoolのpathが入る．timeoutは `SessionError` になり，結果は後から取得できる． |
 | `pending_saves` | 保存中と保存待ちを合わせたrecorderの最新報告値． |
 | `save_failures` | Sessionが読み取った保存失敗messageのコピー．以前の実行から残ったepisodeの再保存失敗も含む．`wait_saves()` や `close()` の後も確認できる．<span class="status status--mock">模擬のみ</span> |
@@ -144,7 +145,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
   - `failed_nodes() -> list[str]` は `dora.log` の改行まで揃った行から，異常終了した node ID を発生順に重複なく返します．追記した byte を読み，log が短くなったときや置き換わったときは先頭から読みます． <span class="status status--mock">模擬のみ</span>
 - commandが拒否されたとき（leader が揃っていないなど）は，`SessionError` になります．
   - `start` は，記録中，`save`・`discard` を待つ停止中，同期保存中，または[記録開始の条件](../../data/recording.md#recorder-start-checks)を満たさないときに拒否されます．recorderが受けられなかった `start` がfollowerと方策に届いた場合は，それらも止めます．
-- `record` は，controllerが失敗した場合，followerがFAULT・ESTOPになった場合，または現在のepisodeで方策が途中停止した場合に，episodeを破棄して `EpisodeFailed`（`SessionError` の一種）を上げます．recorderが開始を受け付けた後の方策による開始拒否も検出します．teleopによる介入中はepisodeが続きます．<span class="status status--mock">Mock only</span>
+- `record` は，controllerが失敗した場合，followerがFAULT・ESTOPになった場合，または現在のepisodeで方策が途中停止した場合に，episodeを破棄して `EpisodeFailed`（`SessionError` の一種）を上げます．recorderが開始を受け付けた後の方策による開始拒否も検出します．teleopによる介入中はepisodeが続きます．`EpisodeFailed.ended` と `.node` に，終わった理由とnodeが入ります（[途中で終わった回](../../data/recording.md#aborted-runs) と同じ値）．<span class="status status--mock">Mock only</span>
 - node が異常終了しても dataflow が稼働中なら，`send()` で `stop`・`discard`・`save`・`release`・`quit` を送れます．`stop`・`discard`・`save` には稼働中の recorder が必要です．`send()` で送るほかの command は，node 名，log の path，直近の error 行を含む `SessionError` になります．`send()` が返した ID をそのまま `wait_report()` に渡すと，応答待ちにも同じ障害時の条件を適用します．`estop()` は FIFO に直接送ります． <span class="status status--mock">模擬のみ</span>
 - `record()` の途中で node が異常終了すると，recorder が稼働中なら episode を破棄し，`SessionError` を上げます．`close()` では未処理の episode を破棄し，指定に従って release と quit を送れます． <span class="status status--mock">模擬のみ</span>
 - `Session.launch` を呼んだprocessが終わると，どう終わった場合でも（強制終了，例外，端末を閉じた），dataflowは記録中のepisodeを破棄し，followerを保持させて終わります．`close()` を呼ばずに放置しても，robotが方策で動き続けることはありません．`multiprocessing` などで作った子processが残っている間は，終わったと見なされません．
@@ -201,7 +202,7 @@ CLIでの指定は [CLI のsensor選択](../cli.md#sensor-selection) に，規�
   - 模擬
   - sensorの少ない簡単な機体
 - 動かせるfollowerは1台です．followerが複数ある設定は `Session` で動かします．
-- `save_episode()` は常に同期保存します．dataflow用のrecorder YAMLでbackground保存が有効な場合も同じです．
+- `save_episode(label=None, note=None, fields=None)` は常に同期保存します．dataflow用のrecorder YAMLでbackground保存が有効な場合も同じです．
 - 方策を `step(policy=...)` に直接渡せます．
   - ただし，方策やsensorが遅いと，制御の周期も遅れます．
 - 実機の Rakuda-2 は，`Session` で動かします．

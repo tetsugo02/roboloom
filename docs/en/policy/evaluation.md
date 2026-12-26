@@ -9,24 +9,85 @@ Runs saved with `roboloom infer --task <text>` (`record` in Python) go into the 
 ```bash
 uv run roboloom infer --seconds 30 --episodes 10 --confirm --task "pick up the cup"
 uv run roboloom label --with policy 3 failure --note "missed the grasp"   # afterwards, for episode 3
+uv run roboloom label --with policy last success                           # the newest saved episode
 uv run roboloom check-dataset --with policy                                # labels: 7 success, 3 failure, ...
 ```
 
 - With `--confirm`, type `save success` or `save failure` in the operator screen's input or at the `--plain` prompt. Use `save` to keep an episode without a verdict or `discard` to repeat its episode number. <span class="status status--mock">Mock only</span>
 - For episodes collected with `roboloom run`, type the same save commands in the operator screen or send `roboloom session save success` from another terminal. In Python, use `record(..., label=...)` or `save(label=...)`.
-- To set or change a verdict afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). `roboloom check-dataset` counts the verdicts ([CLI](../reference/cli.md#check-dataset)).
+- To set or change a verdict afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). `<episode>` is the index in the dataset: the screens and the log give it as `dataset episode 42`, next to the number in this run (`episode 3/10`). `last` is the newest saved episode <span class="status status--mock">Mock only</span>. `roboloom check-dataset` counts the verdicts of the whole dataset ([CLI](../reference/cli.md#check-dataset)), `roboloom results` those of each task, policy and condition ([Counting the results](#results)).
 - The record also holds what the policy reported for the run (inference time `infer_max_ms`, the steps asynchronous inference dropped as late `dropped`, its error) and the recorder's metrics. The keys are listed in [Episode records](../data/recording.md#episode-records).
 - Each saved policy episode includes its loaded factory and kwargs or server settings under `controllers.<controller>.policy`. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
-- A run in which the policy failed is not saved, so it has no record.
+- A run that ended early (ESTOP, FAULT, a failed policy) is not saved. Its outcome goes into another file, `meta/roboloom_aborted.jsonl`, and `roboloom check-dataset` prints their number on a line of its own: without them, a policy that often has to be stopped looks better than it is. <span class="status status--mock">Mock only</span> [Runs that ended early](../data/recording.md#aborted-runs)
 - LeRobot does not read this file; training is unaffected.
+
+### Conditions and causes { #fields }
+
+<span class="status status--mock">Mock only</span> Named values, such as the object, its start position or the kind of failure, can be kept with each episode as `fields`.
+
+```bash
+uv run roboloom label --with policy 3 failure --field object=cup --field cause=slip
+uv run roboloom label --with policy 3 --field cause=drop    # changes one field; the verdict stays
+uv run roboloom label --with policy 3 --field cause=        # removes it
+```
+
+| Where | How |
+| --- | --- |
+| Operator screen, `--plain`, `--confirm` prompt | `save failure cause=slip object="red cup"` |
+| Another terminal | `roboloom session save 'failure cause=slip'` |
+| Python | `record(..., fields=...)`, `save(fields=...)` ([From Python](#labels-python)) |
+| Afterwards | `roboloom label ... --field name=value` ([CLI](../reference/cli.md#label)) |
+
+- A name has at most 64 characters and no `=`. A value is text, a finite number or `true` / `false`. Typed values are text. All fields of an episode together take at most 2048 bytes as JSON.
+- Anything else is refused before the episode is saved, and the episode stays there to save again.
+
+### Counting the results { #results }
+
+<span class="status status--mock">Mock only</span> `roboloom results` lists every run and counts the successes by task, policy and field ([CLI](../reference/cli.md#results)). It reads the dataset's metadata only.
+
+```bash
+uv run roboloom results --with policy                       # by task, policy and every field
+uv run roboloom results --with policy --by policy object    # by these only
+uv run roboloom results --with policy --csv results.csv     # also one line per run
+```
+
+```text
+dataset: .roboloom/rakuda2/datasets/rakuda2-eval
+episode  result      frames  policy  task             fields      note
+      0  success        571  A       pick up the cup  object=cup
+      1  failure        448  A       pick up the cup  object=mug  missed the grasp
+      2  success        393  B       pick up the cup  object=cup
+      3  unlabelled     451  B       pick up the cup  object=mug
+      -  aborted        132  B       pick up the cup  object=mug  estop: follower is ESTOP
+
+policies:
+  A  my_lab.policies:load  checkpoint=outputs/act/050000
+  B  my_lab.policies:load  checkpoint=outputs/act/100000
+
+all runs: success 2/3 (67%), 2/4 (50%) counting 1 aborted, 1 unlabelled
+
+by policy:
+  A  success 1/2 (50%)
+  B  success 1/1 (100%), 1/2 (50%) counting 1 aborted, 1 unlabelled
+
+by object:
+  cup  success 2/2 (100%)
+  mug  success 0/1 (0%), 0/2 (0%) counting 1 aborted, 1 unlabelled
+```
+
+- A rate always stands next to its number of runs. When runs [ended early](../data/recording.md#aborted-runs), it is given twice: among the labelled episodes, and with the aborted runs counted as not successful. Unlabelled episodes are in neither.
+- Policies are told apart by their factory and `kwargs`, and named A, B, ... below the table with the arguments that differ. A policy server is told by its address and what its policy's `describe()` returns. A checkpoint overwritten under the same path counts as the same policy.
+- `unknown` is a policy whose [metadata](run.md#policy-metadata) was not recorded (by an earlier version, for example). Episodes recorded by teleoperation have no policy.
+- A field's value is compared as text: `3` from Python and `3` typed are one group. A group `not given` holds the runs without the field.
 
 ### From Python { #labels-python }
 
 - `record(..., label="success")` and `save(label="failure", note="...")` save the episode with a verdict (`success` or `failure`) and a note.
   - `record` also takes a function as `label`: it receives the stopped episode (`result`) and returns the verdict. Returning `None` saves without one.
   - Any other string raises `ValueError` before anything is saved.
+- `fields` takes a mapping of names to values in `record` and `save`, for example `fields={"object": "cup", "distance_cm": 5}`. In `record` it may also be a function of the stopped episode that returns one. The values are checked before the robot moves; those of a function after the stop, and a wrong one discards the episode. <span class="status status--mock">Mock only</span>
 - The recorder writes the [episode record](../data/recording.md#episode-records) with or without a verdict after the dataset write. With [background saving](../data/recording.md#background-saving) <span class="status status--mock">Mock only</span>, call `wait_saves()` before reading the records, or use `save(wait=True)` for one episode.
-- To set or change a verdict afterwards, `roboloom.recording.episodes.label(...)` works too ([Python API: recording](../reference/python-api/recording.md)).
+- To set or change a verdict or fields afterwards, `roboloom.recording.episodes.label(...)` works too ([Python API: recording](../reference/python-api/recording.md)).
 
 ```python
 from roboloom.recording import episodes
@@ -41,6 +102,17 @@ s.wait_saves()
 records = episodes.read(s.cfg.output)
 print(episodes.summary(s.cfg.output, s.episodes))
 # labels: 7 success, 3 failure, 0 not labelled (70% of the labelled)
+```
+
+`roboloom.recording.results` holds the functions behind `roboloom results` ([Python API: recording](../reference/python-api/recording.md#results)).
+
+```python
+from roboloom.recording import results
+
+rows = results.table(".roboloom/rakuda2/datasets/rakuda2-eval")
+for group in results.tally(rows, "policy"):
+    print(group.policy_kwargs, group.describe())
+results.write_csv(rows, "results.csv")
 ```
 
 ## Checking a policy on a recording <span class="status status--mock">Mock only</span> { #check-policy }

@@ -119,18 +119,45 @@ streaming_encoding: false
   `meta/roboloom_episodes.jsonl`: `episode`,
   `saved`, `task`, `frames`, `metrics`, `controllers` (each controller's status when
   `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`), `label` (`success` /
-  `failure` / null) and `note`. Set the verdict when saving (`save(label=...)`,
+  `failure` / null), `note` and `fields`. Set the verdict when saving (`save(label=...)`,
   `record(..., label=...)`, typed `save success`) or afterwards with
-  `roboloom label [robot] <episode> success|failure` (appends a line; later lines win).
+  `roboloom label [robot] <episode|last> success|failure` (appends a line; later lines win;
+  in Python `episodes.label(root, episodes.last(root), "success")`).
   Read it with `roboloom.recording.episodes.read(root)`; LeRobot ignores the file.
+- `fields` (Mock only) are named values such as the object or the cause of a failure:
+  `save(fields={"object": "cup", "distance_cm": 5})`, `record(..., fields=...)`, typed
+  `save failure cause=slip object="red cup"`, or afterwards
+  `roboloom label [robot] 3 --field cause=slip` (`cause=` removes it). Values are text,
+  finite numbers or booleans; typed ones are text. Names have no `=` and at most 64
+  characters, all fields together at most 2048 bytes as JSON; anything else is refused
+  before saving. The key is absent when no field was given. An annotation line always
+  holds the complete verdict, note and fields.
+- A run that ended early (ESTOP, FAULT, a failed policy, controller or node, Ctrl-C) is
+  discarded, and its outcome is appended to **another file**, `meta/roboloom_aborted.jsonl`
+  (Mock only): `aborted` (when), `ended` (`estop` / `fault` / `policy` / `controller` /
+  `node` / `interrupt`), `node`, `reason`, `task`, `frames`, `controllers` and `fields`. It
+  has no `episode`: the run has no index in the dataset. `roboloom record`, `infer` with a
+  task and `Session.record` write it. An episode the operator discards or `keep` rejects,
+  quitting, an error of `on_tick` and a policy that refused the start (raised before its
+  first action) write nothing. Not covered: episodes of `roboloom
+  run`, a recorder or dataflow that died, an episode lost while saving. Read it with
+  `roboloom.recording.episodes.read_aborted(root)`, and give its count next to a success
+  rate.
 - `controllers.<controller>.policy` contains the effective local factory, kwargs and
   their sources, existing argument paths with sizes and modification times, and any
   optional `describe()` output or error. A remote policy records the server settings
   and description when available. File metadata is bounded and does not hash contents
   (Mock only).
 - `roboloom check-dataset [robot|dataset dir]` reads a dataset only and lists what is
-  broken (exit code 1), the share of rows whose `valid` is 0 and the count of verdicts. Run it before training
-  and after a crash. **Do not repair a dataset by editing its files.**
+  broken (exit code 1), the share of rows whose `valid` is 0 and the counts of verdicts and
+  of runs that ended early. Run it before training and after a crash. **Do not repair a dataset by editing its files.**
+- To delete episodes, use `roboloom delete-episodes [robot|dataset dir] 2 5 --output DIR
+  --reason "..."` (Mock only), not `lerobot-edit-dataset`: LeRobot's tool loses the verdicts,
+  notes and policy records. It writes a new dataset and leaves the source as it is; the kept
+  episodes are numbered from 0 again, so tables and logs that name episodes by index are out
+  of date (it prints old -> new). `meta/roboloom.json` gets an `edited` entry. In Python:
+  `roboloom.recording.edit.delete_episodes(source, [2, 5], output, reason=None)`. Do not swap
+  the directories or remove the old one without asking the user.
 
 ## Training
 

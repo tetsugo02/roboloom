@@ -622,6 +622,8 @@ class OperatorApp(App[str]):
             parts = [notice.phase] if notice.phase.upper() != label else []
         state_line = _line()
         state_line.append(label, style="bold")
+        if not notice.saves and state in ("hold", "recording", "complete"):
+            state_line.append("  NOT SAVED", style=WATCH)
         if parts:
             state_line.append("  " + "  ".join(parts))
         if state == "stopped" and notice.quality:

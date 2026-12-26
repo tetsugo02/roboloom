@@ -46,7 +46,14 @@ from ..core.node_log import with_log
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
 from ..operator import Operator
-from ..recording.episodes import check_label
+from ..recording.episodes import (
+    ENDED,
+    Field,
+    check_aborted,
+    check_fields,
+    check_label,
+    plain_fields,
+)
 from ..recording.metrics import assess
 from ..recording.video import check_video_encoding
 from ..ui.client import SessionClient
@@ -87,17 +94,36 @@ class SessionError(RoboloomError):
 
 
 class _NodeFailed(SessionError):
-    def __init__(self, reason: str, log_path: Path, lines: list[str]):
+    def __init__(self, reason: str, log_path: Path, lines: list[str], node: str = ""):
         message = f"{reason}; log {log_path}"
         if lines:
             message += ":\n  " + "\n  ".join(lines)
         super().__init__(message)
-        self.reason = reason
+        self.reason, self.lines, self.node = reason, lines, node
 
 
 class EpisodeFailed(SessionError):
     """A controller failed, a policy stopped unexpectedly, or a follower latched
-    FAULT or ESTOP. The episode was discarded."""
+    FAULT or ESTOP. The episode was discarded.
+
+    Attributes:
+        ended: What ended the run, as it is recorded in the dataset
+            (`recording.episodes.ENDED`): `"estop"`, `"fault"`, `"policy"`,
+            `"controller"`, `"node"` or `"interrupt"`. Empty when the run does not count
+            (the policy refused the start, or raised before its first action).
+        node: The node it happened at, when one is known.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        report: dict | None = None,
+        *,
+        ended: str = "",
+        node: str = "",
+    ):
+        super().__init__(message, report)
+        self.ended, self.node = ended, node
 
 
 class QueuedSaveError(SessionError):
@@ -135,6 +161,7 @@ class EpisodeResult:
         warnings: The quality limits (`quality:` of the recorder YAML) it exceeded.
         label: The verdict supplied with the episode, `"success"` or `"failure"`, else None.
         pending: The episode is queued. While pending, saved is False and index is None.
+        fields: The named values saved with the episode (`save`), {} without any.
     """
 
     task: str
@@ -145,6 +172,7 @@ class EpisodeResult:
     warnings: list[str] = field(default_factory=list)  # quality limits exceeded
     label: str | None = None  # the verdict it was saved with: "success" / "failure"
     pending: bool = False
+    fields: dict[str, Field] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -184,6 +212,8 @@ class _CommandId(int):
 Task = str | Callable[[EpisodeInfo], str]
 # the verdict of an episode: fixed, or decided from the stopped episode (None: none)
 Label = str | Callable[[EpisodeResult], str | None] | None
+FieldMap = Mapping[str, Field | None] | None
+Fields = FieldMap | Callable[[EpisodeResult], FieldMap]  # the same for its named values
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 FAILED = ("exited with code", "exited with error")  # dora's node-failure lines
@@ -261,6 +291,39 @@ def steps_timeout(cfg: RobotConfig, steps: int) -> float:
     return steps / min(rates) * 1.5 + 5.0
 
 
+def _policy_end(name: str, fields: Mapping[str, Any]) -> tuple[str, str]:
+    """What ended the run of policy `name` and at which node, from its status. A policy
+    also stops when the operator sends ESTOP or releases the torque, or a follower
+    latches or goes silent."""
+    ended = fields.get("ended")
+    # It never drove: no run to count. A policy first sees where the robot is in its first
+    # `infer`, so that is also where it refuses a start (by raising).
+    if ended == "refused" or (ended == "failed" and fields.get("step") == 0):
+        return "", name
+    if ended in ("estop", "released"):
+        return ("estop" if ended == "estop" else "interrupt"), ""
+    who, _, why = str(fields.get("stopped_by") or "").rpartition(" ")
+    kind = {"ESTOP": "estop", "FAULT": "fault", "silent": "node"}.get(why)
+    return (kind, who) if kind else ("policy", name)
+
+
+def aborted_by(exc: BaseException, estop: bool = False) -> dict[str, str] | None:
+    """What ended a run early, from the exception that ended it and whether the operator
+    sent ESTOP: `aborted` of `Session.discard`. None for what does not count as a run: the
+    operator stopped to repeat it or quit, or the calling script raised."""
+    if isinstance(exc, EpisodeFailed):
+        cause = {"ended": exc.ended, "node": exc.node, "reason": str(exc)}
+        return cause if exc.ended in ENDED else None
+    if isinstance(exc, _NodeFailed):
+        reason = "; ".join([exc.reason, *exc.lines])
+        return {"ended": "node", "node": exc.node, "reason": reason}
+    if isinstance(exc, KeyboardInterrupt):
+        return {"ended": "interrupt", "node": "", "reason": "Ctrl-C"}
+    if estop:
+        return {"ended": "estop", "node": "", "reason": "ESTOP from the operator"}
+    return None
+
+
 def config_env(cfg: RobotConfig) -> dict[str, str]:
     """The choices the nodes need to reload `cfg` from `cfg.path` as the parent loaded
     it (read back by `runtime.node.config_from_env`)."""
@@ -317,6 +380,8 @@ class Session:
     set) and stops the dataflow (`close`). A KeyboardInterrupt ends it with the
     followers holding in ESTOP (`abort`).
     """
+
+    _estop_sent = False  # by `estop`; it stays latched for the rest of the session
 
     def __init__(
         self,
@@ -891,7 +956,8 @@ class Session:
             reason = f"{names} failed: restart required"
         else:
             return
-        raise _NodeFailed(reason, self.log_path, self.node_errors())
+        node = nodes[0] if nodes else ""
+        raise _NodeFailed(reason, self.log_path, self.node_errors(), node)
 
     def _wait_nodes(self, timeout: float) -> None:
         expected = {n["id"] for n in _node_ids(self.cfg)} - {
@@ -963,7 +1029,7 @@ class Session:
     def send(self, command: str, task: str = "", **extra: Any) -> int:
         """Send one command to every node; returns its id (echoed in the reports).
         Pass the returned id to `wait_report` so it knows which command was sent.
-        `extra`: what else the command carries (`save`: label, note)."""
+        `extra`: what else the command carries (`save`: label, note, fields)."""
         self._check_alive(command)
         ident = next(self._ids)
         request = {"id": ident, "command": command, "task": task, **extra}
@@ -998,6 +1064,16 @@ class Session:
         """Return the checked status while recording, or raise if the episode failed."""
         self._check_alive()
         status = self.status()
+        # a latched follower also stops the policy: it is the cause, whoever says so first
+        latched = next(
+            (
+                (fields["mode"].lower(), name)
+                for name in self.cfg.followers
+                if (fields := status.get(name, {}).get("fields", {})).get("mode")
+                in ("FAULT", "ESTOP")
+            ),
+            None,
+        )
         for name, controller in self.cfg.controllers.items():
             fields = status.get(name, {}).get("fields", {})
             if (
@@ -1014,27 +1090,36 @@ class Session:
                     and ended not in ("stopped", "discarded")
                 ):
                     reason = fields.get("stopped_by") or fields.get("error") or ended
+                    by, node = latched or _policy_end(name, fields)
                     raise EpisodeFailed(
                         with_log(
                             f"{name} stopped during the episode: "
                             f"{reason or 'see its log'}",
                             fields,
-                        )
+                        ),
+                        ended=by,
+                        node=node,
                     )
             if fields.get("state") == "failed":
+                policy = isinstance(controller, PolicyController)
+                by, node = latched or ("policy" if policy else "controller", name)
                 raise EpisodeFailed(
                     with_log(
                         f"{name} failed during the episode: "
                         f"{fields.get('error') or 'see its log'}",
                         fields,
-                    )
+                    ),
+                    ended=by,
+                    node=node,
                 )
         for name in self.cfg.followers:
             fields = status.get(name, {}).get("fields", {})
             if fields.get("mode") in ("FAULT", "ESTOP"):
                 raise EpisodeFailed(
                     f"{name} is {fields['mode']}"
-                    + (f" ({fields['reason']})" if fields.get("reason") else "")
+                    + (f" ({fields['reason']})" if fields.get("reason") else ""),
+                    ended=fields["mode"].lower(),
+                    node=name,
                 )
         return status
 
@@ -1084,7 +1169,7 @@ class Session:
             warnings=assess(metrics, self.cfg.quality),
         )
 
-    def _send_save(self, **extra: str) -> int:
+    def _send_save(self, **extra: Any) -> int:
         """Send a save command and register its ticket before a poll can read it."""
         with self._lock:
             ident = self.send("save", **extra)
@@ -1100,6 +1185,7 @@ class Session:
         label: str | None = None,
         note: str | None = None,
         wait: bool | None = None,
+        fields: FieldMap = None,
     ) -> EpisodeResult:
         """Accept a stopped episode for saving. With background saving, return once queued
         by default. Use `wait=True` for this episode's final result, or `wait_saves()`
@@ -1108,14 +1194,18 @@ class Session:
         `label` ("success" or "failure") and `note` are the verdict of an evaluation
         episode. They go into the dataset's `meta/roboloom_episodes.jsonl` with the
         task, the metrics and what the controllers reported; `roboloom label` sets
-        the verdict afterwards."""
+        the verdict afterwards. `fields` are named values kept with them, such as
+        `{"object": "cup", "cause": "slip"}`: text, finite numbers or booleans."""
         task = self._episode or ""
-        extra: dict[str, str] = {}
+        extra: dict[str, object] = {}
         verdict = check_label(label)  # a mistyped one: before anything is sent
+        check_fields(fields)
         if verdict:
             extra["label"] = verdict
         if note:
             extra["note"] = note
+        if fields:
+            extra["fields"] = plain_fields(fields)
         background = self.cfg.recorder.get("background_save", True)
         deadline = time.monotonic() + timeout
         ident = self._send_save(**extra)
@@ -1144,6 +1234,7 @@ class Session:
                 warnings=assess(metrics, self.cfg.quality),
                 label=report.get("label"),
                 pending=True,
+                fields=report.get("fields") or {},
             )
         self._recorded.append(task)
         self._saved = int(report.get("episodes", 0))
@@ -1161,11 +1252,12 @@ class Session:
             metrics,
             assess(metrics, self.cfg.quality),
             report.get("label"),
+            fields=report.get("fields") or {},
         )
 
     def _quality_notes(self, result: EpisodeResult) -> None:
         for warning in result.warnings:
-            self.note(f"episode {result.index} quality: {warning}", "warn")
+            self.note(f"dataset episode {result.index} quality: {warning}", "warn")
 
     def wait_saves(self, timeout: float | None = None) -> list[EpisodeResult]:
         """Collect queued saves in submission order. Report failures after all finish."""
@@ -1211,9 +1303,29 @@ class Session:
             )
         return results
 
-    def discard(self) -> None:
-        """Stop the robot and drop the episode in progress."""
-        self.wait_report(self.send("discard"))
+    def discard(
+        self, *, aborted: Mapping[str, str] | None = None, fields: FieldMap = None
+    ) -> None:
+        """Stop the robot and drop the episode in progress.
+
+        `aborted` says that the run ended early and counts all the same, e.g.
+        `{"ended": "fault", "node": "follower", "reason": "..."}`: its outcome, without
+        the rows, goes into the dataset's `meta/roboloom_aborted.jsonl`, with `fields`
+        as in `save`. `ended` is `"estop"`, `"fault"`, `"policy"`, `"controller"`,
+        `"node"` or `"interrupt"`. Without `aborted` (an episode to repeat) nothing is
+        recorded. `record` passes it by itself. Raises ValueError for an `aborted` or
+        `fields` that cannot be stored, after the episode was dropped without a record."""
+        extra: dict[str, Any] = {}
+        if aborted:
+            try:
+                extra["aborted"] = check_aborted(aborted)
+                check_fields(fields)
+            except Exception:
+                self.discard()  # the robot must stop all the same
+                raise
+            if fields:
+                extra["fields"] = plain_fields(fields)
+        self.wait_report(self.send("discard", **extra))
         self._episode = None
 
     def _ask_close(self) -> bool:
@@ -1437,6 +1549,7 @@ class Session:
         straight to the FIFO, so it can go out independently of other commands."""
         command = {"id": next(self._ids), "command": "estop", "task": ""}
         self.client.send(json.dumps(command), attempts=3)
+        self._estop_sent = True
 
     def _hold_on_interrupt(self) -> None:
         if self.alive and not self._interrupt_estop_sent:
@@ -1486,6 +1599,8 @@ class Session:
         label: Label = None,
         note: str | None = None,
         steps: int | None = None,
+        fields: Fields = None,
+        saves: bool = True,
     ) -> EpisodeResult:
         """One episode: wait until it may start (leader aligned with the follower, at most
         `ready_timeout` s), start, record for `seconds`, stop, then save it unless `keep`
@@ -1501,22 +1616,42 @@ class Session:
         episode and raises KeyboardInterrupt. A recording error also discards the
         episode. A controller failure, unexpected policy stop, or follower latch
         discards the episode and raises `EpisodeFailed`.
+        A run ended by one of these, a failed node, ESTOP or Ctrl-C is not saved, but its
+        outcome is kept in the dataset's `meta/roboloom_aborted.jsonl`, so that an
+        evaluation can count it. An episode that `keep` rejects, an error raised by
+        `on_tick` and a start the policy refused (it raised before its first action) leave
+        nothing there. `saves=False` (for a `keep` that rejects every episode) keeps no
+        outcome either.
         home=True first moves to the configured default poses. A pose name moves
         each homing pair to that pose before the episode starts.
         `label` is the verdict saved with the episode ("success" / "failure"), or a
         function of the stopped episode returning it (None: no verdict); `note` is
-        free text (`save`).
+        free text (`save`). `fields` are named values saved with the episode, or a
+        function of the stopped episode returning them.
         """
         if not callable(label):
             check_label(label)  # a mistyped verdict: before the robot moves
+        if not callable(fields):
+            check_fields(fields)
         name = task(self.next_info()) if callable(task) else task
         if home:
             self.home(pose=home if isinstance(home, str) else None)
         self.wait_ready(ready_timeout, on_wait=on_wait)
-        discard_on_error = False
+        discard_on_error = running = False
+
+        def drop(exc: BaseException) -> None:
+            """Discard the episode `exc` ended; a run it cut short is counted."""
+            cause = aborted_by(exc, self._estop_sent) if running and saves else None
+            with self._cancellable(None):
+                if cause is None:
+                    self.discard()
+                else:  # a function's fields need a stopped episode
+                    named = None if callable(fields) else fields
+                    self.discard(aborted=cause, fields=named)
+
         try:
             self.start(name)
-            discard_on_error = True
+            discard_on_error = running = True
             end = time.monotonic() + seconds
             while time.monotonic() < end:
                 status = self._check_running()
@@ -1530,6 +1665,7 @@ class Session:
                 time.sleep(min(tick_s, max(0.0, end - time.monotonic())))
             stopped = self.stop()
             self._check_alive()  # a stop reply can outlast a node in the episode
+            running = False
             if keep is not None:
                 # The decision callback owns cleanup for its ordinary errors.
                 discard_on_error = False
@@ -1538,21 +1674,21 @@ class Session:
                     return stopped
                 discard_on_error = True
             verdict = check_label(label(stopped) if callable(label) else label)
+            named = fields(stopped) if callable(fields) else fields
+            check_fields(named)
             discard_on_error = False
+            if named:
+                return self.save(label=verdict, note=note, fields=named)
             return self.save(label=verdict, note=note)
-        except KeyboardInterrupt:
+        except KeyboardInterrupt as exc:
             self._hold_on_interrupt()
             if self.alive and self._episode is not None:
-                with (
-                    self._cancellable(None),
-                    contextlib.suppress(OSError, RoboloomError),
-                ):
-                    self.discard()
+                with contextlib.suppress(OSError, RoboloomError):
+                    drop(exc)
             raise
-        except BaseException:
+        except BaseException as exc:
             if discard_on_error and self.alive:
-                with self._cancellable(None):
-                    self.discard()
+                drop(exc)
             raise
 
 

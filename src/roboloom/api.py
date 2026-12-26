@@ -10,7 +10,7 @@ The dora runner uses the same controller, safety and recorder components.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Self
 
@@ -22,6 +22,7 @@ from .core.source import Reader, Sample, Source
 from .errors import ConfigError
 from .inputs.base import InputDevice, JointInput
 from .recording import ACTION, EpisodeRecorder, action_stream
+from .recording.episodes import Field
 from .robots.base import Follower, JointBus
 from .robots.safety import FollowerSafety, make_command
 from .sensors.audio.base import PcmAudio
@@ -289,11 +290,17 @@ class InProcessSession:
         self.safety.stop()
         self.recorder.stop()
 
-    def save_episode(self, label: str | None = None, note: str | None = None) -> int:
-        """Save the stopped episode; `label` ("success" / "failure") and `note` go
-        into the dataset's record of it (`recording.episodes`)."""
+    def save_episode(
+        self,
+        label: str | None = None,
+        note: str | None = None,
+        fields: Mapping[str, Field | None] | None = None,
+    ) -> int:
+        """Save the stopped episode; `label` ("success" / "failure"), `note` and
+        `fields` (named values) go into the dataset's record of it
+        (`recording.episodes`)."""
         self.last_metrics = self.recorder.metrics()
-        return self.recorder.save(label, note)
+        return self.recorder.save(label, note, fields=fields)
 
     def discard_episode(self) -> None:
         """Stop the follower and drop the episode in progress."""

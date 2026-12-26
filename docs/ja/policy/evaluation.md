@@ -9,24 +9,85 @@
 ```bash
 uv run roboloom infer --seconds 30 --episodes 10 --confirm --task "pick up the cup"
 uv run roboloom label --with policy 3 failure --note "つかみ損ねた"   # あとから，episode 3に
+uv run roboloom label --with policy last success                       # いちばん新しい保存済みのepisodeに
 uv run roboloom check-dataset --with policy                            # labels: 7 success, 3 failure, ...
 ```
 
 - `--confirm` を指定した場合，操作画面の入力欄か `--plain` のpromptで `save success`・`save failure` を入力すると成否を付けて保存できます．`save` なら成否なしで保存し，`discard` なら同じepisode番号でやり直します． <span class="status status--mock">模擬のみ</span>
 - `roboloom run` で記録したepisodeは，操作画面で同じsave commandを入力するか，別端末から `roboloom session save success` を送れます．Pythonでは `record(..., label=...)`・`save(label=...)` を使います．
-- あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．`roboloom check-dataset` が成否の数を表示します（[CLI](../reference/cli.md#check-dataset)）．
+- あとから付ける・付け直すときは `roboloom label [robot] <episode> success|failure` を使います（[CLI](../reference/cli.md#label)）．`<episode>` はdatasetでの番号です．画面とlogには，今回の実行での番号（`episode 3/10`）と並べて `dataset episode 42` と出ます．`last` は，いちばん新しい保存済みのepisodeを指します <span class="status status--mock">模擬のみ</span>．`roboloom check-dataset` はdataset全体の成否の数を（[CLI](../reference/cli.md#check-dataset)），`roboloom results` はtask，方策，条件ごとの数を表示します（[成績を数える](#results)）．
 - 記録には，その回の方策の状態（推論時間 `infer_max_ms`，非同期の推論で遅れて捨てた手数 `dropped`，error）と，recorderの指標も入ります．項目は [episodeごとの記録](../data/recording.md#episode-records) にあります．
 - 保存した方策episodeの `controllers.<controller>.policy` に，読み込んだfactoryとkwargs，またはserverの接続設定が入ります．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
-- 途中で方策が失敗した回は保存されないので，記録にも入りません．
+- 途中で終わった回（ESTOP，FAULT，方策の失敗）は保存されません．結果は別のfile `meta/roboloom_aborted.jsonl` に残り，`roboloom check-dataset` が件数を別の行に出します．これを数えないと，途中で止める回の多い方策ほど成績がよく見えます．<span class="status status--mock">模擬のみ</span> [途中で終わった回](../data/recording.md#aborted-runs)
 - このfileをLeRobotは読みません．学習には影響しません．
+
+### 条件と失敗の種類 { #fields }
+
+<span class="status status--mock">模擬のみ</span> 物体，初期位置，失敗の種類などを，名前と値の組（`fields`）としてepisodeごとに残せます．
+
+```bash
+uv run roboloom label --with policy 3 failure --field object=cup --field cause=slip
+uv run roboloom label --with policy 3 --field cause=drop    # 1項目だけ直す．成否はそのまま
+uv run roboloom label --with policy 3 --field cause=        # 消す
+```
+
+| 付ける場所 | 書き方 |
+| --- | --- |
+| 操作画面，`--plain`，`--confirm` のprompt | `save failure cause=slip object="red cup"` |
+| 別の端末 | `roboloom session save 'failure cause=slip'` |
+| Python | `record(..., fields=...)`，`save(fields=...)`（[Pythonから](#labels-python)） |
+| あとから | `roboloom label ... --field name=value`（[CLI](../reference/cli.md#label)） |
+
+- 名前は64文字以内で，`=` を含められません．値は文字列，有限の数，`true`・`false` のどれかです．入力した値は文字列として残ります．1 episodeの項目は，JSONにして全部で2048 byteまでです．
+- それ以外は保存の前に拒否します．episodeは残るので，直して保存できます．
+
+### 成績を数える { #results }
+
+<span class="status status--mock">模擬のみ</span> `roboloom results` は，回ごとの表を出し，成功数をtask，方策，項目ごとに数えます（[CLI](../reference/cli.md#results)）．datasetのmetadataだけを読みます．
+
+```bash
+uv run roboloom results --with policy                       # task，方策，すべての項目ごと
+uv run roboloom results --with policy --by policy object    # 指定したものだけ
+uv run roboloom results --with policy --csv results.csv     # 1回1行の表もfileに書く
+```
+
+```text
+dataset: .roboloom/rakuda2/datasets/rakuda2-eval
+episode  result      frames  policy  task             fields      note
+      0  success        571  A       pick up the cup  object=cup
+      1  failure        448  A       pick up the cup  object=mug  missed the grasp
+      2  success        393  B       pick up the cup  object=cup
+      3  unlabelled     451  B       pick up the cup  object=mug
+      -  aborted        132  B       pick up the cup  object=mug  estop: follower is ESTOP
+
+policies:
+  A  my_lab.policies:load  checkpoint=outputs/act/050000
+  B  my_lab.policies:load  checkpoint=outputs/act/100000
+
+all runs: success 2/3 (67%), 2/4 (50%) counting 1 aborted, 1 unlabelled
+
+by policy:
+  A  success 1/2 (50%)
+  B  success 1/1 (100%), 1/2 (50%) counting 1 aborted, 1 unlabelled
+
+by object:
+  cup  success 2/2 (100%)
+  mug  success 0/1 (0%), 0/2 (0%) counting 1 aborted, 1 unlabelled
+```
+
+- 成功率には，必ず回数を並べます．[途中で終わった回](../data/recording.md#aborted-runs) があるときは，成否を付けたepisodeの中での率と，途中で終わった回を成功しなかった回に含めた率の両方を出します．成否のないepisode（unlabelled）は，どちらにも入りません．
+- 方策はfactoryと `kwargs` で見分け，A，B，…と名付けます．表の下に，違いのある引数だけを並べます．方策serverは，addressと，方策の `describe()` が返す内容で見分けます．同じpathのcheckpointを上書きした場合は，同じ方策として数えます．
+- `unknown` は，[metadata](run.md#policy-metadata) が記録されていない方策です（以前の版で記録したものなど）．teleopで記録したepisodeには方策がありません．
+- 項目の値は文字列として比べます．Pythonから渡した `3` と，入力した `3` は同じ組になります．`not given` は，その項目のない回です．
 
 ### Pythonから { #labels-python }
 
 - `record(..., label="success")` と `save(label="failure", note="...")` で，保存するepisodeに成否（`success` か `failure`）とメモを付けられます．
   - `record` の `label` には，停止したepisode（`result`）を受け取って成否を返す関数も渡せます．`None` を返すと成否を付けません．
   - `success`・`failure` 以外の文字列は，保存の前に `ValueError` になります．
+- `record` と `save` の `fields` には，名前と値の組を渡します（例：`fields={"object": "cup", "distance_cm": 5}`）．`record` では，停止したepisodeを受け取って組を返す関数も渡せます．値はrobotが動く前に検査します．関数が返した値は停止のあとに検査し，正しくなければepisodeを破棄します．<span class="status status--mock">模擬のみ</span>
 - recorderはdatasetへの書き込みが終わってから，成否の有無にかかわらず [episodeごとの記録](../data/recording.md#episode-records) を追記します．[background保存](../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> では，記録を読む前に `wait_saves()` を呼ぶか，1 episodeなら `save(wait=True)` で保存完了を待ちます．
-- あとから付ける・付け直すときは，`roboloom.recording.episodes.label(...)` も使えます（[Python API：記録](../reference/python-api/recording.md)）．
+- 成否や `fields` をあとから付ける・付け直すときは，`roboloom.recording.episodes.label(...)` も使えます（[Python API：記録](../reference/python-api/recording.md)）．
 
 ```python
 from roboloom.recording import episodes
@@ -41,6 +102,17 @@ s.wait_saves()
 records = episodes.read(s.cfg.output)
 print(episodes.summary(s.cfg.output, s.episodes))
 # labels: 7 success, 3 failure, 0 not labelled (70% of the labelled)
+```
+
+`roboloom results` の中身の関数は `roboloom.recording.results` にあります（[Python API：記録](../reference/python-api/recording.md#results)）．
+
+```python
+from roboloom.recording import results
+
+rows = results.table(".roboloom/rakuda2/datasets/rakuda2-eval")
+for group in results.tally(rows, "policy"):
+    print(group.policy_kwargs, group.describe())
+results.write_csv(rows, "results.csv")
 ```
 
 ## 記録したepisodeで方策を確かめる <span class="status status--mock">模擬のみ</span> { #check-policy }

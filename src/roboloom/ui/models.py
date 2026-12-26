@@ -20,6 +20,10 @@ OperatorState = Literal[
     "complete",
     "",
 ]
+# said when a run starts whose episodes are discarded (`infer` without a task)
+NOT_SAVED = (
+    "episodes are not saved: give --task (or task: in the experiment) to keep them"
+)
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,7 @@ class Snapshot:
     quality: tuple[str, ...] = ()
     # None when no first move is pending. An empty pose selects configured defaults.
     home_prompt: str | None = None
+    saves: bool = True  # False: the run's episodes are discarded (NOT_SAVED)
 
 
 @dataclass(frozen=True)

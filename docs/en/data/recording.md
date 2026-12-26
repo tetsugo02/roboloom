@@ -6,7 +6,7 @@ How episodes are saved or discarded, and what a saved dataset keeps. The recorde
 
 - An episode begins with `start` and stops with `stop`. A stopped episode is then saved with `save` or dropped with `discard`. `roboloom record` and `Session.record` save it after stopping ([Choosing which episodes to keep](#choosing-episodes)).
 - `save` queues the stopped episode by default in a dora dataflow. With `background_save: false`, it waits for the dataset write to finish. `InProcessSession` always saves synchronously.
-- An episode in which a controller fails (a policy raising, for example) or a follower latches FAULT or ESTOP is discarded.
+- An episode in which a controller fails (a policy raising, for example) or a follower latches FAULT or ESTOP is discarded. Its rows are gone; its outcome is kept in a file of its own ([Runs that ended early](#aborted-runs)).
 - The Python calls are in [Session](../reference/python-api/session.md).
 
 ## Live view (Rerun) { #live-view }
@@ -120,13 +120,15 @@ uv run roboloom run rakuda2 --experiment ./bgsave-screen.yaml
 
 - Align the leader. Record an episode, select Stop and then Save, and check that the recorder row shows `saving 1 queued`. With space in the queue, Start works immediately.
 - With `max_pending_saves` queued, try Start and check for `N episodes are waiting to be saved (max_pending_saves M); wait, then retry start`.
-- Check that `saved episode N '...'` appears in the log after a queued save completes.
+- Check that `saved dataset episode N '...'` appears in the log after a queued save completes.
 - Quit with a queued save and confirm that saving finishes before the screen closes. Check the test dataset after exit.
 - If a save fails, check that the screen reports `episode #<n> '...' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` as an error.
 
 ## Resuming { #resuming }
 
 You can append further episodes to the same dataset. On resume, FPS and feature compatibility are checked. Give an option that changes the recorded features a `dataset`, so it gets a dataset of its own ([Launch options](../reference/configuration/index.md#launch-options)).
+
+A dataset created by an earlier version from a decimal `dataset_fps` has `"fps": 15.0` in `meta/info.json`, and LeRobot cannot save its videos. The recorder refuses to append videos to it and shows the edit to make (`"fps": 15`). A dataset without videos is appended to as before.
 
 ## What happens to a saved episode { #saved-episodes }
 
@@ -143,6 +145,8 @@ You can append further episodes to the same dataset. On resume, FPS and feature 
 
 When a run overrides the policy factory or kwargs, `sessions[].policy` contains the explicit `factory` and/or `kwargs` overrides. The configuration snapshot holds the values from the configuration files. <span class="status status--mock">Mock only</span>
 
+A dataset made with [`roboloom delete-episodes`](check-and-train.md#delete-episodes) has an `edited` list, one entry per deletion: `date`, `removed_episodes` (as the dataset it was made from numbered them), `reason`, `by` (the roboloom version) and `source` (that dataset's directory name). <span class="status status--mock">Mock only</span>
+
 ## Episode records { #episode-records }
 
 After the dataset write succeeds, the recorder attempts to append one line (JSON) to `meta/roboloom_episodes.jsonl`. The dataset commit can survive an interrupted or failed append to this file.
@@ -156,12 +160,42 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `controllers` | What each controller reported when `save` was requested. For a policy: `infer_ms` and `infer_max_ms` (inference time), `dropped` (the steps asynchronous inference dropped as late), `error` (also when a [policy server](../policy/remote.md#restart) was gone at that moment), `hook_errors` and `hook_error` (hooks), `log` (the node's log file, after an error), and so on |
 | `controllers.<controller>.policy` | The loaded policy's factory, kwargs and file metadata, or the policy server's connection settings. Includes the optional `describe` output or `describe_error`. [Recorded policy metadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`, `note` | The evaluation verdict (`success` or `failure`; `null` when none was given) and a note |
+| `fields` | Named values given with the episode, such as `{"object": "cup", "cause": "slip"}` ([Conditions and causes](../policy/evaluation.md#fields)). Absent when none were given <span class="status status--mock">Mock only</span> |
 
 - A verdict is given when saving: `save(label=...)` and `record(..., label=...)` in Python ([Recording an evaluation's verdicts](../policy/evaluation.md#labels)), `save success` or `save failure` in the operator screen's command box or the `--plain` line input, `roboloom session save success` from another terminal.
-- To set or change it afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). It appends a `{"episode", "label", "labelled", "note"}` line; reading merges the lines of an episode, later ones winning. No line is ever rewritten.
+- To set or change it afterwards, use `roboloom label [robot] <episode> success|failure` ([CLI](../reference/cli.md#label)). It also sets the note and `fields`. It appends a line with `episode`, `label`, `labelled` (when), and the `note` and `fields` if there are any. The line holds the complete verdict, note and fields after the change, also when only one of them changed. Reading merges the lines of an episode, later ones winning. No line is ever rewritten.
 - `roboloom check-dataset` counts the verdicts.
-- LeRobot does not read this file; training is unaffected. An episode whose save failed, or that was discarded, has no line.
+- LeRobot does not read this file; training is unaffected. An episode whose save failed, or that was discarded, has no line. [Runs that ended early](#aborted-runs) are in another file.
 - From Python, `roboloom.recording.episodes.read(...)` reads it ([Python API: recording](../reference/python-api/recording.md)). An example that picks the episodes to train on is in [Leaving out bad episodes](check-and-train.md#excluding-episodes).
+
+## Runs that ended early { #aborted-runs }
+
+<span class="status status--mock">Mock only</span> A run cut short by ESTOP, FAULT or a failure is discarded, and its outcome is appended as one line (JSON) to `meta/roboloom_aborted.jsonl`. An evaluation can then count it as a run that did not succeed. The file appears with the first such run.
+
+| Key | Content |
+| --- | --- |
+| `aborted` | When the run was discarded |
+| `ended` | What ended it (next table) |
+| `node`, `reason` | The node it happened at (empty when unknown) and the message, cut to 1024 bytes |
+| `task`, `frames` | The task and the number of rows that were dropped |
+| `controllers` | What each controller reported when the run was discarded, with the same keys as in [Episode records](#episode-records) |
+| `fields` | The values given as `record(..., fields={...})`. Absent when none were given, or when `fields` is a function |
+
+| `ended` | When |
+| --- | --- |
+| `estop` | ESTOP from the operator screen, another terminal or Python, or a follower that latched it |
+| `fault` | A follower latched FAULT |
+| `policy` | The policy raised after its first action, or stopped on its own |
+| `controller` | Another controller failed |
+| `node` | A node exited, or a follower went silent |
+| `interrupt` | Ctrl-C with `--plain` or in Python, or the torque was released during the run |
+
+- `roboloom record`, `roboloom infer` with a task and `Session.record` write it. With your own `start` and `stop`, call `Session.discard(aborted={"ended": "fault", "reason": "..."})`.
+- Not counted: an episode the operator discards or `keep` rejects, quitting, an error raised by `on_tick`, a start the policy refused (by raising before its first action, for example), and ESTOP or Ctrl-C after the run had ended (at the `--confirm` prompt, for example).
+- Nothing can be written when the recorder or the whole dataflow has stopped, or the launching process was killed. Manually started episodes of `roboloom run` and episodes lost while saving are not covered either.
+- A line has no `episode`: the run has no number in the dataset, and the episode numbers and `meta/roboloom_episodes.jsonl` stay as they are. LeRobot does not read the file.
+- `roboloom check-dataset` counts the lines: `aborted: 2 runs ended early and were not saved (1 estop, 1 policy)`. To leave a run out, delete its line.
+- From Python, `roboloom.recording.episodes.read_aborted(...)` returns them ([Python API: recording](../reference/python-api/recording.md)).
 
 ## Choosing which episodes to keep { #choosing-episodes }
 

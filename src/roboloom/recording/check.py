@@ -217,6 +217,9 @@ def check_dataset(root: str | Path, recover: bool = False) -> DatasetReport:
     labels = episodes.summary(root, report.episodes)
     if labels is not None:  # the verdicts of an evaluation (recording.episodes)
         report.summary.append(labels)
+    aborted = episodes.aborted_summary(root)
+    if aborted is not None:
+        report.summary.append(aborted)
 
     # -- what training should know ------------------------------------------------
     for column, count in sorted(invalid.items()):

@@ -538,6 +538,26 @@ async def test_launcher_preserves_explicit_observations(tmp_path, explicit):
 
 
 @pytest.mark.asyncio
+async def test_launcher_says_that_infer_without_a_task_saves_nothing(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump({"repo_id": "local/x", "options": {"policy": {}}}))
+    app = LauncherApp(path, LaunchPlan(mode="infer", seconds=3))
+    async with app.run_test(size=(100, 50)) as pilot:
+        hint = app.query_one("#task-hint", Static)
+        assert hint.display and "not saved" in str(hint.render())
+        assert hint.region.y == app.query_one("#task").region.bottom
+        app.query_one("#task", Input).value = "pick"
+        await pilot.pause()
+        assert not hint.display
+        app.query_one("#task", Input).value = " "
+        await pilot.pause()
+        assert hint.display
+        app.query_one("#mode-record").value = True  # it needs a task: Launch is off
+        await pilot.pause()
+        assert not hint.display
+
+
+@pytest.mark.asyncio
 async def test_launcher_validates_config_before_infer(tmp_path, monkeypatch):
     from roboloom.ui import launcher
 

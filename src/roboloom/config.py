@@ -22,7 +22,7 @@ import yaml
 
 from .controllers import CONTROLLERS
 from .controllers.base import Controller
-from .core.checks import finite, identity, positive, unknown_keys
+from .core.checks import finite, identity, positive, unknown_keys, whole
 from .core.source import Recordable, Source
 from .errors import ConfigError
 from .estimators import ESTIMATORS
@@ -1017,7 +1017,7 @@ def parse_config(tree: dict) -> RobotConfig:
     e.setdefault("mode", "hardware")
     if e.get("mode") not in ("mock", "hardware"):
         raise ValueError("mode must be mock or hardware")
-    fps = positive(e.get("dataset_fps"), "dataset_fps")
+    fps = whole(e.get("dataset_fps"), "dataset_fps")
 
     names = [name for role in ROLES for name in tree.get(role) or {}]
     if len(set(names)) != len(names):

@@ -25,7 +25,14 @@ from roboloom.recording.episodes import check_label
 from roboloom.runtime.session import EpisodeResult, Session, SessionError
 from roboloom.ui.backend import RecordingPlan, SessionBackend
 from roboloom.ui.client import SessionClient
-from roboloom.ui.models import Closed, HomeOption, LogEvent, Notice, Snapshot
+from roboloom.ui.models import (
+    NOT_SAVED,
+    Closed,
+    HomeOption,
+    LogEvent,
+    Notice,
+    Snapshot,
+)
 from roboloom.ui.record import record
 from roboloom.ui.tuning_backend import TuningBackend
 
@@ -110,6 +117,7 @@ class FakeSession(Session):
         self.homed = 0
         self.home_poses: list[str | None] = []
         self.discarded = 0
+        self.aborted: list[dict | None] = []
         self.saved = 0
         self.save_gate = threading.Event()
         self.save_gate.set()
@@ -179,6 +187,7 @@ class FakeSession(Session):
         *,
         label: str | None = None,
         note: str | None = None,
+        fields: dict | None = None,
     ) -> EpisodeResult:
         label = check_label(label)  # as Session.save: before anything is sent
         while not self.save_gate.wait(0.01):
@@ -186,9 +195,10 @@ class FakeSession(Session):
         self.saved += 1
         return EpisodeResult(self.started[-1], True, 10, self.saved - 1, label=label)
 
-    def discard(self) -> None:
+    def discard(self, *, aborted: dict | None = None) -> None:
         self._check_cancelled()
         self.discarded += 1
+        self.aborted.append(aborted)
 
     def release(self, *, confirm: bool = False) -> None:
         assert confirm
@@ -470,7 +480,7 @@ def test_a_typed_verdict_is_saved_with_the_episode(tmp_path):
         notices.wait(
             lambda n: (
                 isinstance(n, LogEvent)
-                and "saved episode 0" in n.text
+                and "saved dataset episode 0" in n.text
                 and "labelled failure" in n.text
             )
         )
@@ -792,6 +802,29 @@ def test_timed_recording_progress_and_policy_save_choice(tmp_path, save: bool):
             )
         )
         assert session.started == ["task"] * 3
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("recording", "saves"),
+    [
+        (None, True),
+        (RecordingPlan("task", 0.01), True),
+        (RecordingPlan("inference", 0.01, save=False), False),
+    ],
+)
+def test_a_run_that_saves_nothing_says_so_from_the_start(tmp_path, recording, saves):
+    session = FakeSession(tmp_path)
+    backend = SessionBackend(lambda: session, mode="infer", recording=recording)
+    notices = Notices()
+    backend.start(notices)
+    try:
+        notices.wait(ready)
+        warnings = [n for n in notices.items if n == LogEvent(NOT_SAVED, "warn")]
+        assert len(warnings) == (0 if saves else 1)
+        shown = [n.saves for n in notices.items if isinstance(n, Snapshot)]
+        assert set(shown) == {saves}  # from the first snapshot, before the launch
     finally:
         backend.shutdown()
 

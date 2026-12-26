@@ -17,7 +17,7 @@ Launcher validation, launch error recovery, and the home selector <span class="s
 | Screen or field | Contents |
 | --- | --- |
 | Robot list | On the left the robots under `.roboloom/` with a `config.yaml` (with their dataset name and default options), on the right the highlighted robot's configuration (file, dataset name, and each option with its help, `requires`, conflicts, dataset name, and whether it is on by default). The cursor starts on the last robot |
-| Operation | Choose `run`, `record`, or `infer`. For `record` and `infer`, enter task, seconds, and episodes |
+| Operation | Choose `run`, `record`, or `infer`. For `record` and `infer`, enter task, seconds, and episodes. With `infer` and no task, a line under the field says that the episodes are not saved <span class="status status--mock">Mock only</span> |
 | Home controls | Check `Move home before every episode` and select a pose or keep the default. These controls appear for `record` and `infer` when the selected configuration has `home:` |
 | Ask to save or discard after every episode | For `record` and `infer`, enable per-episode save confirmation. The launcher remembers the choice <span class="status status--mock">Mock only</span> |
 | Options | The configuration's `options:` as cards with their `help` text (green when on, a yellow line and the reason when a conflict would turn one off). Ticking one also enables the options in its `requires` and unticks those in `conflicts`; unticking one also unticks the options that require it. The tooltip shows the reason for a conflict. Switching to `infer` enables the declared `policy` option. Switching back restores its selection from before `infer` <span class="status status--mock">Mock only</span> |
@@ -53,7 +53,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 
 | Area | Contents |
 | --- | --- |
-| Header and status banner | Three lines. The first shows robot and mode beside the red `[e] ESTOP` button. The second shows state and progress. During recording in `run`, it shows elapsed time, rows, saved episodes, and task. The third shows the `Driver: POLICY` or `Driver: LEADER` badge when applicable, warnings, and node indicators. `start` readiness appears in Operations |
+| Header and status banner | Three lines. The first shows robot and mode beside the red `[e] ESTOP` button. The second shows state and progress. During recording in `run`, it shows elapsed time, rows, saved episodes, and task. `NOT SAVED` marks an `infer` run without a task. The third shows the `Driver: POLICY` or `Driver: LEADER` badge when applicable, warnings, and node indicators. `start` readiness appears in Operations |
 | Status tab | The node list and details, side by side at widths of 100 columns or more; below that, use Details to inspect the selected node |
 | Policy row with `teleop_sync` | `teleop: syncing leader` shows signed distances for synced joints outside tolerance. `hold N s` counts down the remaining hold (`sync_hold_s`). `teleop sync timed out` appears if sync times out before pickup. [Leader sync](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
 | Policy row with `backend: server` | `disconnected` with the server's address while the server is gone. After the node has connected again, `policy server connected again: <describe()>` until the next `start`. [Restarting the server](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
@@ -145,7 +145,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | `start <task>` | Start in `run` opens the task input. In teleop it starts from the current pose |
 | `stop` | Stop following and recording. For an episode awaiting a decision, quality warnings appear in the state banner and above Save and Discard as `Quality: ...`. Each warning is also logged at stop <span class="status status--mock">Mock only</span> |
-| `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)) |
+| `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)). The command input also takes [fields](../policy/evaluation.md#fields): `save failure cause=slip` <span class="status status--mock">Mock only</span> |
 | `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
 | `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Command input only, with a policy controller. The policy row shows `loading`, and Start and Teleop are disabled until it ends. The log then names the loaded policy. If it is refused, the present policy stays and its row shows `policy not loaded: <reason>` until the next `start`. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
@@ -156,7 +156,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Save log line | Meaning |
 | --- | --- |
 | `queued for save (N pending)` | The recorder accepted `save` <span class="status status--mock">Mock only</span> |
-| `saved episode N 'task' (F frames)` | The background write completed. Quality metrics can follow on the same line <span class="status status--mock">Mock only</span> |
+| `saved dataset episode N 'task' (F frames)` | The background write completed. `N` is the episode's index in the dataset. Quality metrics can follow on the same line <span class="status status--mock">Mock only</span> |
 | `episode #<n> 'task' was not saved (<cause>); kept in <path>, retried the next time the dataset is opened for recording` | A background write failed. External saves show `episode 'task'` and startup retries show `an episode left from an earlier run ('task')`. The notification includes the retry instruction when the report has a spool path <span class="status status--mock">Mock only</span> |
 | `the episode was not saved (<cause>); dropped` | A synchronous write failed and the recorder dropped the episode <span class="status status--mock">Mock only</span> |
 
@@ -168,7 +168,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- |
 | A node fails while the dataflow is still running | The banner names the failed node and says a restart is required. Start, Home, Teleop, and Policy are disabled. Stop, Save, Discard, Release, ESTOP, and Quit remain available as permitted by the current state |
 | A manual episode is recording | The screen requests Stop once. After the recorder confirms the stop, choose Save or Discard, then quit and restart |
-| A recording plan is running an episode | The episode is discarded if the recorder is still running. The log names the failed node and asks for a restart |
+| A recording plan is running an episode | The episode is discarded if the recorder is still running, and its outcome is kept ([Runs that ended early](../data/recording.md#aborted-runs)). The log names the failed node and asks for a restart |
 | The recorder fails | Stop, Save, and Discard return `the recorder failed: restart required`. Quit and restart |
 
 ### Latched followers { #latched-followers }
@@ -227,10 +227,11 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Discard | Confirm Discard to drop the current episode during recording or while waiting for a save decision. The same episode number is prepared again, with an automatic home move when configured. <span class="status status--mock">Mock only</span> |
 | Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason and the path of the policy's log file, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
+| Episode number | `episode 3/10 (dataset episode 42)`: the third episode of this run, and the index it gets in the dataset if it is saved. The first starts at 1 in every run; the second counts from 0 over all runs, and `roboloom label` takes it. It counts the saves still queued as done. When one of them fails, the index is one lower; the `saved dataset episode N` line is what holds. Not shown when the run saves nothing <span class="status status--mock">Mock only</span> |
 | Detail | Description |
 | --- | --- |
 | — | During an episode the second line of the status banner shows progress. |
-| — | `● REC  episode 2/10  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
+| — | `● REC  episode 2/10 (dataset episode 41)  137/500  00:27 / 01:40  [██░░░░░░░░] 27%` |
 | — | When the length is given in steps (`infer --steps`, `steps` in an experiment file), the counter shows the policy's actions in the current episode. It starts at zero and the episode ends at the target count or time limit. With a length in seconds the bar shows the share of the time. <span class="status status--mock">Mock only</span> |
 
 ## Gravity tuning { #gravity-tuning }

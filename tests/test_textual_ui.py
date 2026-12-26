@@ -566,6 +566,21 @@ async def test_session_banner_displays_state_progress_and_driver():
 
 
 @pytest.mark.asyncio
+async def test_the_banner_marks_a_run_that_saves_nothing():
+    backend = FakeBackend()
+    app = OperatorApp(backend)
+    states: tuple[OperatorState, ...] = ("hold", "recording", "complete")
+    async with app.run_test(size=(80, 24)) as pilot:
+        for state in states:
+            shown = replace(backend.snapshot, state=state, mode="infer / mock")
+            for saves in (False, True):
+                backend.publish(replace(shown, saves=saves))
+                await pilot.pause()
+                line = _status_text(app, "#summary-state")
+                assert ("NOT SAVED" in line) is not saves, line
+
+
+@pytest.mark.asyncio
 async def test_stopped_quality_is_shown_in_the_banner_and_above_the_actions():
     backend = FakeBackend()
     app = OperatorApp(backend)

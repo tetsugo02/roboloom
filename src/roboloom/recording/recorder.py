@@ -30,6 +30,7 @@ import contextlib
 import json
 import math
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ..core.checks import whole
 from ..core.protocol import Envelope
 from ..errors import ConfigError
 from . import episodes, journal, manifest, spool
@@ -50,7 +52,7 @@ from .schema import (
     records_filtered,
     records_intervention,
 )
-from .video import normalize_video_codec, video_encoder
+from .video import normalize_video_codec, video_encoder, video_keys
 
 if TYPE_CHECKING:
     from ..config import RobotConfig
@@ -148,6 +150,7 @@ class EpisodeRecorder:
         ).LeRobotDataset
 
         cfg = self.cfg
+        fps = whole(cfg.dataset_fps, "dataset_fps")  # a cfg built without parse_config
         root = Path(cfg.output).resolve()
         expected = features(cfg)
         new = not (root / "meta" / "info.json").exists()
@@ -167,7 +170,7 @@ class EpisodeRecorder:
                         old, value = list(old), list(value)
                     if old != value:
                         differences.append(f"{name}.{key}: {old!r} -> {value!r}")
-            for key, value in (("fps", cfg.dataset_fps), ("robot_type", cfg.robot)):
+            for key, value in (("fps", fps), ("robot_type", cfg.robot)):
                 if info.get(key) != value:
                     differences.append(f"{key}: {info.get(key)!r} -> {value!r}")
             signature = self._audio_signature()
@@ -182,6 +185,13 @@ class EpisodeRecorder:
                     + "\n".join(differences)
                     + "\nSet another repo_id and output; existing data was not changed."
                 )
+            if isinstance(info["fps"], float) and video_keys(cfg):
+                # equal to `fps` above, but no video can be written at a float rate
+                raise ValueError(
+                    f"the dataset's fps is written as a decimal, and its videos cannot "
+                    f'be saved: change "fps": {info["fps"]} to "fps": {fps} in '
+                    f"{root / 'meta' / 'info.json'}, then record again"
+                )
             # a save an earlier process did not finish, and frames it left staged
             self.recovered = journal.recover(root) or self.recovered
             journal.clean(root)
@@ -194,7 +204,7 @@ class EpisodeRecorder:
         else:
             self.dataset = LeRobotDataset.create(
                 repo_id=cfg.repo_id,
-                fps=cfg.dataset_fps,
+                fps=fps,
                 features=expected,
                 root=root,
                 robot_type=cfg.robot,
@@ -316,6 +326,7 @@ class EpisodeRecorder:
         label: str | None = None,
         note: str | None = None,
         controllers: dict | None = None,
+        fields: Mapping[str, episodes.Field | None] | None = None,
     ) -> Path:
         """Accept a stopped episode for saving and release the recording state."""
         if not self.stopped:
@@ -323,6 +334,7 @@ class EpisodeRecorder:
         if not self.written:
             raise ValueError("empty episode")
         label = episodes.check_label(label)
+        named = episodes.check_fields(fields)
         if self.spool is None:
             raise RuntimeError("background saving requires a spool")
         path = self.spool.mark_ready(
@@ -332,6 +344,7 @@ class EpisodeRecorder:
                 "label": label,
                 "note": note,
                 "controllers": controllers,
+                **({"fields": named} if named else {}),
             }
         )
         self.spool = None
@@ -350,6 +363,7 @@ class EpisodeRecorder:
                 raise ValueError("the spooled episode is not ready")
             task, frames, metrics = entry["task"], entry["frames"], entry["metrics"]
             label = episodes.check_label(entry.get("label"))
+            named = entry.get("fields")  # none in the spool of an earlier version
             self.open_dataset()
             for row in spool.rows(path, entry):
                 self.dataset.add_frame(row)
@@ -377,6 +391,7 @@ class EpisodeRecorder:
                     label,
                     entry.get("note"),
                     entry.get("controllers"),
+                    named,
                 )
             return {
                 "saved_frames": frames,
@@ -385,6 +400,7 @@ class EpisodeRecorder:
                 "metrics": metrics,
                 "label": label,
                 "task": task,
+                **({"fields": named} if named else {}),
                 **warning,
             }
         except Exception as exc:
@@ -420,18 +436,20 @@ class EpisodeRecorder:
         label: str | None = None,
         note: str | None = None,
         controllers: dict | None = None,
+        fields: Mapping[str, episodes.Field | None] | None = None,
     ) -> int:
         """Write the stopped episode; returns its rows. Raises SaveFailed when it could
         not be written: the episode is dropped and the recorder is idle again.
 
-        `label` ("success" / "failure"), `note` and `controllers` (what each controller
-        reported when the episode ended) go into the episode's record
-        (`recording.episodes`), next to its task and metrics."""
+        `label` ("success" / "failure"), `note`, `controllers` (what each controller
+        reported when the episode ended) and `fields` (`episodes.check_fields`) go into
+        the episode's record (`recording.episodes`), next to its task and metrics."""
         if not self.stopped:
             raise RuntimeError("stop the episode first")
         if not self.written:
             raise ValueError("empty episode")
         label = episodes.check_label(label)  # before anything is written
+        named = episodes.check_fields(fields)
         if self.background_save:
             raise RuntimeError("use enqueue to save an episode in background mode")
         if self.root is None:  # a dataset the caller passed in saves as it likes
@@ -451,6 +469,7 @@ class EpisodeRecorder:
                     label,
                     note,
                     controllers,
+                    named,
                 )
         count = self.written
         self.discard()

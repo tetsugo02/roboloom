@@ -80,7 +80,9 @@ plain modeではSessionの通知を `[level] note` の形式で標準エラー�
 | [`serve-policy`](#serve-policy) | 方策を別のprocessから提供する |
 | [`check-policy`](#check-policy) | 記録したepisodeで方策とhookを確かめる |
 | [`check-dataset`](#check-dataset) | 記録したdatasetを検査する |
+| [`delete-episodes`](#delete-episodes) | 一部のepisodeを除いたdatasetを作る |
 | [`label`](#label) | 保存済みのepisodeに評価の成否を付ける |
+| [`results`](#results) | 評価の成功数を，task・方策・項目ごとに数える |
 | [`convert-handheld`](#convert-handheld) | 手に持って記録したdatasetを学習用に変換する |
 | [`setup`](#setup) | どの機器がどのnodeかを特定して設定に書く（PiPER，Pika） |
 | [`probe`](#probe) | busや機器を読むだけで調べる |
@@ -207,7 +209,7 @@ roboloom record [robot] --task TEXT --seconds N [--episodes N] [--home [NAME]] [
 | `--seconds N` | float | 必須（実験fileの `seconds:` でも可） | 1 episodeの長さ（秒） |
 | `--episodes N` | int | 1 | episodeの数 |
 | `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに controller の既定姿勢または指定した姿勢へ動かす．操作画面では [Move home](operator-screen.md#move-home) で初回の移動を確定または省略する．plain mode で stdin が TTY なら，準備ができてから姿勢を表示し，取得できた場合は推定値（最大移動の関節・移動量・推定時間）も表示する．Enter で移動し，`skip` で現在の姿勢から始める．以降の移動は自動で行う <span class="status status--mock">Mock only</span> |
-| `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．破棄すると同じepisode番号でやり直す．EOF は episode を破棄して session を閉じる．Ctrl-C は先に ESTOP を送り，episode を破棄して follower を保持したまま終了する． <span class="status status--mock">Mock only</span> |
+| `--confirm` | flag | 切 | episodeごとに保存するか破棄するかを確認する．plain modeでは標準入力にTTYが必要．promptでは `save`・`save success`・`save failure`・`discard` を入力する（`s`・`d` も可）．`save failure cause=slip` のように [項目](../policy/evaluation.md#fields) も付けられる．破棄すると同じepisode番号でやり直す．EOF は episode を破棄して session を閉じる．Ctrl-C は先に ESTOP を送り，episode を破棄して follower を保持したまま終了する． <span class="status status--mock">Mock only</span> |
 | `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
@@ -234,7 +236,7 @@ roboloom infer [robot] (--seconds N | --steps N) [--episodes N] [--home [NAME]] 
 | `--home [NAME]` | flag または姿勢名 | 切 | episode ごとに方策の既定姿勢または指定した姿勢へ動かす（[方策の home](../policy/run.md#home)）．TTY では [`record --home`](#record) と同じ確認を初回の移動前に行う <span class="status status--mock">Mock only</span> |
 | `--policy MODULE:CALLABLE` | str | YAML の `factory` | 方策を返す関数 |
 | `--policy-kwargs JSON` | JSON object | YAML の `kwargs` | factoryの引数全体を置き換える．引数を渡さない場合は `{}` を指定する．<span class="status status--mock">Mock only</span> |
-| `--task TEXT` | str | — | 方策に渡す task．指定すると実行を保存する |
+| `--task TEXT` | str | — | 方策に渡す task．指定すると実行を保存する．指定しないと，起動時に `episodes are not saved: give --task (or task: in the experiment) to keep them` と表示する <span class="status status--mock">模擬のみ</span> |
 | `--confirm` | flag | 切 | [`record --confirm`](#record) と同じ確認を行う．`--task` または実験fileの `task:` が必要 <span class="status status--mock">模擬のみ</span> |
 | `--plain` | flag | 切 | 操作画面を開かず，episodeを自動で開始する．起動時にfactoryまたはserverのaddressと，上書きしたkwargsを表示する．<span class="status status--mock">Mock only</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
@@ -262,7 +264,7 @@ roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 操作を送る `run` の設定（optionは問わない） |
 | `operation` | 下記のどれか | 必須 | `start`，`stop`，`save`，`discard`，`home`，`estop`，`release`，`quit`．方策の controller があれば `load_policy` も．方策に `teleop:` があれば `teleop`・`policy`・`stop_teleop` も（[teleopと介入](../policy/intervention.md#teleop)）．すべてのcontrollerが操作者の入力に従う構成では，[episodeの外でのteleop](../controllers/index.md#teleop) に `teleop`・`stop_teleop` を使えます．記録はありません．<span class="status status--mock">Mock only</span> |
-| `argument` | str | — | `start` の task，`save` の成否（`success` または `failure`），`home` の姿勢名．`NAME` を省くと各 controller の既定姿勢を使う |
+| `argument` | str | — | `start` の task，`save` の成否（`success` または `failure`．[項目](../policy/evaluation.md#fields) は `'failure cause=slip'` のように同じ引用符の中に書く），`home` の姿勢名．`NAME` を省くと各 controller の既定姿勢を使う |
 | `KEY=VALUE` | 文字列，複数可 | — | `load_policy` だけで使う．`kwargs.<key>=<value>` は今の方策の kwargs を1つ変え，`factory=<module:callable>` は別の方策を指す．読み込みの終わりと断った理由は，操作画面と plain の出力に出る（[値の書き方と条件](../policy/run.md#load-policy)） <span class="status status--mock">Mock only</span> |
 
 ```bash
@@ -337,7 +339,7 @@ uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my
 
 ## roboloom check-dataset { #check-dataset }
 
-記録したdatasetを読むだけで検査します：episode数とfileの整合，動画の長さと行数，`valid` が0の行の割合，成否の数．問題があれば終了code 1です（[dataの検査](../data/check-and-train.md)）．
+記録したdatasetを読むだけで検査します：episode数とfileの整合，動画の長さと行数，`valid` が0の行の割合，成否の数，[途中で終わった回](../data/recording.md#aborted-runs) の数．問題があれば終了code 1です（[dataの検査](../data/check-and-train.md)）．
 
 <span class="status status--mock">模擬のみ</span> `episode spool:` の通知に，保存待ちと未確定の [spool内のepisode](../data/recording.md#background-saving) の数が出ます．
 
@@ -355,24 +357,79 @@ roboloom check-dataset [robot | DATASET_DIR] [--recover] [COMMON_OPTIONS]
 uv run roboloom check-dataset --with digit
 ```
 
-## roboloom label { #label }
+## roboloom delete-episodes { #delete-episodes }
 
-保存済みのepisodeに，評価の成否を付ける・付け直します．datasetの `meta/roboloom_episodes.jsonl` に追記し，成否の数を表示します（[episodeごとの記録](../data/recording.md#episode-records)）．
+<span class="status status--mock">模擬のみ</span> 一部のepisodeを除いたdatasetを作ります．残したepisodeの成否，メモ，項目，方策の記録は，新しい番号で残ります（[episodeを消す](../data/check-and-train.md#delete-episodes)）．元のdatasetは変えません．新しいdatasetは `check-dataset` と同じように検査し，問題があれば何も残しません．
 
 ```text
-roboloom label [robot | DATASET_DIR] <episode> success|failure [--note TEXT] [COMMON_OPTIONS]
+roboloom delete-episodes [robot | DATASET_DIR] <episode> [<episode> ...] --output DIR [--reason TEXT] [COMMON_OPTIONS]
+```
+
+| option | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 元のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
+| `episode` | int | 必須 | 除くepisodeの番号 |
+| `--output DIR` | path | 必須 | 新しいdatasetのdirectory．すでにあれば拒否する |
+| `--reason TEXT` | str | — | 新しいdatasetの `meta/roboloom.json` に残す理由 |
+| 共通のoption | — | — | [共通のoption](#common-options)（dataset名を決める `--with`・`--without`・`--experiment`） |
+
+記録中か保存待ちのepisodeがあるdatasetと，`problems` のあるdatasetは拒否します．ただし，除くepisodeの動画の長さが合わないだけなら受け付けます．すべてのepisodeを除くこともできません．いちばん新しいepisodeの記録を書く前にrecorderのprocessが強制終了していた場合も拒否し，成否，メモ，項目が残っているfileを示します．そのdatasetに次の記録をする前に，[`label`](#label) でepisodeに付け直してください．残すepisodeが10を超え，1行だけのepisodeとそれより長いepisodeが混ざっていると，LeRobotが書き込めないことがあります．そのときは，あわせて除くべき1行だけのepisodeの番号を示します．
+
+```bash
+uv run roboloom delete-episodes --with digit 2 5 --output datasets/clean --reason "dropped the cup"
+```
+
+## roboloom label { #label }
+
+保存済みのepisodeに，評価の成否，メモ，[項目](../policy/evaluation.md#fields) を付ける・付け直します．指定しなかったものはそのまま残ります．datasetの `meta/roboloom_episodes.jsonl` に追記し，成否の数を表示します（[episodeごとの記録](../data/recording.md#episode-records)）．
+
+```text
+roboloom label [robot | DATASET_DIR] <episode | last> [success|failure] [--note TEXT] [--field NAME=VALUE ...] [COMMON_OPTIONS]
 ```
 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 対象のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
-| `episode` | int | 必須 | datasetでのepisode番号 |
-| `verdict` | `success`，`failure` | 必須 | 成否 |
+| `episode` | intか `last` | 必須 | datasetでのepisode番号．`last` はいちばん新しい保存済みのepisodeで，そのtaskと保存した時刻を表示する．記録中のepisodeと，停止したまま保存も破棄もしていないepisodeは数えない．`save` が受け付けたepisodeの書き込みが終わるまでは拒否する <span class="status status--mock">模擬のみ</span> |
+| `verdict` | `success`，`failure` | — | 成否．`--note` も `--field` もなければ必須 |
 | `--note TEXT` | str | — | 成否と一緒に残すメモ |
+| `--field NAME=VALUE` | str | — | episodeに残す名前と値．繰り返して指定できる．`NAME=` はその項目を消す <span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options)（dataset名を決める `--with`・`--without`・`--experiment`） |
 
 ```bash
 uv run roboloom label --with policy 3 failure     # 評価のdatasetのepisode 3
+uv run roboloom label --with policy last failure  # いちばん新しいepisode
+uv run roboloom label --with policy 3 --field object=cup --field cause=slip
+```
+
+## roboloom results { #results }
+
+<span class="status status--mock">模擬のみ</span> 評価の成績を表示します：すべてのepisodeと [途中で終わった回](../data/recording.md#aborted-runs) の表，続いてtask・方策・[項目](../policy/evaluation.md#fields) ごとの成功数．datasetのmetadataだけを読みます．表示の見方は [成績を数える](../policy/evaluation.md#results) にあります．
+
+```text
+roboloom results [robot | DATASET_DIR] [--by NAME ...] [--csv PATH] [COMMON_OPTIONS]
+```
+
+| option | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `robot` | 機体名かpath，またはdatasetのdirectory | 唯一の機体のdataset | 対象のdataset．optionで名前が変わるdatasetは `--with` で選ぶ |
+| `--by NAME ...` | `task`，`policy`，または項目の名前 | task，方策，すべての項目 | 何ごとに数えるか．`fields.NAME` は必ず項目を指す（名前が `task`・`policy` の項目も選べる）．どの回にもない項目はerrorになる |
+| `--csv PATH` | path | — | 1回1行の表をこのfileにも書く（既にあれば置き換える） |
+| 共通のoption | — | — | [共通のoption](#common-options)（dataset名を決める `--with`・`--without`・`--experiment`） |
+
+| CSVの列 | 内容 |
+| --- | --- |
+| `episode` | episode番号．途中で終わった回では空 |
+| `result` | `success`，`failure`，`unlabelled`，`aborted` |
+| `ended` | 途中で終わった理由（`estop`，`fault` など） |
+| `saved` | 保存した時刻，または途中で終わった時刻 |
+| `task`，`frames` | task と行数 |
+| `policy`，`policy_kwargs` | factoryと引数（JSON）．方策serverでは `server <address>` と，方策が `describe` で返した内容．記録がなければ `unknown`，方策を使っていなければ空 |
+| `note` | メモ．途中で終わった回では，その理由 |
+| `fields.<name>` | 項目ごとに1列 |
+
+```bash
+uv run roboloom results --with policy --by policy --csv results.csv
 ```
 
 ## roboloom convert-handheld { #convert-handheld }

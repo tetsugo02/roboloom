@@ -196,6 +196,42 @@ def test_resume_keeps_the_saved_codec_and_refuses_another(
     assert after == before  # nothing written, converted or moved
 
 
+def test_a_rate_written_as_a_decimal_records_a_video(tmp_path):
+    cfg = replace(_cfg(tmp_path), dataset_fps=float(FPS))
+    recorder = EpisodeRecorder(cfg, **cfg.recorder)
+    _record(recorder, 1_000_000_000)
+    recorder.close()
+    root = Path(cfg.output)
+    assert '"fps": 10,' in (root / "meta" / "info.json").read_text()
+    assert _streams(root) == [("h264", len(COLOURS))]
+    fraction = replace(cfg, dataset_fps=12.5, output=str(tmp_path / "other"))
+    with pytest.raises(ValueError, match="dataset_fps: expected a whole number"):
+        EpisodeRecorder(fraction, **fraction.recorder).open_dataset()
+    assert not Path(fraction.output).exists()
+
+
+def test_a_dataset_with_a_decimal_rate_tells_how_to_repair_it(tmp_path):
+    cfg = _cfg(tmp_path)
+    recorder = EpisodeRecorder(cfg, **cfg.recorder)
+    _record(recorder, 1_000_000_000)
+    recorder.close()
+    root = Path(cfg.output)
+    info = root / "meta" / "info.json"
+    info.write_text(info.read_text().replace('"fps": 10,', '"fps": 10.0,'))
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    resumed = EpisodeRecorder(cfg, **cfg.recorder)
+    # one line: what a session shows of a node that ended with an error
+    repair = r'^[^\n]*change "fps": 10\.0 to "fps": 10 in .*/info\.json, then [^\n]*$'
+    with pytest.raises(ValueError, match=repair):
+        resumed.open_dataset()
+    assert resumed.dataset is None
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+    info.write_text(info.read_text().replace('"fps": 10.0,', '"fps": 10,'))
+    _record(resumed, 5_000_000_000)
+    resumed.close()
+    assert sum(frames for _, frames in _streams(root)) == 2 * len(COLOURS)
+
+
 def test_unavailable_encoder_is_refused_before_writing(tmp_path, monkeypatch):
     # an encoder this FFmpeg build lacks (macOS VideoToolbox on Linux)
     missing = replace(VIDEO_CODECS["h264"], encoder="h264_videotoolbox")

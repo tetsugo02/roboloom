@@ -37,6 +37,7 @@
 | [Connecting again to a restarted policy server](../policy/remote.md#restart) | <span class="status status--mock">Mock only</span> |
 | [Checking a policy and its hooks on a recorded episode (`check-policy`)](../policy/evaluation.md#check-policy) | <span class="status status--mock">Mock only</span> |
 | [Policy and checkpoint metadata in evaluation datasets](../policy/run.md#policy-metadata) | <span class="status status--mock">Mock only</span> |
+| [Outcomes of runs that ended early](../data/recording.md#aborted-runs) (`meta/roboloom_aborted.jsonl`) | <span class="status status--mock">Mock only</span> |
 | [Observation freshness after synchronous inference, and stale chunk diagnostics](configuration/policy.md#inference) | <span class="status status--mock">Mock only</span> |
 | RealSense | <span class="status status--verified">Hardware-verified</span> |
 | Asynchronous inference, replaying a recording, a policy in another process (`serve-policy`) | <span class="status status--mock">Mock only</span> |
