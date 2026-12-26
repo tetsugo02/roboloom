@@ -143,6 +143,8 @@ open loop: the policy's actions do not change the next observation
 inference: 45 calls, p50 21.4 ms, p95 24.0 ms, max 310.2 ms (first 310.2 ms; one action lasts 66.7 ms)
 hooks changed 15 of 356 actions (rows 120-134)
   release_gate: changed 15, 0 errors, max 0.4 ms
+what the hooks said and asked for (nothing was done):
+  row 121, release_gate: asks for teleop (the object slipped)
 difference from the recorded action (mean, max):
   joint                                  policy              command  unit
   follower.torso_yaw                       hold          0         0  dynamixel_count
@@ -155,6 +157,7 @@ rows: outputs/check/rows.parquet
 - **時刻は記録のもの**で，推論の間は進みません．推論時間は測りますが，遅い方策の遅れは再現しません．記録の途中でsampleが途切れた入力やsensorは，本番と同じく `stale_observation` になります．行は計算が終わりしだい次へ進むので，computerの時計（`time.time()` など）を読むhookや方策には，その速さで時間が進みます．`ctx.t_ns` と `observation["timing"]` は記録の時刻です．
 - **記録した行動は，その行で最初に送った指令です．** 方策が補間つきで動かした記録では，まだ前の行動に近い値なので，同じ方策を渡しても，およそ1行動ぶんの差が出ます．
 - **hookは本番と同じように動きます**．logを書くhookは，ここでも書きます．実機で走らせたときのlogと同じdirectoryに入ることもあります．commandは，始める前にhookの名前を表示します．困る場合は，hookの `kwargs` で別のpathを渡してください．episodeのeventには，記録したepisodeの番号と，`dataset_root` として一時directoryが入ります．
+- **hookの要求は表示するだけです**．[`notify` と `request`](hooks.md#requests) を，出た行の番号と一緒に並べます．要求には，YAMLが許可しているかどうかも付けます．episodeは方策のまま続きます．本番と同じく，要求し続けるhookは1回と数えます．
 - **動かないもの**：`FollowerSafety`（関節の範囲と飛びの検査），teleop，recorder．
 - **断るもの**：`inference: async` と，controllerの観測・指令を同じ形と名前で記録していないdataset．errorに，合わない項目を並べます．
 - 方策には，記録したtaskを渡します．画像はdatasetから読みます．動画で保存した画像は，cameraが出したものと少し違います．

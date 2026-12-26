@@ -69,6 +69,7 @@ nav:
   - Data:
       - Dataset format: data/format.md
       - Recording and saving: data/recording.md
+      - Episode hooks (mock only): data/episode-hooks.md
       - Checking and training: data/check-and-train.md
   - Reference:
       - Configuration:
@@ -80,6 +81,7 @@ nav:
           - Sensors: reference/configuration/sensors.md
           - Recorder and session: reference/configuration/recorder.md
           - Viewer: reference/configuration/viewer.md
+          - Episode hooks: reference/configuration/hooks.md
           - Control laws and limits: reference/configuration/control.md
       - CLI: reference/cli.md
       - Python API:

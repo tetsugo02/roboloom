@@ -12,7 +12,8 @@ here (its times are measured). What reads the computer's clock instead of `ctx.t
 `observation["timing"]` sees the check's own speed. Each action starts from the target
 the followers held in the recording, which is also what `history["action"]` and a hook's
 `held` and `previous` show. `FollowerSafety` (joint limits, jumps) belongs to the
-follower and does not run.
+follower and does not run. What a hook tells the operator or asks the session for is kept
+and printed, and nothing else happens: the episode goes on under the policy.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -36,6 +37,7 @@ from ..controllers.policy_swap import retire
 from ..core.protocol import Envelope
 from ..core.source import Features, Recordable
 from ..errors import ConfigError
+from ..hooks.link import COMMANDS
 from ..recording.schema import (
     INTERVENTION,
     joined_parts,
@@ -56,6 +58,7 @@ IMAGES = ("image", "video")  # one feature, stored in two ways
 VECTORS = ("policy", "filtered", "command", "recorded")
 ROWS_FILE = "rows.parquet"
 MAX_RANGES = 12  # of changed rows, in the summary
+MAX_REQUESTS = 12  # of what the hooks sent, in the summary
 
 
 @dataclass
@@ -78,6 +81,11 @@ class PolicyCheck:
             `filtered`, `command`, `recorded`, `changed` and `intervention`.
         hooks: One mapping per hook: `name`, `changed`, `errors`, `over`, `max_ms`,
             `last_error` and `notes`.
+        requests: One mapping per message of a hook (`notify`, `request`), none of which
+            did anything: `row` (where the recording was), `hook`, `command` ("notify",
+            "teleop" or "stop"), `text` (what it said, or the reason), `level` and
+            `allowed` (whether `requests:` in the YAML allows it). As in a run, a hook
+            that goes on asking for the same counts once.
         waiting: Why no command was sent -> for how many seconds.
         notes: What to know about the dataset.
         error: What ended the check early, else "".
@@ -98,6 +106,7 @@ class PolicyCheck:
     waiting: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     error: str = ""
+    requests: list[dict[str, Any]] = field(default_factory=list)
 
     def column(self, key: str) -> np.ndarray:
         """One column of `rows` as an array: `[N, n]` for the vectors, else `[N]` (None
@@ -164,6 +173,7 @@ class PolicyCheck:
                 f"max {hook['max_ms']:.1f} ms"
                 + (f", last error: {hook['last_error']}" if hook["errors"] else "")
             )
+        lines += self._requests()
         lines += [f"no command for {s:.2f} s: {why}" for why, s in self.waiting.items()]
         lines += [f"note: {note}" for note in self.notes]
         if self.rows:
@@ -171,6 +181,23 @@ class PolicyCheck:
         if self.error:
             lines.append(f"stopped early: {self.error}")
         return "\n".join(lines)
+
+    def _requests(self) -> list[str]:
+        if not self.requests:
+            return []
+        lines = ["what the hooks said and asked for (nothing was done):"]
+        for asked in self.requests[:MAX_REQUESTS]:
+            text, command = asked["text"], asked["command"]
+            if command != "notify":
+                text = f"asks for {command}" + (f" ({text})" if text else "")
+                if not asked["allowed"]:
+                    text += "; requests: in the YAML does not allow it"
+            elif asked["level"] != "info":
+                text = f"[{asked['level']}] {text}"
+            lines.append(f"  row {asked['row']}, {asked['hook']}: {text}")
+        if (more := len(self.requests) - MAX_REQUESTS) > 0:
+            lines.append(f"  ... and {more} more")
+        return lines
 
     def _errors(self) -> list[str]:
         """Per joint, how far the policy and the command are from the recorded action."""
@@ -489,11 +516,30 @@ def check_policy(
             controller.stop("interrupted")  # nothing when the episode has ended
             retire(controller.policy, controller.hooks)
     # after `retire`: a hook handles its last events on a thread of its own
-    for entry in controller.hooks.entries:
-        stats = asdict(entry.stats)
-        del stats["ms"]
-        result.hooks.append({"name": entry.bound.name, **stats})
+    _keep_requests(controller, result, result.rows[-1]["row"] if result.rows else 0)
+    for name, stats in controller.hooks.summaries().items():
+        result.hooks.append({"name": name, **stats})
     return result
+
+
+def _keep_requests(controller: PolicyController, result: PolicyCheck, row: int) -> None:
+    """Keep what the hooks have sent by `row`. The session would answer a request once
+    until the control changes, which it never does here."""
+    asked = {(kept["hook"], kept["command"]) for kept in result.requests}
+    for message in controller.outbox.take():
+        key = message["hook"], message["command"]
+        if message["command"] == "record":  # a run keeps only an episode hook's
+            continue
+        if message["command"] in COMMANDS and key in asked:
+            continue
+        asked.add(key)
+        result.requests.append(
+            {
+                "row": row,
+                **{k: message[k] for k in ("hook", "command", "text", "level")},
+                "allowed": message.get("allowed", True),
+            }
+        )
 
 
 def _run(controller: PolicyController, rows: _Episode, result: PolicyCheck) -> None:
@@ -503,6 +549,8 @@ def _run(controller: PolicyController, rows: _Episode, result: PolicyCheck) -> N
     waiting: Counter[str] = Counter()
     per_tick = result.fps / controller.command_hz  # rows
     tick = row = 0
+    # how often a hook says the same counts in the recording's time, too
+    controller.outbox.clock = lambda: feed.now(tick / controller.command_hz)
     place = "start"
     try:
         controller.start(result.task, result.episode)
@@ -522,6 +570,7 @@ def _run(controller: PolicyController, rows: _Episode, result: PolicyCheck) -> N
                 feed.decode(row)
             trace.taken = None
             sent = controller.tick(feed.now(t_s))
+            _keep_requests(controller, result, row)
             if not controller.running:  # a hook with `on_error: fail`
                 break
             # the recording waits for `infer`: no sample got old meanwhile
@@ -549,6 +598,7 @@ def _run(controller: PolicyController, rows: _Episode, result: PolicyCheck) -> N
     except Exception as exc:  # as in the node: a bad policy output stops the episode
         log.exception("the policy stopped the episode")
         controller.fail(f"{type(exc).__name__}: {exc}")
+    _keep_requests(controller, result, row)
     if controller.running:
         controller.stop("stopped")
     else:

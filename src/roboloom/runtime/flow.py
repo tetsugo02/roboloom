@@ -14,6 +14,7 @@ from ..control.interpolation import whole_hz
 from ..controllers.policy import PolicyController
 from ..errors import ConfigError
 from ..recording import ACTION, action_stream
+from ..recording.hook_values import HOOK_VALUES, hook_columns, hook_values_stream
 
 STATUS_SUFFIX = "_status"  # session input ids; runtime.node reads the same suffix
 STATE_PREFIX = "state_"  # a controller's input carrying one follower's state
@@ -21,11 +22,26 @@ STATE_PREFIX = "state_"  # a controller's input carrying one follower's state
 
 INTENT_PREFIX = "intent_"  # a policy node's inputs from its teleop controllers' inputs
 DERIVE_PREFIX = "derive_"  # a sensor's inputs from the nodes it is computed from
+HOOKS = "hooks"  # the node of the episode hooks
+SESSION_EVENTS = "events"  # the session's output to it, its input `event`
+HOOK_REQUEST = "hook_request"  # what a node's hooks ask of the session (hooks.link)
+REQUEST_PREFIX = "request_"  # ... and the session's input for it, by node
+HOOK_QUEUE = 100  # messages; each must arrive
 
 
 def command_output(follower: str) -> str:
     """A controller's output carrying its commands for `follower`."""
     return f"command_{follower}"
+
+
+def hook_nodes(cfg: RobotConfig) -> list[str]:
+    """The nodes whose hooks can send the session something (`HOOK_REQUEST`)."""
+    policies = [
+        name
+        for name, c in cfg.controllers.items()
+        if isinstance(c, PolicyController) and c.may_ask
+    ]
+    return [*policies, *([HOOKS] if cfg.hooks else [])]
 
 
 def timer(rate_hz: float, name: str) -> str:
@@ -175,6 +191,8 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         for name, source in cfg.inputs.items()
     ]
 
+    noting = hook_columns(cfg)  # the controllers whose hooks record notes
+    asking = hook_nodes(cfg)
     for name, c in cfg.controllers.items():
         inputs: dict[str, object] = {
             **{f"{STATE_PREFIX}{f}": f"{f}/state" for f in c.followers},
@@ -191,6 +209,10 @@ def _robot_flow(cfg: RobotConfig) -> dict:
             inputs["estimate"] = latest(f"{c.feedback.estimator_name}/estimate")
             outputs.append("feedback")
         outputs.extend(sync_outputs.get(name, {}).values())
+        if name in noting:
+            outputs.append(HOOK_VALUES)
+        if name in asking:
+            outputs.append(HOOK_REQUEST)
         # a policy runs at its command rate (rate_hz * interpolation_multiplier)
         nodes.append(node(name, inputs, outputs, c.command_hz))
         if c.command_hz is not None and not isinstance(c, PolicyController):
@@ -265,6 +287,10 @@ def _robot_flow(cfg: RobotConfig) -> dict:
     }
     for name, follower in cfg.followers.items():
         recorded[action_stream(name)] = bounded(f"{name}/{ACTION}", follower.control_hz)
+    for name in noting:  # one message per command: of the policy or, meanwhile, teleop
+        c = cfg.controllers[name]
+        hz = [c.command_hz or fps, *(rate(n, cfg.inputs[n]) for n in c.intent_inputs())]
+        recorded[hook_values_stream(name)] = bounded(f"{name}/{HOOK_VALUES}", max(hz))
     nodes.append(node("recorder", {**recorded, **session}, ["report", "status"]))
     if cfg.viewer is not None:
         # the same streams the recorder records, each only its newest sample: the
@@ -287,6 +313,19 @@ def _robot_flow(cfg: RobotConfig) -> dict:
                 cfg.viewer["rate_hz"],
             )
         )
+    session_outputs = ["control"]
+    if cfg.hooks:
+        session_outputs.append(SESSION_EVENTS)
+        events = {"source": f"session/{SESSION_EVENTS}", "queue_size": HOOK_QUEUE}
+        # no `session` input: it ends after the last events, which come after `quit`
+        nodes.append(node(HOOKS, {"event": events}, [HOOK_REQUEST, "status"]))
+    requests = {
+        f"{REQUEST_PREFIX}{name}": {
+            "source": f"{name}/{HOOK_REQUEST}",
+            "queue_size": HOOK_QUEUE,
+        }
+        for name in asking
+    }
     statuses = {
         f"{name}{STATUS_SUFFIX}": {
             "source": f"{name}/status",
@@ -296,7 +335,11 @@ def _robot_flow(cfg: RobotConfig) -> dict:
         for name in [n["id"] for n in nodes]
     }
     nodes.append(
-        node("session", {"report": "recorder/report", **statuses}, ["control"])
+        node(
+            "session",
+            {"report": "recorder/report", **statuses, **requests},
+            session_outputs,
+        )
     )
     return {"nodes": nodes}
 

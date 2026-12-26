@@ -22,6 +22,8 @@ import numpy as np
 from ..controllers.teleop import teleop_mode
 from ..core.protocol import Envelope
 from ..core.source import Features, Joined, Recordable
+from ..hooks.config import VALID, record_column
+from .hook_values import hook_columns
 
 if TYPE_CHECKING:
     from ..config import RobotConfig
@@ -115,6 +117,7 @@ def features(cfg: RobotConfig) -> Features:
     """The LeRobot features a configuration records: name -> {"dtype", "shape",
     "names"}. `action*` only with followers, `action.intervention` only with a policy
     that has `teleop:`, `action.filtered` only for YAML hook write claims,
+    `hook.<hook>.<note>` only for the notes a hook's YAML declares (`record`),
     then each recorded source's own features and
     `observation.meta.<source>.*`, then the joined ones (`observation.state`, ...)."""
     names = state_names(cfg.followers)
@@ -134,6 +137,10 @@ def features(cfg: RobotConfig) -> Features:
         out[INTERVENTION] = _one("float32")
     if records_filtered(cfg):
         out[FILTERED] = _one("float32")
+    for hooks in hook_columns(cfg).values():
+        for hook, columns in hooks.items():
+            out.update({key: _one(dtype) for key, dtype in columns.items()})
+            out[record_column(hook, VALID)] = _one("float32")
 
     def add(own: Features, owner: str) -> None:
         clash = out.keys() & own.keys()

@@ -28,8 +28,9 @@ if TYPE_CHECKING:
 
 def named_factories(cfg: RobotConfig) -> list[tuple[str, str, str]]:
     """(place in the configuration, `module:callable`, the robot's directory) of every
-    factory the policy node imports, in its order. With `backend: server` the policy's
-    own is left out: only the server's environment has to have it."""
+    factory the policy node imports, in its order, and then of the episode hooks. With
+    `backend: server` the policy's own is left out: only the server's environment has to
+    have it."""
     from roboloom.controllers.policy import PolicyController
 
     out = []
@@ -43,6 +44,9 @@ def named_factories(cfg: RobotConfig) -> list[tuple[str, str, str]]:
         for i, entry in enumerate(controller.hook_entries):
             if entry.factory is not None:
                 out.append((f"{where}.hooks[{i}].factory", entry.factory, directory))
+    for i, hook in enumerate(cfg.hooks or ()):
+        directory = str(Path(cfg.path).parent)
+        out.append((f"hooks[{i}].factory", hook["factory"], directory))
     return out
 
 

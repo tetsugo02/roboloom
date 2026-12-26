@@ -43,6 +43,7 @@ from ..core.protocol import Envelope
 from ..errors import ConfigError
 from . import episodes, journal, manifest, spool
 from .first_row import check_first_row
+from .hook_values import HookValues, hook_columns, hook_values_stream
 from .metrics import summarize
 from .schema import (
     FILTERED,
@@ -100,6 +101,12 @@ class EpisodeRecorder:
         self.sources = cfg.sources
         self.followers = cfg.followers
         self.streams = {action_stream(name): name for name in self.followers}
+        self.hook_values = {
+            hook_values_stream(name): HookValues(
+                columns, cfg.controllers[name].followers
+            )
+            for name, columns in hook_columns(cfg).items()
+        }
         self.dataset: Any = dataset  # LeRobotDataset has no py.typed marker.
         # where `open_dataset` opened it; None for a dataset the caller passed in
         self.root: Path | None = None
@@ -256,6 +263,8 @@ class EpisodeRecorder:
             self.samples[source].append(msg)
         self.first = dict(self.preroll)
         self.last = dict(self.first)
+        for values in self.hook_values.values():
+            values.begin()
         self.task = task
         self.t0_ns = time.monotonic_ns() if now_ns is None else now_ns
         self.next_row = 0
@@ -263,6 +272,9 @@ class EpisodeRecorder:
         self.active = True
 
     def ingest(self, source: str, msg: Envelope) -> None:
+        if source in self.hook_values:
+            self.hook_values[source].ingest(msg)
+            return
         if source not in self.samples:
             return
         if not msg.t_receive_ns:
@@ -323,6 +335,8 @@ class EpisodeRecorder:
             self.dataset.clear_episode_buffer()
         self.active = self.stopped = False
         self.samples = self._empty()
+        for values in self.hook_values.values():
+            values.clear()
 
     def enqueue(
         self,
@@ -330,6 +344,7 @@ class EpisodeRecorder:
         note: str | None = None,
         controllers: dict | None = None,
         fields: Mapping[str, episodes.Field | None] | None = None,
+        requests: list[dict] | None = None,
     ) -> Path:
         """Accept a stopped episode for saving and release the recording state."""
         if not self.stopped:
@@ -348,6 +363,7 @@ class EpisodeRecorder:
                 "note": note,
                 "controllers": controllers,
                 **({"fields": named} if named else {}),
+                **({"requests": requests} if requests else {}),
             }
         )
         self.spool = None
@@ -395,6 +411,7 @@ class EpisodeRecorder:
                     entry.get("note"),
                     entry.get("controllers"),
                     named,
+                    entry.get("requests"),
                 )
             return {
                 "saved_frames": frames,
@@ -440,13 +457,15 @@ class EpisodeRecorder:
         note: str | None = None,
         controllers: dict | None = None,
         fields: Mapping[str, episodes.Field | None] | None = None,
+        requests: list[dict] | None = None,
     ) -> int:
         """Write the stopped episode; returns its rows. Raises SaveFailed when it could
         not be written: the episode is dropped and the recorder is idle again.
 
         `label` ("success" / "failure"), `note`, `controllers` (what each controller
-        reported when the episode ended) and `fields` (`episodes.check_fields`) go into
-        the episode's record (`recording.episodes`), next to its task and metrics."""
+        reported when the episode ended), `fields` (`episodes.check_fields`) and
+        `requests` (what hooks asked for, `runtime.hook_requests`) go into the episode's
+        record (`recording.episodes`), next to its task and metrics."""
         if not self.stopped:
             raise RuntimeError("stop the episode first")
         if not self.written:
@@ -473,6 +492,7 @@ class EpisodeRecorder:
                     note,
                     controllers,
                     named,
+                    requests,
                 )
         count = self.written
         self.discard()
@@ -561,6 +581,8 @@ class EpisodeRecorder:
 
     def _prune(self, next_ns: int) -> None:
         """Drop samples no row at or after `next_ns` can select."""
+        for values in self.hook_values.values():
+            values.prune()
         for source, items in self.samples.items():
             if source in self.streams:
                 self.samples[source] = [
@@ -613,6 +635,7 @@ class EpisodeRecorder:
         parts, all_valid, any_clamped = [], True, False
         intervened = False
         filtered = False
+        commands: dict[str, int] = {}  # by follower, the one this row records
         for name, follower in self.followers.items():
             actions = [
                 x
@@ -625,6 +648,7 @@ class EpisodeRecorder:
             )
             if action is not None:
                 parts.append(action.payload["positions"])
+                commands[name] = action.payload["command_seq"]
             else:  # the target it held (else where it was): what it actually did
                 state = shown.get(name)
                 held = (
@@ -656,6 +680,8 @@ class EpisodeRecorder:
             frame[INTERVENTION] = np.asarray([float(intervened)], dtype=np.float32)
         if records_filtered(self.cfg):
             frame[FILTERED] = np.asarray([float(filtered)], dtype=np.float32)
+        for notes in self.hook_values.values():
+            frame.update(notes.row(commands))
         return frame
 
     def frames(self) -> list[dict]:
@@ -663,6 +689,8 @@ class EpisodeRecorder:
         if not self.stopped:
             raise RuntimeError("stop the episode first")
         self.last = dict(self.first)
+        for values in self.hook_values.values():
+            values.begin()
         return [
             self._frame(
                 self.t0_ns + i * self.period_ns, self.t0_ns + (i + 1) * self.period_ns

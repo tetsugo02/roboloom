@@ -5,20 +5,22 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from queue import Queue
+from typing import Any
 
 import numpy as np
 
-from .config import BoundHook
-from .events import BARRIERS, EpisodeEnded, Event
-from .types import Scalar, StepContext
+from .config import BoundHook, record_column
+from .events import BARRIERS, EPISODE_EVENTS, EpisodeEnded, EpisodeStarted, Event
+from .types import Requirements, Scalar, StepContext
 
 log = logging.getLogger(__name__)
 START_TIMEOUT_S = 60.0
 DRAIN_TIMEOUT_S = 60.0
 MAX_ERROR_CHARS = 256  # of an error's text in the status
+MAX_FLOAT32 = float(np.finfo(np.float32).max)
 MAX_TRACEBACKS = 10  # distinct step errors logged with one, per hook and episode
 
 
@@ -36,13 +38,35 @@ class HookStats:
     notes: dict[str, Scalar] = field(default_factory=dict)
     last_error: str = ""
 
-    def count_error(self, error: Exception) -> None:
+    def count_error(self, error: BaseException) -> None:
         """Every error of a hook, of a step or an event, goes through here."""
         self.errors += 1
         self.last_error = _error_text(error)
 
+    def summary(self) -> dict[str, Any]:
+        """What the status, an episode's record and `check_policy` say of the hook."""
+        return {
+            "changed": self.changed,
+            "errors": self.errors,
+            "over": self.over,
+            "max_ms": round(self.max_ms, 3),
+            "last_error": self.last_error,
+            "notes": dict(self.notes),
+        }
 
-def _error_text(error: Exception) -> str:
+
+def _refusal(answer: object) -> str:
+    """What `check_start` returned, as text; empty when the episode may start."""
+    if answer is None:
+        return ""
+    if not isinstance(answer, str) or not answer.strip():
+        raise TypeError(
+            f"check_start must return None (start) or a reason (text), not {answer!r}"
+        )
+    return " ".join(answer.split())
+
+
+def _error_text(error: BaseException) -> str:
     try:
         text = str(error)
     except Exception:  # noqa: BLE001 - a broken __str__ must not end the hook's thread
@@ -50,11 +74,29 @@ def _error_text(error: Exception) -> str:
     return f"{type(error).__name__}: {text}".splitlines()[0][:MAX_ERROR_CHARS]
 
 
+def _budget_ms(requirements: Requirements, rate_hz: float) -> float:
+    """The hook's `budget_ms`; by default half an action period."""
+    budget = requirements.budget_ms
+    return 500.0 / rate_hz if budget is None else budget
+
+
+def _recorded(value: Scalar, dtype: str) -> float | int | None:
+    """A note as its column takes it; None when it does not fit."""
+    if dtype == "int64":
+        whole = isinstance(value, int) and -(2**63) <= value < 2**63
+        return int(value) if whole else None  # type: ignore[arg-type]
+    if not isinstance(value, (int, float)) or abs(value) > MAX_FLOAT32:
+        return None
+    return float(value)
+
+
 @dataclass
 class _Delivery:
     event: Event
     stats: HookStats  # of the episode the event belongs to: it may be handled later
     settle: Callable[[], None] | None = None
+    ask: bool = False  # call check_start instead, and keep its answer
+    refusal: str = ""  # why the hook says no; empty: it does not
     done: threading.Event = field(default_factory=threading.Event)
 
 
@@ -66,12 +108,45 @@ class _Entry:
         self.pending: Exception | None = None
         self.traced: set[str] = set()  # step errors this episode logged in full
         self.queue: Queue[_Delivery | None] = Queue()
+        self.put_count = self.done_count = 0  # events; each has one writing thread
         self.thread: threading.Thread | None = None
-        if callable(getattr(bound.hook, "on_event", None)):
+        if any(
+            callable(getattr(bound.hook, name, None))
+            for name in ("on_event", "check_start")
+        ):
             self.thread = threading.Thread(
                 target=self._work, daemon=True, name=f"hook-{bound.name}"
             )
             self.thread.start()
+
+    def put(
+        self,
+        event: Event,
+        *,
+        settle: Callable[[], None] | None = None,
+        ask: bool = False,
+    ) -> _Delivery:
+        delivery = _Delivery(event, self.stats, settle, ask)
+        self.put_count += 1
+        self.queue.put(delivery)
+        return delivery
+
+    @property
+    def queued(self) -> int:
+        """The events not handled yet, with the one being handled."""
+        return self.put_count - self.done_count
+
+    def _handle(self, delivery: _Delivery) -> None:
+        event = delivery.event
+        hook: Any = self.bound.hook
+        if self.bound.link is not None and event.kind in EPISODE_EVENTS:
+            self.bound.link.handling(event)
+        if delivery.ask:
+            delivery.refusal = _refusal(hook.check_start(event))
+            return
+        handler = getattr(hook, "on_event", None)
+        if callable(handler):
+            handler(event)
 
     def _close(self) -> None:
         close = getattr(self.bound.hook, "close", None)
@@ -88,15 +163,16 @@ class _Entry:
                     if delivery.settle is not None:
                         delivery.settle()
                     with self.lock:
-                        handler = getattr(self.bound.hook, "on_event", None)
-                        if callable(handler):
-                            handler(delivery.event)
-                except Exception as exc:  # counted, never raised
+                        self._handle(delivery)
+                except BaseException as exc:  # counted, never raised: also what is
+                    # no Exception, like asyncio.CancelledError or SystemExit
                     delivery.stats.count_error(exc)
+                    delivery.refusal = delivery.stats.last_error
                     log.exception(
                         "hook %s event %s raised", self.bound.name, delivery.event.kind
                     )
                 finally:
+                    self.done_count += 1
                     delivery.done.set()
         finally:
             with self.lock:
@@ -128,6 +204,8 @@ class HookChain:
         self.start_timeout_s = start_timeout_s
         self.filtered = 0
         self.ms = self.max_ms = 0.0
+        # dataset column -> value: the declared notes since the caller cleared it
+        self.recorded: dict[str, float | int] = {}
         self.closed = False
         owners: dict[str, str] = {}
         for h in hooks:
@@ -150,6 +228,7 @@ class HookChain:
     def reset_stats(self) -> None:
         self.filtered = 0
         self.ms = self.max_ms = 0.0
+        self.recorded.clear()
         for entry in self.entries:
             entry.stats = HookStats()
             entry.pending = None
@@ -168,6 +247,22 @@ class HookChain:
             output[ctx.writable_mask] = ctx.held[ctx.writable_mask]
         return output
 
+    def _keep(self, entry: _Entry, noted: Mapping[str, Scalar]) -> None:
+        """Keep what a step noted for its columns. A value that does not fit counts as an
+        error of the hook, but the hook has decided: the action stays."""
+        for note, dtype in entry.bound.record.items():
+            value = noted.get(note)
+            if value is None:
+                continue
+            kept = _recorded(value, dtype)
+            if kept is None:
+                error = ValueError(f"record.{note}: expected {dtype}, not {value!r}")
+                entry.stats.count_error(error)
+                if entry.new_error(error):
+                    log.warning("hook %s: %s", entry.bound.name, error)
+            else:
+                self.recorded[record_column(entry.bound.name, note)] = kept
+
     def run(self, action: np.ndarray, ctx: StepContext) -> np.ndarray:
         """One period. Each hook sees the preceding output and only its observation."""
         chosen = np.asarray(action, dtype=np.float64)
@@ -180,7 +275,10 @@ class HookChain:
             step = getattr(bound.hook, "step", None)
             if not callable(step) or ctx.source not in bound.requirements.sources:
                 continue
-            context = ctx.for_hook(bound.requirements, entry.stats.notes)
+            noted: dict[str, Scalar] = {}
+            context = ctx.for_hook(
+                bound.requirements, entry.stats.notes, noted, bound.link
+            )
             before = out.copy()
             t0 = time.perf_counter()
             acquired = False
@@ -219,15 +317,14 @@ class HookChain:
                 self.max_ms = max(total, self.max_ms)
                 entry.stats.ms = ms
                 entry.stats.max_ms = max(ms, entry.stats.max_ms)
-                budget = bound.requirements.budget_ms
-                # default: half an action period, in milliseconds
-                budget = 500.0 / ctx.rate_hz if budget is None else budget
+                budget = _budget_ms(bound.requirements, ctx.rate_hz)
                 if ms > budget:
                     entry.stats.over += 1
                     log.warning(
                         "hook %s over budget: %.3f ms > %.3f ms", bound.name, ms, budget
                     )
             entry.stats.changed += int(bool(np.any(out != before)))
+            self._keep(entry, noted)
         self.ms = total
         self.max_ms = max(total, self.max_ms)
         self.filtered += int(bool(np.any(out != chosen)))
@@ -240,31 +337,34 @@ class HookChain:
         rate_hz: float = 1.0,
         settle: Callable[[], None] | None = None,
     ) -> None:
-        """Queue for every event hook; barriers wait only for hooks with a step."""
+        """Queue for every event hook; barriers wait only for hooks with a step: for each up
+        to 10 times its `budget_ms`, counted for all of them from the same moment."""
         deliveries: list[tuple[_Entry, _Delivery]] = []
         for entry in self.entries:
+            link = entry.bound.link
+            if link is not None and isinstance(event, EpisodeStarted):
+                link.started(event.episode_id)
             if entry.thread is not None:
-                delivery = _Delivery(
-                    event,
-                    entry.stats,
-                    settle if isinstance(event, EpisodeEnded) else None,
+                delivery = entry.put(
+                    event, settle=settle if isinstance(event, EpisodeEnded) else None
                 )
-                entry.queue.put(delivery)
                 deliveries.append((entry, delivery))
-        deadline = time.monotonic() + self.start_timeout_s
-        for entry, delivery in deliveries:
-            if event.kind not in BARRIERS or not callable(
-                getattr(entry.bound.hook, "step", None)
-            ):
-                continue
-            budget = entry.bound.requirements.budget_ms
-            seconds = ((0.5 / rate_hz if budget is None else budget) * 10) / 1000
+            elif link is not None and event.kind in EPISODE_EVENTS:
+                link.handling(event)
+        waiting = [
+            (entry, delivery)
+            for entry, delivery in deliveries
+            if event.kind in BARRIERS
+            and callable(getattr(entry.bound.hook, "step", None))
+        ]
+        start = time.monotonic()  # they work at the same time, each on its thread
+        for entry, delivery in waiting:
             timeout = (
-                max(0.0, deadline - time.monotonic())
+                self.start_timeout_s
                 if event.kind == "episode_started"
-                else seconds
+                else 10 * _budget_ms(entry.bound.requirements, rate_hz) / 1000
             )
-            if not delivery.done.wait(timeout):
+            if not delivery.done.wait(max(0.0, start + timeout - time.monotonic())):
                 error = TimeoutError(
                     f"{event.kind} barrier timed out after {timeout:g} s"
                 )
@@ -277,7 +377,17 @@ class HookChain:
                 if entry.bound.requirements.on_error == "fail":
                     raise HookError(f"hook {entry.bound.name}: {error}")
 
-    def status(self) -> dict[str, float | int | str]:
+    def summaries(self) -> dict[str, dict[str, Any]]:
+        """Per hook, by name in the order they run; a name used again gets its index."""
+        out: dict[str, dict[str, Any]] = {}
+        for i, entry in enumerate(self.entries):
+            name = entry.bound.name
+            while name in out:
+                name += f":{i}"
+            out[name] = entry.stats.summary()
+        return out
+
+    def status(self) -> dict[str, Any]:
         return {
             "hook_ms": round(self.ms, 3),
             "hook_max_ms": round(self.max_ms, 3),
@@ -289,6 +399,7 @@ class HookChain:
             ),
             "hook_over": sum(e.stats.over for e in self.entries),
             "filtered": self.filtered,
+            "hooks": self.summaries(),
         }
 
     def log_stats(self) -> None:

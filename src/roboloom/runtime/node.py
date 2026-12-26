@@ -15,6 +15,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 
 from roboloom.config import (
@@ -44,6 +45,7 @@ from roboloom.recording.episodes import (
     check_label,
     parse_save,
 )
+from roboloom.recording.hook_values import HOOK_VALUES
 from roboloom.recording.saver import BackgroundSaver
 from roboloom.robots.base import Follower
 from roboloom.robots.safety import FollowerSafety
@@ -64,6 +66,8 @@ COMMANDS = (
     "stop_teleop",
     "load_policy",  # another policy, outside an episode (runtime.policy_load)
 )
+from roboloom.runtime import hook_requests
+from roboloom.runtime.episode_events import Why
 from roboloom.runtime.events import (
     _decode_event as _decode_event,  # noqa: PLC0414 - re-exported for the node loops
 )
@@ -71,6 +75,8 @@ from roboloom.runtime.events import _event, _quit, _send
 from roboloom.runtime.events import _events as _batch_events
 from roboloom.runtime.flow import (
     DERIVE_PREFIX,
+    HOOK_REQUEST,
+    HOOKS,
     INTENT_PREFIX,
     STATE_PREFIX,
     STATUS_SUFFIX,
@@ -83,6 +89,7 @@ from roboloom.runtime.policy_load import (
     parse_words,
     policy_node,
 )
+from roboloom.runtime.session_hooks import REQUESTS, REQUESTS_CLOSED, SessionHooks
 from roboloom.trackers.base import Tracker
 
 
@@ -96,6 +103,7 @@ log = logging.getLogger("roboloom.runtime.node")  # __name__ is __main__ in a no
 
 READY = ("following", "ready", "running")  # controller states that may start an episode
 MAX_FAILED_SAVES = 2
+FIFO_READ = 4096  # bytes at once: as many as one write of a command has at most
 # How long the session FIFO may have no writer before the operator counts as gone. The
 # launching process keeps it open for as long as it lives (Session.launch).
 OPERATOR_GONE_NS = 300_000_000
@@ -164,9 +172,24 @@ def start_warning(cfg: RobotConfig, latest: dict[str, dict], now_ns: int) -> str
                 f"{n} episodes are waiting to be saved (max_pending_saves {m}); "
                 "wait, then retry start"
             )
-    return latched_follower_warning(cfg, latest) or controller_warning(
-        cfg, latest, now_ns
+    return (
+        latched_follower_warning(cfg, latest)
+        or hooks_warning(cfg, latest)
+        or controller_warning(cfg, latest, now_ns)
     )
+
+
+def hooks_warning(cfg: RobotConfig, latest: dict[str, dict]) -> str | None:
+    """Why the episode hooks keep an episode from starting: without them its checks and
+    what they record would be missing unnoticed."""
+    if not cfg.hooks:
+        return None
+    fields = latest.get(HOOKS, {}).get("fields", {})
+    if fields.get("state") == "failed":  # waiting does not help
+        return node_log.with_log(f"hooks: {fields.get('error')}", fields)
+    if fields.get("state") != "ready":
+        return "hooks: still loading; wait, then retry start"
+    return None
 
 
 def follower_latch_warning(follower: str, fields: Mapping[str, object]) -> str | None:
@@ -456,6 +479,24 @@ def _session(node, cfg: RobotConfig):
         with open(os.environ["ROBOLOOM_REPORT_PATH"], "a") as out:
             out.write(json.dumps(payload) + "\n")
 
+    hooks = SessionHooks(cfg, partial(_send, node), report) if cfg.hooks else None
+    asks = hook_requests.HookRequests(cfg, report, teleop_warning)
+
+    def forward(request: dict, why: Why | None = None) -> None:
+        nonlocal episode, stopped
+        if (command := request["command"]) in ("start", "teleop"):
+            episode, stopped = episode or command == "start", False
+        elif command in ("stop", "discard"):
+            episode, stopped = False, True
+        elif command == "stop_teleop" and not episode:
+            stopped = True
+        msg = p.make("session", request)
+        _send(node, "control", msg)
+        if hooks is not None:
+            hooks.sent(request, latest, why)
+        starting = hooks.starting if hooks is not None else None
+        asks.sent(request, msg.t_ready_ns, starting)
+
     def recorder_report(msg: Envelope) -> None:
         payload = msg.payload
         state = recorder_state_after(payload)
@@ -476,6 +517,9 @@ def _session(node, cfg: RobotConfig):
             if state is not None or progress:
                 recorder["t_ns"] = msg.t_ready_ns
         report({**payload, "recorder_t_ns": msg.t_ready_ns} if progress else payload)
+        if hooks is not None:
+            hooks.reported(msg.payload)
+        asks.reported(msg.payload)
         if (
             payload.get("command") == "start"
             and "error" in payload
@@ -485,8 +529,7 @@ def _session(node, cfg: RobotConfig):
         ):
             # The others took a typed `start` that the recorder refused, and no Session
             # waits for the answer to stop them (`Session.start`).
-            stop = {"command": "stop", "task": ""}
-            _send(node, "control", p.make("session", stop))
+            forward({"command": "stop", "task": ""})
 
     try:
         while True:
@@ -501,9 +544,13 @@ def _session(node, cfg: RobotConfig):
                     if msg.payload.get("command") == "quit":
                         return
                     recorder_report(msg)
+                elif asks.take(event_id, msg):
+                    pass
+                elif hooks is not None and event_id in (REQUESTS, REQUESTS_CLOSED):
+                    hooks.take(event_id, msg)
                 continue
             try:
-                data = os.read(fd, 4096)
+                data = os.read(fd, FIFO_READ)
             except BlockingIOError:  # a writer holds the FIFO, nothing to read
                 data, unheld_ns = b"", 0
             else:
@@ -527,12 +574,12 @@ def _session(node, cfg: RobotConfig):
                         "level": "error",
                     }
                 )
-                discard = {"command": "discard", "task": ""}
-                _send(node, "control", p.make("session", discard))
+                if hooks is not None:  # nobody watches what a held start would move
+                    hooks.cancel("the end of the operator's process")
+                why: Why = ("shutdown", "", "the operator's process is gone")
+                forward({"command": "discard", "task": ""}, why)
             if gone_ns and time.monotonic_ns() - gone_ns > QUIT_AFTER_NS:
-                _send(
-                    node, "control", p.make("session", {"command": "quit", "task": ""})
-                )
+                forward({"command": "quit", "task": ""})
                 quitting = True
                 continue
             while b"\n" in pending:
@@ -545,6 +592,8 @@ def _session(node, cfg: RobotConfig):
                 if cmd not in COMMANDS:
                     report({**request, "error": f"unknown command {cmd!r}"})
                     continue
+                if hooks is not None and cmd != "save":
+                    hooks.cancel(cmd)  # it is newer than a start that still waits
                 if cmd in ("start", "home"):
                     now = time.monotonic_ns()
                     warning = (
@@ -561,6 +610,8 @@ def _session(node, cfg: RobotConfig):
                     awaited = None  # if any, a lost one: shown until now
                 if cmd == "start" and index is not None:
                     request["episode_index"] = index
+                if cmd == "start" and hooks is not None and hooks.hold(request, latest):
+                    continue  # it goes out below, once the hooks agree
                 if cmd in ("teleop", "policy", "stop_teleop"):
                     warning = teleop_warning(cfg, cmd, latest, time.monotonic_ns())
                     if warning is not None:
@@ -592,7 +643,10 @@ def _session(node, cfg: RobotConfig):
                         if "error" in request:
                             raise ValueError(request["error"])
                         check_label(request.get("label"))
-                        fields = check_fields(request.pop("fields", None))
+                        given = request.pop("fields", None)
+                        fields = check_fields(given)
+                        if hooks is not None:
+                            fields = hooks.fields(given)
                     except ValueError as exc:
                         refused = {"id": request.get("id"), "command": cmd}
                         report({**refused, "error": str(exc)})
@@ -608,6 +662,8 @@ def _session(node, cfg: RobotConfig):
                     try:
                         request["aborted"] = check_aborted(request["aborted"])
                         request["fields"] = check_fields(fields)
+                        if hooks is not None:
+                            request["fields"] = hooks.fields(fields)
                     except ValueError:
                         del request["aborted"]
                 if cmd == "save" or (cmd == "discard" and "aborted" in request):
@@ -618,13 +674,9 @@ def _session(node, cfg: RobotConfig):
                         for name in cfg.controllers
                         if name in latest
                     }
-                if cmd in ("start", "teleop"):
-                    episode, stopped = episode or cmd == "start", False
-                elif cmd in ("stop", "discard"):
-                    episode, stopped = False, True
-                elif cmd == "stop_teleop" and not episode:
-                    stopped = True
-                _send(node, "control", p.make("session", request))
+                    if asks.asked:
+                        request["requests"] = asks.asked
+                forward(request)
                 # progress shows in the robot, leader and policy status
                 if cmd in ("home", "teleop", "policy", "stop_teleop", "load_policy"):
                     report({**request, "ok": True})
@@ -633,6 +685,23 @@ def _session(node, cfg: RobotConfig):
                     break
             if quitting:
                 continue
+            # what hooks asked for, unless a command of the operator is still on its way
+            if not pending and len(data) < FIFO_READ and not unheld_ns:
+                asks.decide(latest, time.monotonic_ns(), forward)
+            if (
+                hooks is not None
+                and not unheld_ns  # else the operator may be gone
+                and (held := hooks.agreed()) is not None
+            ):
+                # nothing newer came; is everything else still ready after the check?
+                warning = start_warning(cfg, latest, time.monotonic_ns())
+                index = next_episode_index(latest.get("recorder", {}).get("fields", {}))
+                if index is not None:
+                    held["episode_index"] = index
+                if warning is None:
+                    forward(held)
+                else:
+                    hooks.refuse(warning)
             event_id, msg = _event(node)
             if event_id == "report_closed":
                 recorder_closed = True
@@ -655,6 +724,10 @@ def _session(node, cfg: RobotConfig):
                                 report(awaited.note(fields))
                             if not awaited.lost:
                                 awaited = None
+            elif asks.take(event_id, msg):
+                pass  # decided on once the operator's commands are read again
+            elif hooks is not None and event_id in (REQUESTS, REQUESTS_CLOSED):
+                hooks.take(event_id, msg)
             now = time.monotonic_ns()
             if (
                 status_path and latest and now - written_ns > 200_000_000
@@ -673,6 +746,8 @@ def _session(node, cfg: RobotConfig):
                 os.replace(tmp, status_path)
                 written_ns = now
     finally:
+        if hooks is not None and quitting:
+            hooks.finish(partial(_event, node))
         os.close(fd)
         if gone_ns:  # what Session.close would have removed
             try:
@@ -1236,6 +1311,7 @@ def _policy(node, controller: PolicyController):
     `ROBOLOOM_POLICY` ("module:callable") and `ROBOLOOM_POLICY_KWARGS` (JSON) override the
     configured policy, so `roboloom infer --policy` needs no edited YAML."""
     status = StatusReporter(Publisher(controller.name), "controller")
+    notes = Publisher(controller.name)  # not the commands' sequence numbers
     kwargs = os.environ.get("ROBOLOOM_POLICY_KWARGS")
     warm_sent: dict[str, int] = {}
     warmed: set[str] = set()
@@ -1256,6 +1332,10 @@ def _policy(node, controller: PolicyController):
                 # loop (130-500 ms measured in mock). Send it now, while the follower is
                 # not armed and ignores commands, and wait until a fresh state confirms
                 # the follower finished stalling before reporting ready.
+                if controller.records_notes and not warm_sent:
+                    # the recorder must not stall in the first rows of an episode
+                    nothing: dict = {"command_seqs": [], "values": {}}
+                    _send(node, HOOK_VALUES, notes.make(HOOK_VALUES, nothing))
                 warm_sent[follower] = now
                 _send(
                     node,
@@ -1337,14 +1417,23 @@ def _policy(node, controller: PolicyController):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+                if noted := controller.hook_values(sent):
+                    _send(node, HOOK_VALUES, notes.make(HOOK_VALUES, noted))
                 for leader, release in controller.take_sync_releases().items():
                     _send(node, sync_outputs[leader], release)
             elif event_id == "session" and msg is not None:
                 command = msg.payload["command"]
+                by_hook = msg.payload.get("requested_by")
+                if command == "teleop" and by_hook and not controller.running:
+                    # the episode failed meanwhile, and keeps the reason it ended for
+                    log.warning("teleop for hook %s: the episode has ended", by_hook)
+                    continue
                 if command == "start":
                     stopped = ""
                 if command in ("start", "load_policy"):
                     status.last_ns = None  # publish the new episode or refusal promptly
+                if command in ("stop", "discard", "estop", "release"):
+                    status.last_ns = None  # what the whole episode did, for its record
                 if command in ("save", "discard", "load_policy"):
                     # the last episode's record has its policy by now, or there is none
                     controller.episode_policy = {}
@@ -1354,6 +1443,7 @@ def _policy(node, controller: PolicyController):
                     # what the last episode failed with, or a refused teleop/policy,
                     # shows until the next attempt
                     controller.error = ""
+                began_command = time.monotonic_ns()
                 try:
                     if command in ("stop", "discard", "estop", "release"):
                         # also ends a failed episode: ready again
@@ -1407,6 +1497,11 @@ def _policy(node, controller: PolicyController):
                 except Exception as exc:  # e.g. the policy's reset() raised
                     log.exception("%s failed", command)
                     controller.fail(f"{command}: {type(exc).__name__}: {exc}")
+                done_command = time.monotonic_ns()
+                if done_command - began_command > SLOW_TICK_NS:
+                    # a hook's handler (or the policy's reset) held this loop, and
+                    # with it the followers' states
+                    tick_done_ns = done_command
             elif event_id == "tick":
                 now = time.monotonic_ns()
                 silent = [
@@ -1439,6 +1534,10 @@ def _policy(node, controller: PolicyController):
                     _send(node, command_output(name), command)
                 if sent:
                     commands.append(time.monotonic_ns())
+                if noted := controller.hook_values(sent):  # after the commands
+                    _send(node, HOOK_VALUES, notes.make(HOOK_VALUES, noted))
+        for asked in hook_requests.messages(notes, controller.outbox):
+            _send(node, HOOK_REQUEST, asked)
         # after the commands: an episode ended just now is not reported `ready` first
         if controller.poll_link():
             status.last_ns = None
@@ -1553,6 +1652,7 @@ def _recorder(node, cfg: RobotConfig):
                     request.get("note"),
                     request.get("controllers"),
                     request.get("fields"),
+                    request.get("requests"),
                 ),
                 "episodes": writer.episodes,
                 "metrics": metrics,
@@ -1630,7 +1730,9 @@ def _recorder(node, cfg: RobotConfig):
                     "warn" if any(writer.missing.values()) and writer.active else "ok"
                 )
                 _send(node, "status", status.make(fields, level, now))
-            if event_id in writer.samples and msg is not None:
+            if event_id in writer.hook_values and msg is not None:
+                writer.ingest(event_id, msg)
+            elif event_id in writer.samples and msg is not None:
                 writer.ingest(event_id, msg)
                 if event_id in cfg.followers and msg.payload.get(
                     "mode"
@@ -1695,6 +1797,7 @@ def _recorder(node, cfg: RobotConfig):
                                 msg.payload.get("note"),
                                 msg.payload.get("controllers"),
                                 msg.payload.get("fields"),
+                                msg.payload.get("requests"),
                             )
                             saver.submit(path, ident)
                             pending, total = saver.progress
@@ -1729,6 +1832,7 @@ def _recorder(node, cfg: RobotConfig):
                                     frames=writer.written,
                                     controllers=msg.payload.get("controllers"),
                                     fields=msg.payload.get("fields"),
+                                    requests=msg.payload.get("requests"),
                                     **aborted,
                                 )
                         ack = {}
@@ -1807,6 +1911,10 @@ def main() -> None:
         from roboloom.runtime import latest_samples
 
         latest_samples.run(node, cfg)
+    elif name == HOOKS and cfg.hooks:
+        from roboloom.runtime import episode_hooks
+
+        episode_hooks.run(node, cfg)
     elif name in cfg.followers:
         _follower(node, cfg.followers[name], cfg)
     elif name in cfg.controllers:

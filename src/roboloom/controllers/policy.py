@@ -127,6 +127,7 @@ from ..hooks import (
     StepContext,
 )
 from ..hooks.config import build_hooks, parse_hooks
+from ..hooks.link import HookOutbox
 from ..inputs.base import TakeoverSyncInput
 from ..robots.base import Follower
 from .base import Controller, FollowerView, HeldTakeover, Takeover
@@ -313,7 +314,9 @@ class PolicyController(Controller):
             self.names,
             teleop=bool(cfg.get("teleop")),
             backend=self.backend,
+            teleop_sync=self.teleop_sync is not None,
         )
+        self.outbox = HookOutbox()  # what the hooks send; the node's loop passes it on
         self.hooks = HookChain()
         self.hook_steps = 0
         self.episode: dict[str, Any] | None = None
@@ -761,6 +764,7 @@ class PolicyController(Controller):
         if any(v.mode in ("FAULT", "ESTOP") for v in views.values()):
             return {}
         self._period_observation = None
+        self.hooks.recorded.clear()
         out: dict[str, Envelope] = {}
         for c in self.teleop.values():
             if c.source is None or c.source.name != input_name:
@@ -793,6 +797,26 @@ class PolicyController(Controller):
                 )
             self.executed = np.concatenate(parts)
         return out
+
+    @property
+    def may_ask(self) -> bool:
+        """Whether a hook here can send the session something: one of the YAML, or one
+        the policy brings, which is known only once the policy is loaded."""
+        return self.backend == "process" or bool(self.hook_entries)
+
+    @property
+    def records_notes(self) -> bool:
+        """Whether the YAML declares notes of a hook as dataset columns."""
+        return any(entry.record for entry in self.hook_entries)
+
+    def hook_values(self, sent: Mapping[str, Envelope]) -> dict[str, Any] | None:
+        """For the recorder: the notes the commands `sent` were made with, or None."""
+        if not sent or not self.hooks.recorded:
+            return None
+        return {
+            "command_seqs": [msg.seq for msg in sent.values()],
+            "values": dict(self.hooks.recorded),
+        }
 
     def _teleop_context(self, ctx: StepContext) -> StepContext | None:
         if not self.running:
@@ -1181,6 +1205,7 @@ class PolicyController(Controller):
                 contributed,
                 hook_spec,
                 search=[str(self.cfg.get("__robot_dir__") or "")],
+                connect=self.outbox.link,
             )
         )
         # Map observation keys to their producers once, without decoding any samples.
@@ -1215,11 +1240,18 @@ class PolicyController(Controller):
         self._use_hooks(*self._build_hooks(offered, self.spec()))
 
     def _event(self, event: Event) -> None:
+        began = time.monotonic_ns()
         try:
             self.hooks.emit(event, rate_hz=self.rate_hz)
         except HookError as exc:
             self.fail(str(exc))
             raise
+        # As during a sync inference, newer samples wait in the queue meanwhile. Taken
+        # for stale, the old ones would start the policy over, which waits here again.
+        ended = time.monotonic_ns()
+        for name in self.max_age_ms:  # one block for the events of one handover
+            first, _ = self._sync_blocks.get(name, (began, ended))
+            self._sync_blocks[name] = (first, ended)
 
     def spec(self) -> PolicySpec:
         """The observation's features and the action's names this policy is given."""
@@ -1265,7 +1297,9 @@ class PolicyController(Controller):
         self.hooks.reset_stats()  # before the event: its errors count for this episode
         # The barrier queues behind the preceding EpisodeEnded on each step hook.
         self.hooks.emit(
-            EpisodeStarted(task, episode_index, self.dataset_root, started_at),
+            EpisodeStarted(
+                task, episode_index, self.dataset_root, started_at, episode_id
+            ),
             rate_hz=self.rate_hz,
         )
         self.policy.reset()
@@ -1282,6 +1316,7 @@ class PolicyController(Controller):
             "task": task,
             "episode_index": episode_index,
             "dataset_root": self.dataset_root,
+            "episode_id": episode_id,
             "started_at": started_at,
             "t0": t0,
             "commands": 0,
@@ -1323,6 +1358,7 @@ class PolicyController(Controller):
             filtered_steps=self.hooks.filtered,
             started_at=episode["started_at"],
             duration_s=round(time.monotonic() - episode["t0"], 3),
+            episode_id=episode["episode_id"],
         )
         self.hooks.log_stats()
         self.hooks.emit(event, settle=settle)
@@ -1540,7 +1576,7 @@ class PolicyController(Controller):
                 if observation is None:
                     self.state = "waiting_observation"
                     return {}
-                if wanted and self.inference == "sync":
+                if wanted and (self.inference == "sync" or self._sync_blocks):
                     checked_at = time.monotonic_ns() if now_ns is None else now
                     if self._stale_sources(checked_at):
                         # Never extend the allowance by starting a new inference on
@@ -1574,6 +1610,7 @@ class PolicyController(Controller):
                 return {}
             chosen = self.queue.popleft().copy()
             chosen[self.hold_index] = held[self.hold_index]
+            self.hooks.recorded.clear()  # until the next action
             try:
                 filtered = self.hooks.run(
                     chosen,

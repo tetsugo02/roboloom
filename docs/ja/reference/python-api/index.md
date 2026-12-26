@@ -13,7 +13,7 @@
 | `roboloom` | `Session`，`EpisodeInfo`・`EpisodeResult`・`EpisodeFailed`・`SessionError`，`InProcessSession`，`load_config`・`resolve_config`，`init_project`，`Sample`，例外 | [Session](session.md) |
 | `roboloom.setup` | 計測と設定の手順（EEPROM，零点，可動域，重力，姿勢，卓上試験），`Operator` | [Setup](setup.md) |
 | `roboloom.policy` | 方策の形（`Policy`，`PolicySpec`），`load_policy`，`hold`，LeRobot・別process・再生の読み込み | [policy](policy.md) |
-| `roboloom.hooks` | `HOOKS_API`, `Hook`, `Requirements`, `HookSpec`, `StepContext`, `ChunkPosition`, events, `HookChain` <span class="status status--mock">Mock only</span> | [Hooks](policy.md#hooks) |
+| `roboloom.hooks` | `HOOKS_API`, `Hook`, `Requirements`, `HookSpec`, `StepContext`, `ChunkPosition`, `HookLink`, events, `HookChain` <span class="status status--mock">Mock only</span> | [Hooks](policy.md#hooks) |
 | `roboloom.recording` | datasetの検査（`check_dataset`），episodeごとの記録（`episodes`），特徴量（`features`） | [Recording](recording.md) |
 
 ## CLI and Python { #cli-and-python }

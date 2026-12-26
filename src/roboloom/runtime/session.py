@@ -47,6 +47,7 @@ from ..controllers.policy import PolicyController
 from ..core.node_log import with_log
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
+from ..hooks.config import check_timeout_s
 from ..loaded import change_refusal, changed_settings
 from ..operator import Operator
 from ..recording.episodes import (
@@ -63,9 +64,10 @@ from ..ui.client import SessionClient
 from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
 from . import latest_samples
-from .flow import write_flow
+from .flow import HOOKS, write_flow
 from .latest_samples import Latest
 from .policy_load import load_warning, policy_node, refusal
+from .session_hooks import DRAIN_S
 
 
 @dataclass(frozen=True)
@@ -166,7 +168,8 @@ class EpisodeResult:
         warnings: The quality limits (`quality:` of the recorder YAML) it exceeded.
         label: The verdict supplied with the episode, `"success"` or `"failure"`, else None.
         pending: The episode is queued. While pending, saved is False and index is None.
-        fields: The named values saved with the episode (`save`), {} without any.
+        fields: The named values saved with the episode (`save`), with those episode
+            hooks had recorded by then; {} without any.
     """
 
     task: str
@@ -397,6 +400,7 @@ class Session:
     _stop_ns: int | None = None
     # the streams `latest` reads, as given to `launch(latest=[...])`
     _latest_names: tuple[str, ...] = ()
+    _asked_to_stop: dict | None = None  # the last `hook_request` to stop, see `poll`
 
     def __init__(
         self,
@@ -681,10 +685,13 @@ class Session:
 
         An actuated leader goes limp. The follower torque goes off when `release` is
         true; when it is None, the operator is asked (Enter releases, `hold` keeps the
-        follower holding) and without an operator the follower keeps holding."""
+        follower holding) and without an operator the follower keeps holding. Episode
+        hooks have up to 10 s more to handle their last events."""
         if self._closed:
             return
         self._closed = True
+        if self.cfg.hooks:
+            timeout += DRAIN_S
         interrupted = False
         try:
             if self.alive:
@@ -816,6 +823,23 @@ class Session:
         return self._episode_id
 
     @property
+    def stop_request(self) -> dict | None:
+        """A hook asked to end the episode started last (`requests: [stop]`):
+        `{"command": "stop", "hook": <its name>, "reason": ..., "episode": <episode_id>}`,
+        else None. `record` and the operator screen then end the episode as when its time
+        is up. A script with a loop of its own reads this in it and calls `stop`; nothing
+        else ends the episode. It stays until the next `start`."""
+        self.poll()
+        return self._stop_request()
+
+    def _stop_request(self) -> dict | None:
+        """`stop_request` without reading new reports, which calls the listeners."""
+        asked = self._asked_to_stop
+        if asked is None or self._episode_id is None:
+            return None
+        return asked if asked["episode"] == self._episode_id else None
+
+    @property
     def pending_saves(self) -> int:
         """Queued and in-progress saves, as last reported by the recorder."""
         return int(
@@ -853,6 +877,8 @@ class Session:
             self._reports += new
             notifications = []
             for report in new:
+                if "hook_request" in report:
+                    self._asked_to_stop = report["hook_request"]
                 result = self._track_save(report)
                 if report.get("command") == "saved" and "error" in report:
                     message = self._save_failure_message(report)
@@ -1070,11 +1096,14 @@ class Session:
             now = time.monotonic()
             failed = any(
                 status.get(name, {}).get("fields", {}).get("state") == "failed"
-                for name in self.cfg.controllers
+                for name in (
+                    *self.cfg.controllers,
+                    *([HOOKS] if self.cfg.hooks else []),
+                )
             )
             # A policy that failed in the last episode is ready again once that
             # episode was stopped or discarded (its status follows within a moment);
-            # one that did not load stays failed, and waiting does not help.
+            # one that did not load (or hooks) stays failed, and waiting does not help.
             if not failed:
                 failed_since = None
             elif failed_since is None:
@@ -1199,14 +1228,20 @@ class Session:
         with the follower, `alignment_tolerance`) or while the previous episode is
         recording, stopped, or saving synchronously. A full save queue also refuses
         start. If recording cannot start after the command reached the followers and
-        policy, they are stopped too.
+        policy, they are stopped too. Hooks with `check_start: true` are asked first: the
+        start reaches the robot and the policy when they agree, and a hook that refuses,
+        or does not answer in time, is a SessionError with its reason.
         """
         if not task.strip():
             raise ValueError("task is required")
         stop_ns = self._stop_ns
         ident = self.send("start", task)
+        checking_s = check_timeout_s(self.cfg.hooks)
         try:
-            self.wait_report(ident)
+            if checking_s:
+                self.wait_report(ident, 10.0 + checking_s)
+            else:
+                self.wait_report(ident)
         except (KeyboardInterrupt, Cancelled):
             # The recorder may already have started while we waited for its reply.
             self._episode = self._episode or task
@@ -1737,7 +1772,8 @@ class Session:
         `task` is a string or a function of `EpisodeInfo`. `on_tick(status)` is called
         every `tick_s` while recording; when it returns True, the episode ends there and
         is kept, labelled and saved as when its time is up. Any other value goes on
-        recording. Ctrl-C sends ESTOP before discarding the
+        recording. A hook that asks to stop ends it in the same way (`stop_request`).
+        Ctrl-C sends ESTOP before discarding the
         episode and raises KeyboardInterrupt. A recording error also discards the
         episode. A controller failure, unexpected policy stop, or follower latch
         discards the episode and raises `EpisodeFailed`.
@@ -1785,6 +1821,8 @@ class Session:
                     # True itself (or numpy's): a count or an object is no decision
                     if isinstance(ended, bool | np.bool_) and ended:
                         break
+                if self.stop_request is not None:
+                    break
                 if (
                     steps is not None
                     and steps_done(status, episode=self.episode_id) >= steps

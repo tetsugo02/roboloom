@@ -43,6 +43,19 @@
 | `action.intervention` | float32 | (1,) | 方策に `teleop:` がある（option `policy_teleop`） | pickup 以降の teleop 指令は 1．自動[同期中の保持](../policy/intervention.md#teleop-sync)は 0 <span class="status status--mock">Mock only</span> |
 | `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | policy controller か，その派生class（`type: module:Class`）の YAML の `hooks:` entry に空でない `writes` がある（factory または `from: policy`） | 行内の全 follower の valid command のいずれかが hook で変更された場合 1．speed/safety limit の前の変化で，policy teleop を含む全 command の OR．write claim がなければ column は作らない．v0.2.4 以前に派生classで記録した dataset にはこの column がないため，続きは新しい dataset に記録する |
 
+## Hooks { #hooks }
+
+<span class="status status--mock">Mock only</span>
+
+| 列 | dtype | shape | ある条件 | 意味 |
+| --- | --- | --- | --- | --- |
+| `hook.<name>.<note>` | float32 か int64（宣言したもの） | (1,) | policy controller の `hooks:` の entry `<name>` が，`record` で `<note>` を宣言している | その行が `action` に記録した command を作った step で，hook が note した値．note しなかった行は，その episode の直前の値（最初の値の前は 0） |
+| `hook.<name>.valid` | float32 | (1,) | その entry に `record` がある | その step で宣言した値をすべて note したら 1 |
+
+| Detail | 説明 |
+| --- | --- |
+| — | `record` がなければ，これらの列はありません．宣言の仕方は [Record what a hook noted](../policy/hooks.md#record) にあります． |
+
 ## Metadata { #meta }
 
 | Detail | 説明 |
@@ -79,7 +92,7 @@
 | Detail | 説明 |
 | --- | --- |
 | — | LeRobot は `*.valid` の列を特別に扱いません．`valid` が0の行も，ほかの行と同じく学習に使われます．除き方は [dataの検査と学習](../data/check-and-train.md#training) と [valid](../data/format.md#valid) を参照してください． |
-| — | LeRobot は `observation.` で始まる列を観測の特徴量として，`action` で始まる列を行動の特徴量として方策の設定に載せます．ただし ACT などの方策のmodelが読む観測は，`observation.state`，`observation.environment_state` と画像です．`observation.meta.*`，`observation.<input>`，`observation.effort` は，datasetにあってもmodelの入力になりません． |
+| — | LeRobot は `observation.` で始まる列を観測の特徴量として，`action` で始まる列を行動の特徴量として方策の設定に載せます．ただし ACT などの方策のmodelが読む観測は，`observation.state`，`observation.environment_state` と画像です．`observation.meta.*`，`observation.<input>`，`observation.effort` は，datasetにあってもmodelの入力になりません．`hook.` で始まる列は，どちらの特徴量にもなりません． |
 
 ## Rakuda2 example { #rakuda2-example }
 

@@ -15,6 +15,7 @@ A configuration is a set of nodes, one per role. Each node runs as its own proce
 | `recorder` | aligns every node's output to dataset rows and saves them | LeRobotDataset |
 | `session` | takes operations (start, stop, save, …) and passes them on to the nodes | the operator screen, `roboloom session` |
 | `viewer` | optional live view of observations and actions, with latest-only inputs <span class="status status--mock">Mock only</span> | [Rerun viewer](../reference/configuration/viewer.md) |
+| `hooks` | optional classes of yours that get the events of every episode <span class="status status--mock">Mock only</span> | [Episode hooks](../data/episode-hooks.md) |
 | `trackers`, `estimators` | pose tracking, external-force estimation | Lighthouse, `effort` |
 
 ```mermaid

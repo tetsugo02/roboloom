@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
 import shlex
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -35,7 +37,7 @@ from .recording.video import (
     normalize_video_codec,
     video_codec_names,
 )
-from .runtime.flow import build_flow
+from .runtime.flow import build_flow, hook_nodes
 from .version import version
 
 if TYPE_CHECKING:
@@ -1334,6 +1336,10 @@ def _start(
                 saves=saves,
             )
         else:
+            if hook_nodes(cfg):
+                threading.Thread(
+                    target=_hear_hooks, args=(session,), daemon=True
+                ).start()
             _plain_loop(session)
     except BaseException as exc:
         error = exc
@@ -1390,6 +1396,20 @@ def send_session(fifo: Path, line: str) -> None:
         os.write(fd, (line + "\n").encode())
     finally:
         os.close(fd)
+
+
+def _hear_hooks(session: Session) -> None:
+    """While `_plain_loop` waits for a line: show what hooks say (the session's listener
+    does), and end the episode when one asks to stop."""
+    answered = None
+    with contextlib.suppress(OSError, RoboloomError):  # the session has ended
+        while session.alive:
+            asked = session.stop_request
+            if asked is not None and asked is not answered:
+                answered = asked
+                session.client.send("stop")
+                print("stopped for the hook; save or discard", flush=True)
+            time.sleep(0.2)
 
 
 def _plain_loop(session: Session) -> None:

@@ -306,6 +306,8 @@ error = abs(result.column("policy") - result.column("recorded"))  # [actions, jo
   `observation["timing"]`; what they read from `time.time()` is not the recording's.
 - `rows.parquet`: one row per action with `row`, `t_s`, `chunk`, `infer_ms`, `policy`,
   `filtered` (after `hold` and hooks), `command`, `recorded`, `changed`, `intervention`.
+- What hooks say and ask for (`ctx.notify`, `ctx.request`) is printed with its row and kept in
+  `PolicyCheck.requests`; nothing is done.
 - Hooks run for real and may write into the log directory of robot runs. The command lists them
   first; ask the user before running it when a hook writes logs, or give it another path.
 - Refused: `inference: async`, and a dataset without the observed features or with other
@@ -388,7 +390,8 @@ class SessionHook(Hook):
 - `Requirements.sources` defaults to `(policy,)`; include teleop to support takeover.
   YAML `sources` may only narrow it; teleop requires the policy's `teleop:` controllers.
 - Factory entry keys: `factory`, `kwargs`, `writes`, `sources`, `on_error`, `budget_ms`,
-  `name`. Exactly one of `factory` and `from`; at most one `from: policy` slot.
+  `name`, `record`, `requests`. Exactly one of `factory` and `from`; at most one
+  `from: policy` slot.
   All declared writes must fit inside the YAML limit; overlapping claims run in order.
 - Hold substitution precedes hooks. Claimed held joints may be written; remove old
   gripper-not-in-hold guards and NaN embedding from adapters. Keep shape/finite and
@@ -399,13 +402,17 @@ class SessionHook(Hook):
 - Observations are lazy, declared keys only, read-only arrays. Undeclared keys raise
   KeyError mentioning observe. No full image frame is built just because a hook exists.
 - Error policies: fail (writing default), hold (only written entries), pass (observe-only
-  default). Budget defaults to `0.5 / rate_hz` ms, using the input period for teleop;
+  default). Budget defaults to `500 / rate_hz` ms, using the input period for teleop;
   overruns count/warn only. V1 has no fallback or on_overrun. API = 1; newer refused.
 - Each hook has one ordered event worker; its methods never overlap. Start barrier
-  waits 60 s, ControlChanged/PolicyRestarted barriers budget_ms * 10, for step hooks
-  only. EpisodeEnded is async, after orphaned inference waits (10 s cap). Next start
-  queues behind it; a 60 s timeout refuses start. Event errors are logged and counted
-  in `hook_errors`, not fatal.
+  waits 60 s, ControlChanged/PolicyRestarted barriers up to budget_ms * 10 (by default
+  5000 / rate_hz ms: 500 ms at 10 Hz), for step hooks only: all at the same time (no
+  sum), each by its own budget. A handback is two events, so up to twice that. The policy
+  node takes no command meanwhile: keep these handlers short. During a handback the
+  screen still shows the leader as the driver, so `t` sends `policy` again, not a takeover:
+  press it again when the driver has changed (ESTOP always works). EpisodeEnded is async,
+  after orphaned inference waits (10 s cap). Next start queues behind it; a 60 s timeout
+  refuses start. Event errors are logged and counted in `hook_errors`, not fatal.
   Shutdown drains 60 s then workers close when finished. Protect state shared with async
   infer using the policy's own lock (the hook lock does not serialize infer).
 - Events: EpisodeStarted, EpisodeEnded (stopped/discarded/failed/estop/released/
@@ -417,5 +424,32 @@ class SessionHook(Hook):
   backend: process. Older servers have no events. from: policy + writes + server is
   refused at config load.
 - Record `action.filtered` only for YAML writing claims; see [recording](recording.md).
+- `ctx.notify(text, level="info"|"warn"|"error")` shows the operator a line (screen, `--plain`,
+  and the bell when it is on); no permission needed. `ctx.request("teleop"|"stop", reason)`
+  asks to hand over to the leader or to end the episode as at its time limit. It needs
+  `requests: [teleop, stop]` in the hook's YAML entry, and `Requirements(requests=...)` makes
+  a missing permission a refusal at load. The session decides with the operator's own checks
+  (`teleop:` configured, no FAULT/ESTOP); anything the operator did later, ESTOP and the end
+  of the episode win. The answer is on the screen and in `requests` of the episode's record.
+  Calling both in every step is fine: a request counts once until the control changes. It does
+  not change the step's action. `requests: [teleop]` with `teleop_sync` is refused at load
+  (the leader's arms would move by motor with nobody at them): use `notify`, and the operator
+  presses `t`. After a hook's takeover `t` hands back to the policy (it is a toggle).
+  **Ask the user before you give a hook `requests: [teleop]` or `[stop]`**: it then acts
+  during a robot run without anybody pressing a key. Outside `step`:
+  `self.link.notify/request` (class derived from `Hook`). `check-policy` only prints them.
+  `link` and `connect` are reserved names of `Hook` (roboloom calls `connect(link)` before
+  `bind`): never use them for a device. A hook with its own `link` keeps it, unconnected,
+  with a warning in the log; a `connect` of its own is called with the link.
+- `ctx.note(score=0.8)` keeps up to 16 scalars; the last value of each is in the status and
+  the episode's record, per hook (`controllers.<policy>.hooks`). To have a note in every
+  row, declare it: `name: gate` and `record: {score: float32, open: int64}` add the columns
+  `hook.gate.score`, `hook.gate.open` and `hook.gate.valid`. Declare only what the user
+  wants kept: it changes the dataset's features, so the episodes need a new dataset. Note
+  every declared value in every step (`valid` is 1 only then). `float32` takes numbers and
+  booleans, `int64` whole numbers and booleans; anything else counts in `hook_errors` and
+  leaves the action alone. Refused: `record` without `name`, a name used by two recording
+  hooks, `from: policy` when the policy brings no hook or several with a `step`, or with
+  `backend: server`.
   Report hooks as mock only, never hardware-verified. Effort feedback paths remain
   available for future extensions; do not resume paused bilateral work.

@@ -82,7 +82,11 @@ class Controller(ABC):
         followers: Mapping[str, Follower],
     ):
         if "hooks" in cfg and not self.accepts_hooks:
-            raise ConfigError("only policy controllers take hooks yet")
+            raise ConfigError(
+                "only policy controllers take hooks yet; for the events of an episode "
+                "(start, end, save, ...) with any controller, name a file of episode "
+                "hooks in the configuration: hooks: nodes/hooks.yaml"
+            )
         self.name, self.cfg, self.source = name, cfg, source
         self.followers = dict(followers)
         if not self.followers:

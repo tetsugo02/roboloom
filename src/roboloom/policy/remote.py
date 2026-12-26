@@ -405,7 +405,9 @@ class RemoteEvents(Hook):
 
     def on_event(self, event: Event) -> None:
         if event.kind in self.policy.events:
-            self.policy._call("event", {"type": event.kind, **asdict(event)})
+            fields = asdict(event)
+            fields.pop("episode_id", None)  # a server from before it refuses the event
+            self.policy._call("event", {"type": event.kind, **fields})
 
 
 def connect(
@@ -477,6 +479,11 @@ class _ServerHooks:
             if not isinstance(req, Requirements) or req.writes or req.api > 1:
                 raise ConfigError(
                     "remote event hooks must use API 1 and have no writes"
+                )
+            if req.requests:  # it would ask in vain
+                raise ConfigError(
+                    f"remote event hooks cannot ask for {', '.join(req.requests)}: use a "
+                    "local hooks: factory or backend: process"
                 )
             if not set(req.observe) <= set(spec.observation):
                 raise ConfigError(

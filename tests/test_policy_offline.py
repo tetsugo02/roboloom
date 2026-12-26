@@ -473,6 +473,51 @@ def test_a_hook_of_the_policy_is_named_too(project, recorded, caplog):
     assert "Gate:0" in caplog.text
 
 
+class Alarm(Gate):
+    """Tells and asks in every step from row 3 on."""
+
+    def step(self, action, ctx):
+        row = round((ctx.observation["observation.state"][0] - 2000) / 10)
+        if row >= 3:
+            ctx.notify("it slips", "warn")
+            ctx.request("stop", f"seen in row {row}")
+            ctx.request("teleop")
+
+    def on_event(self, event):
+        if event.kind == "episode_ended":
+            self.link.notify(f"ended: {event.reason}")
+
+
+def alarm() -> Alarm:
+    return Alarm()
+
+
+def test_what_a_hook_says_and_asks_for_is_kept_and_nothing_happens(project, recorded):
+    entry = {**HOOK, "factory": "test_policy_offline:alarm", "requests": ["stop"]}
+    cfg = _cfg(project, hooks=[entry])
+    result = check_policy(cfg, recorded, 0, "test_policy_offline:state")
+    assert result.error == "" and len(result.rows) == ROWS  # to the end, by the policy
+    first = {"row": 3, "hook": "release_gate"}
+    assert result.requests == [
+        {**first, "command": "notify", "text": "it slips", "level": "warn",
+         "allowed": True},
+        {**first, "command": "stop", "text": "seen in row 3", "level": "info",
+         "allowed": True},
+        {**first, "command": "teleop", "text": "", "level": "info", "allowed": False},
+        {**first, "row": ROWS - 1, "command": "notify", "text": "ended: stopped",
+         "level": "info", "allowed": True},
+    ]  # fmt: skip
+    text = result.describe()
+    assert "what the hooks said and asked for (nothing was done):" in text
+    assert "  row 3, release_gate: [warn] it slips\n" in text
+    assert "  row 3, release_gate: asks for stop (seen in row 3)\n" in text
+    assert "asks for teleop; requests: in the YAML does not allow it" in text
+    result.requests *= 5
+    assert "  ... and 8 more" in result.describe()
+    result.requests = []
+    assert "nothing was done" not in result.describe()
+
+
 def test_a_policy_with_teleop_on_an_episode_with_an_intervention(tmp_path):
     config = _project(tmp_path)
     options = ["policy", "policy_teleop"]

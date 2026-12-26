@@ -197,6 +197,9 @@ class SessionBackend:
         # Session.poll gives the failure of a queued save as an error note
         if is_save_failure(report) or report.get("level") == "error":
             self._signal("failure")
+        elif "hook" in report and "hook_request" not in report:
+            # (a hook that ends the episode is heard by its end)
+            self._signal("warning" if report["level"] == "warn" else "notice")
         line = describe_report(report)
         self._log(line.plain, style=str(line.style))
 
@@ -770,6 +773,7 @@ class SessionBackend:
                 running = True
                 try:
                     end, done = began + plan.seconds, 0
+                    asked = None  # what a hook asked to stop for
                     while (
                         time.monotonic() < end and not self._finish_recording.is_set()
                     ):
@@ -788,12 +792,15 @@ class SessionBackend:
                         )
                         if plan.steps and done >= plan.steps:
                             break
+                        if (asked := session.stop_request) is not None:
+                            break
                         self._finish_recording.wait(
                             min(0.1, max(0.0, end - time.monotonic()))
                         )
                     if (
                         plan.steps
                         and done < plan.steps
+                        and asked is None
                         and not self._finish_recording.is_set()
                     ):
                         self._log(f"ended by time at {done}/{plan.steps} steps", "warn")
@@ -1088,7 +1095,7 @@ class SessionBackend:
                             not stop_requested
                             and not self._busy
                             and not self._closing
-                            and session.failed_nodes()
+                            and (session.failed_nodes() or session._stop_request())
                         ):
                             self.submit("stop")
                             stop_requested = True

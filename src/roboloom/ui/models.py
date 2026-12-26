@@ -119,14 +119,14 @@ class Closed:
     outcome: str = "done"
 
 
-SignalKind = Literal["start", "end", "warning", "failure"]
+SignalKind = Literal["start", "end", "notice", "warning", "failure"]
 
 
 @dataclass(frozen=True)
 class Signal:
     """Something an operator who is not looking at the screen should notice: an episode
-    started or ended, a warning (its quality, a refused start) or a failure (a save, a
-    node or policy, ESTOP, FAULT). The app rings the bell for it."""
+    started or ended, what a hook says, a warning (its quality, a refused start, a hook)
+    or a failure (a save, a node or policy, ESTOP, FAULT). The app rings the bell for it."""
 
     kind: SignalKind
 

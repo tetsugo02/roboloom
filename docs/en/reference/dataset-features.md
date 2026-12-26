@@ -43,6 +43,19 @@
 | `action.intervention` | float32 | (1,) | the policy has `teleop:` (option `policy_teleop`) | 1 for teleop commands from pickup onward. The automatic [sync hold](../policy/intervention.md#teleop-sync) carries 0 <span class="status status--mock">Mock only</span> |
 | `action.filtered` <span class="status status--mock">Mock only</span> | float32 | (1,) | a `hooks:` entry in the YAML of a policy controller, or of a subclass of it (`type: module:Class`), has nonempty `writes` (factory or `from: policy`) | 1 if any valid command in any follower’s row interval was changed by a hook, before speed/safety limits; OR over all commands, including policy teleop. No column without writing claims. Datasets recorded with a subclass by v0.2.4 or older lack it, so record on into a new dataset |
 
+## Hooks { #hooks }
+
+<span class="status status--mock">Mock only</span>
+
+| Column | dtype | shape | Present when | Meaning |
+| --- | --- | --- | --- | --- |
+| `hook.<name>.<note>` | float32 or int64, as declared | (1,) | the `hooks:` entry `<name>` of a policy controller declares `<note>` under `record` | What the hook noted in the step whose command the row records as `action`; where it noted nothing, the episode's last value (0 before the first) |
+| `hook.<name>.valid` | float32 | (1,) | that entry has a `record` | 1 when that step noted every declared value |
+
+| Detail | Description |
+| --- | --- |
+| — | No such column exists without `record`. How to declare them is in [Record what a hook noted](../policy/hooks.md#record). |
+
 ## Metadata { #meta }
 
 | Detail | Description |
@@ -79,7 +92,7 @@
 | Detail | Description |
 | --- | --- |
 | — | LeRobot gives `*.valid` columns no special meaning: rows whose `valid` is 0 are trained on like any other. To leave them out, see [Checking the data and training](../data/check-and-train.md#training) and [valid](../data/format.md#valid). |
-| — | LeRobot puts every column starting with `observation.` into the policy configuration as an observation feature and every column starting with `action` as an action feature. The models of policies such as ACT, however, read `observation.state`, `observation.environment_state` and the images: `observation.meta.*`, `observation.<input>` and `observation.effort` are not model inputs, even when the dataset has them. |
+| — | LeRobot puts every column starting with `observation.` into the policy configuration as an observation feature and every column starting with `action` as an action feature. The models of policies such as ACT, however, read `observation.state`, `observation.environment_state` and the images: `observation.meta.*`, `observation.<input>` and `observation.effort` are not model inputs, even when the dataset has them. Columns starting with `hook.` are in neither group. |
 
 ## Rakuda2 example { #rakuda2-example }
 

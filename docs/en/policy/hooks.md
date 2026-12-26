@@ -4,6 +4,8 @@
 
 A hook is a local extension of a policy node: gate releases, correct residual actions, or observe lifecycle events without changing the policy implementation. Hooks are **mock only**; this example is not a validated tactile detector.
 
+For the events of an episode in collection too, with the result of its save and a check before the start, use [episode hooks](../data/episode-hooks.md).
+
 ## 1. Write a local hook { #write }
 
 Save this file next to the robot configuration, or in an installed package. The example assumes gripper counts increase toward open. Replace its image-mean condition with a task-specific detector before hardware validation. `step` may return `None` for unchanged input.
@@ -93,12 +95,90 @@ hooks:
     writes: [follower.r_arm_grip, follower.l_arm_grip]
 ```
 
-## 4. Check the mock run { #verify }
+## 4. Record what a hook noted { #record }
+
+<span class="status status--mock">Mock only</span>
+
+`ctx.note(score=0.8)` keeps up to 16 small values (numbers, booleans, text). The last value of each is in the [status](../reference/operator-screen.md#hooks) and, with the counts of each hook, in the [episode's record](../data/recording.md#episode-records). Nothing has to be declared for that.
+
+To have a value in every row of the dataset, declare its name and dtype (`float32` or `int64`) under `record`:
+
+```yaml
+hooks:
+  - factory: release_gate:make
+    # kwargs, writes and the rest as above
+    name: release_gate
+    record: {allow_release: int64}
+```
+
+| Column | Content |
+| --- | --- |
+| `hook.release_gate.allow_release` | What the hook noted in the step whose command the row records as `action` |
+| `hook.release_gate.valid` | 1 when that step noted every declared value, else 0. A value it did not note repeats the last one of the episode (0 before the first) |
+
+- Note every declared value in every step, also while nothing is wrong. During a takeover, only hooks with `teleop` in their `sources` step.
+- `float32` takes numbers and booleans, `int64` whole numbers and booleans. Another value (text, for example) leaves the row not valid and counts in `hook_errors`; the action the hook chose is sent all the same.
+- `name` is required, with letters, digits, `_` and `-`. Two hooks that record need different names.
+- With `from: policy`, the policy must bring exactly one hook with a `step`. `backend: server` is refused.
+- The columns belong to the dataset's layout. A dataset recorded without them cannot be continued: give the episodes another dataset (`dataset:` of the [experiment file](../reference/configuration/index.md#experiments) or of the option).
+- A policy trained on the dataset does not get these columns as input.
+
+## 5. Tell the operator, hand over or end the episode { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```python
+# .roboloom/<robot>/slip_alarm.py
+import numpy as np
+
+from roboloom.hooks import Hook, Requirements, StepContext
+
+
+class SlipAlarm(Hook):
+    """Mock demonstration: the gripper closed further than the object allows."""
+
+    def __init__(self, joint: str, closed: float):
+        self.joint, self.closed = joint, closed
+
+    def requirements(self) -> Requirements:
+        return Requirements(requests=("teleop",))
+
+    def step(self, action: np.ndarray, ctx: StepContext) -> None:
+        if ctx.state[ctx.index(self.joint)] < self.closed:
+            ctx.notify("the gripper is empty", "warn")
+            ctx.request("teleop", "the object slipped")
+```
+
+```yaml
+hooks:
+  - factory: slip_alarm:SlipAlarm
+    kwargs: {joint: follower.r_arm_grip, closed: 1700}
+    name: slip_alarm
+    requests: [teleop]    # and / or stop
+```
+
+| Call | What happens | Permission |
+| --- | --- | --- |
+| `ctx.notify(text, level="info")` | The operator reads `<hook>: <text>`, on the screen and with `--plain`. With [`bell: true`](../reference/operator-screen.md#bell) it rings: once for `info`, twice for `warn`, three times for `error` | None |
+| `ctx.request("teleop", reason)` | The leader takes over, as when the operator presses `t` ([an intervention](intervention.md#hook-takeover)) | `requests: [teleop]` |
+| `ctx.request("stop", reason)` | The episode ends as when its time is up, and is saved or left for you to decide as usual | `requests: [stop]` |
+
+- `requests` in the YAML decides. A hook that names in `Requirements.requests` what its entry does not allow is refused at load; one that asks without permission is refused when it asks. For a hook the policy brings, write the `- from: policy` entry with `requests`.
+- A request passes the same checks as the operator's command: `teleop` needs `teleop:` in the policy YAML, and is refused while a follower is in FAULT or ESTOP. What the operator does comes first. A request older than their last command, after ESTOP or after the end of its episode has no effect.
+- The answer is shown, and kept under `requests` in the [episode's record](../data/recording.md#episode-records), also when it is no.
+- You may call both in every step. A request counts once until the control changes (a takeover or a handback) or the next episode starts, so a hook that goes on asking takes over again after a handback. The same text is shown again after 5 s, and at most 5 texts of a level in 5 s.
+- The action of the step is sent all the same. To keep the gripper closed until the leader has it, change the action as well (`writes`).
+- `requests: [teleop]` is refused together with [`teleop_sync`](intervention.md#teleop-sync): the leader's arms would move by their motors although nobody pressed anything. Use `notify`, and press `t` yourself.
+- Outside `step`, in an event handler or a thread of your own, use `self.link.notify(...)` and `self.link.request(...)`. This needs the base class `Hook`.
+- `link` and `connect` are reserved names of `Hook`: roboloom calls `connect(link)` before `bind`, and that sets `self.link`. A hook that has a `link` of its own (set in `__init__`, on the class or as a property) keeps it. It is then not connected, and a warning in the log says so; `ctx.notify` and `ctx.request` work all the same. Give a method of your own another name than `connect`: roboloom would call it with the link.
+- Hooks on a [policy server](remote.md#hooks) cannot reach the session: name them in `hooks:` of the policy node.
+
+## 6. Check the mock run { #verify }
 
 1. Validate the configuration with `roboloom validate <robot> --with policy --with policy_teleop --mock`.
 2. Launch a mock policy episode and try takeover and handback. Steps run only during an episode; plain joint teleop/record nodes keep hooks disabled.
-3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
-4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`.
+3. Inspect `hook_ms`, `hook_max_ms`, `hook_errors`, `hook_error`, `hook_over`, `filtered` on the screen, and `hooks` (each hook's counts and notes) in the details of the policy node. The policy's [log file](custom.md#output) has each hook's episode-end line (`ms`, `max_ms`, `errors`, `last_error`, `over`, `changed`, `notes`) and the tracebacks of its errors.
+4. Check `action.filtered` in the dataset. It is float32 `[1]`, OR over all commands/followers in a row, and exists only when YAML has nonempty hook `writes`. Check the columns of `record`, too.
 
 To see in which rows a hook changes the action, give it a recorded episode with [`roboloom check-policy`](evaluation.md#check-policy). It needs no robot and no dataflow.
 

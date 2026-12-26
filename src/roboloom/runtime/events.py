@@ -7,6 +7,7 @@ the flow; `_events` collapses a buffered backlog into its samples plus one tick.
 from __future__ import annotations
 
 from ..core.protocol import Envelope
+from .flow import REQUEST_PREFIX
 
 
 def _send(node, output: str, msg: Envelope) -> None:
@@ -16,8 +17,10 @@ def _send(node, output: str, msg: Envelope) -> None:
 def _decode_event(event) -> tuple[str | None, Envelope | None]:
     if event is None:
         return None, None
-    if event.get("type") == "INPUT_CLOSED" and event.get("id") == "report":
-        return "report_closed", None
+    if event.get("type") == "INPUT_CLOSED":
+        ident = str(event.get("id"))
+        if ident in ("report", "event") or ident.startswith(REQUEST_PREFIX):
+            return f"{ident}_closed", None
     if event.get("type") != "INPUT":
         return None, None
     return event["id"], None if event["id"] == "tick" else Envelope.decode(

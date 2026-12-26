@@ -127,8 +127,10 @@ streaming_encoding: false
 - After a dataset commit the recorder attempts to append one JSON line to
   `meta/roboloom_episodes.jsonl`: `episode`,
   `saved`, `task`, `frames`, `metrics`, `controllers` (each controller's status when
-  `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`), `label` (`success` /
-  `failure` / null), `note` and `fields`. Set the verdict when saving (`save(label=...)`,
+  `save` was requested: a policy's `infer_max_ms`, `dropped`, `error`, `hooks`), `label` (`success` /
+  `failure` / null), `note`, `fields` and `requests` (what hooks asked for with
+  `ctx.request`: `t_s`, `hook`, `command`, `reason`, `accepted`, `refused`; absent without any,
+  Mock only). Set the verdict when saving (`save(label=...)`,
   `record(..., label=...)`, typed `save success`) or afterwards with
   `roboloom label [robot] <episode|last> success|failure` (appends a line; later lines win;
   in Python `episodes.label(root, episodes.last(root), "success")`).
@@ -140,11 +142,13 @@ streaming_encoding: false
   finite numbers or booleans; typed ones are text. Names have no `=` and at most 64
   characters, all fields together at most 2048 bytes as JSON; anything else is refused
   before saving. The key is absent when no field was given. An annotation line always
-  holds the complete verdict, note and fields.
+  holds the complete verdict, note and fields. `labelled` is when a person last gave any of
+  them after the save; a value an episode hook adds late does not set it.
 - A run that ended early (ESTOP, FAULT, a failed policy, controller or node, Ctrl-C) is
   discarded, and its outcome is appended to **another file**, `meta/roboloom_aborted.jsonl`
   (Mock only): `aborted` (when), `ended` (`estop` / `fault` / `policy` / `controller` /
-  `node` / `interrupt`), `node`, `reason`, `task`, `frames`, `controllers` and `fields`. It
+  `node` / `interrupt`), `node`, `reason`, `task`, `frames`, `controllers`, `fields` and
+  `requests`. It
   has no `episode`: the run has no index in the dataset. `roboloom record`, `infer` with a
   task and `Session.record` write it. An episode the operator discards or `keep` rejects,
   quitting, an error of `on_tick` and a policy that refused the start (raised before its
@@ -182,6 +186,57 @@ uv run lerobot-train \
 `--dataset.repo_id` = the configuration's `repo_id` (with option suffixes);
 `--dataset.root` = its `output` seen from the project root. See [policy.md](policy.md).
 
+## Episode hooks (mock only)
+
+For a signal, a notification, conditions in the record or a check before the start, in
+collection and inference alike: a class named in `nodes/hooks.yaml`
+([configuration.md](configuration.md#episode-hooks-mock-only)). It runs in its own process and
+gets no images, observations or commands.
+
+```python
+# .roboloom/<robot>/bench.py
+from pathlib import Path
+
+from roboloom.hooks import EpisodeSaved, EpisodeStarting, Hook
+
+
+class Bench(Hook):
+    def __init__(self, notice: str):
+        self.notice = Path(notice)
+
+    # called only with `check_start: true` in the YAML
+    def check_start(self, event: EpisodeStarting) -> str | None:
+        if self.notice.exists():
+            return "the bench is blocked"  # the start is refused with this reason
+        self.link.record(bench="free")  # into `fields` of the episode's record
+        return None
+
+    def on_episode_saved(self, event: EpisodeSaved) -> None:
+        self.link.notify(f"episode {event.episode_index}: {event.frames} rows")
+```
+
+- Order: `episode_started`, `episode_ended`, then exactly one of `episode_saved`
+  (`episode_index`, `frames`, `label`, `metrics`, `warnings`), `episode_save_failed`
+  (`error`, `kept`), `episode_discarded` (`reason`, `node`, `error`). With background saving
+  `episode_saved` can come after the next start: compare `episode_id`.
+- `reason`: the `ended` of a run that ended early (`estop`, `fault`, `policy`, `controller`,
+  `node`, `interrupt`), else `discarded` or `shutdown`.
+- `check_start` that raises or takes longer than `timeout_s` refuses the start. `event.status`
+  has every node's status fields. A newer command cancels a start that waits.
+- The dataset keeps a copy of `nodes/hooks.yaml`: read tokens and webhook URLs from
+  environment variables, not from `kwargs`.
+- `link.notify(text, level="info")` tells the operator (and rings with `bell: true`).
+  `link.request("stop", reason)` ends the running episode as at its time limit, with
+  `requests: [stop]` in the YAML entry; `teleop` only makes sense with a policy
+  ([policy.md](policy.md#local-hooks-mock-only)).
+- `link.record(name=value)` belongs to the episode of the event being handled. Values given
+  with the save win over the same names. 2048 bytes per episode: values are kept one by one in
+  their order, a note names those that do not fit; `name=None` takes one back. A discarded
+  episode has none.
+- Handler errors never stop an episode: `hooks.log`, and `errors`/`last_error` in the node's
+  status. The hooks have 10 s after the last episode.
+- `InProcessSession` refuses a configuration with `hooks:`.
+
 ## Hook changes (mock only)
 
 `action.filtered`: float32 [1], present only when a policy's YAML hooks list includes
@@ -195,9 +250,18 @@ claims means no column. Preserve dataset schema compatibility; choose another ou
 and repo_id for a different feature layout rather than silently appending.
 Controller status adds hook_ms, hook_max_ms, hook_errors (step errors, barrier failures and
 event handler exceptions), hook_error (last text per hook), hook_over, filtered, and log (the
-node's log file) after an error; per-hook ms/max_ms/errors/last_error/over/changed/notes are
+node's log file) after an error; `hooks` has changed/errors/over/max_ms/last_error/notes per
+hook name, and is in the episode's record (`controllers.<policy>.hooks`; from the last
+status, so the final 250 ms or so of a run can be missing when `save` comes before the
+policy node has reported the end). The same is
 logged at end in `<policy controller>.log`. EpisodeEnded.filtered_steps counts
 periods changed by the chain. See [policy](policy.md#local-hooks-mock-only).
+
+`hook.<name>.<note>` (float32 or int64) and `hook.<name>.valid` (float32), each [1], exist
+only for notes declared in the YAML (`hooks[].record`). A row has what the hook noted in the
+step whose command the row records as `action`. `valid` is 0 when that step did not note
+every declared value; the values then repeat the episode's last ones (0 before the first).
+Filter on `valid` before using them.
 
 ## Live view (Rerun)
 

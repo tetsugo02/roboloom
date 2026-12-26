@@ -149,6 +149,22 @@ def gate(joint: str) -> Gate:
     return Gate(joint)
 
 
+class NotingGate(Gate):
+    """Moves the joint by one count per action, and notes where to."""
+
+    def step(self, action, ctx):
+        i = ctx.index(self.joint)
+        if ctx.step == 0:
+            self.first = float(ctx.held[i])
+        action[i] = self.first + ctx.step + 1
+        ctx.note(target=float(action[i]), step=ctx.step, phase="closing")
+        return action
+
+
+def noting_gate(joint: str) -> NotingGate:
+    return NotingGate(joint)
+
+
 class Slow:
     """Sleeps 0.2 s per inference to exercise asynchronous policy execution."""
 
@@ -163,3 +179,28 @@ class Slow:
 
 def slow() -> Slow:
     return Slow()
+
+
+class Asks:
+    """A hook that asks for a takeover and for the end of the episode in every step from
+    these ones on."""
+
+    def __init__(self, teleop_at: int, stop_at: int) -> None:
+        self.teleop_at, self.stop_at = teleop_at, stop_at
+
+    def requirements(self):
+        from roboloom.hooks import Requirements
+
+        return Requirements(sources=("policy", "teleop"), requests=("teleop", "stop"))
+
+    def step(self, action, ctx):
+        if ctx.step == 0:
+            ctx.notify("ready")
+        if ctx.step >= self.teleop_at:
+            ctx.request("teleop", f"step {ctx.step}")
+        if ctx.step >= self.stop_at:
+            ctx.request("stop", f"step {ctx.step}")
+
+
+def asks(teleop_at: int = 10**9, stop_at: int = 10**9) -> Asks:
+    return Asks(teleop_at, stop_at)

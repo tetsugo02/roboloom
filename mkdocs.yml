@@ -69,6 +69,7 @@ nav:
   - Data:
       - dataの形式: data/format.md
       - 記録と保存: data/recording.md
+      - episodeのhook（mock only）: data/episode-hooks.md
       - 検査と学習: data/check-and-train.md
   - Reference:
       - 設定:
@@ -80,6 +81,7 @@ nav:
           - Sensors: reference/configuration/sensors.md
           - Recorder と session: reference/configuration/recorder.md
           - Viewer: reference/configuration/viewer.md
+          - episodeのhook: reference/configuration/hooks.md
           - 制御則と制限: reference/configuration/control.md
       - CLI: reference/cli.md
       - Python API:

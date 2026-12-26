@@ -19,15 +19,16 @@ sensors:
 recorder: nodes/recorder.yaml
 session: nodes/session.yaml
 # viewer: nodes/viewer.yaml     # optional live view in Rerun (mock only; or option `viewer`)
+# hooks: nodes/hooks.yaml       # optional episode hooks (mock only; see "Episode hooks")
 options: {}                     # see below
 ```
 
 - Only these top-level keys are accepted: `repo_id`, `output`, `dataset_fps`, `mode`,
   `trackers`, `inputs`, `controllers`, `followers`, `sensors`, `estimators`, `recorder`, `session`,
-  `viewer`, `options`. Anything else is refused at load.
+  `viewer`, `hooks`, `options`. Anything else is refused at load.
 - **Node names** (keys under the roles) are dora IDs and dataset feature names: letters,
   digits, `-`, `_`. Reserved: `recorder`, `session`, `viewer`, `action`, `tick`, names starting with
-  `action_`, names ending in `_status`.
+  `action_`, names ending in `_status`, and `hooks` where episode hooks are configured.
 - Each node YAML has a `type`:
   - followers: `rakuda2_follower`, `piper_follower`, `pika_gripper_follower`
   - inputs: `rakuda_mini`, `pika_sense`
@@ -145,7 +146,7 @@ options:
 | `help` | shown in the launcher |
 | `default` | `true` = on when nothing is chosen (default `false`) |
 | `requires` / `conflicts` | enabled together / disabled together |
-| `set` | `<role>.<node>` → node file, or `null` to remove; bare key `viewer` → viewer node file or `null` |
+| `set` | `<role>.<node>` → node file, or `null` to remove; bare keys `viewer` and `hooks` → that service's node file or `null` |
 | `dataset` | appended (`-name`, declaration order) to `repo_id` and `output` |
 
 Rules: unknown names are errors; two options setting one node differently is an error
@@ -294,10 +295,34 @@ Only policy controllers accept `hooks:` (list, default []). See
 [policy](policy.md#local-hooks-mock-only) for code and write claims. Entries have exactly
 one of factory/module:callable or from/policy, plus kwargs (factories only), writes
 (unique follower.joint limit), sources (may narrow policy/teleop), on_error
-(fail/hold/pass), budget_ms (positive finite, ms), name. Policy slots occur at most once.
+(fail/hold/pass), budget_ms (positive finite, ms), name, record (note -> float32/int64, at
+most 16, needs name; adds dataset columns), requests (`teleop`, `stop`: what the hook may ask
+the session for; `teleop` needs `teleop:` and is refused with `teleop_sync`). Policy slots occur at most once.
 Factory/policy-declared writes must fit the YAML claim. Writing policy hooks without a
 slot refuse load with the exact two YAML lines to add. sources: [teleop] requires teleop:.
-from: policy with writes + backend: server is refused before connecting.
+from: policy with writes or requests + backend: server is refused before connecting.
+
+## Episode hooks (mock only)
+
+Top-level `hooks: nodes/hooks.yaml` (or an option with `set: {hooks: nodes/hooks.yaml}`;
+an experiment file turns them on through such an option) runs a `hooks` node that gives the
+events of every episode to user classes, with any controller. Not the `hooks:` of a policy
+controller. Without the key the dataflow has no such node.
+
+```yaml
+# nodes/hooks.yaml
+hooks:
+  - factory: bench:Bench      # module:callable, from packages or .roboloom/<robot>/
+    kwargs: {notice: /tmp/bench_blocked.txt}
+    name: bench               # default Class:index; unique
+    check_start: true         # default false: ask before each start and wait
+    timeout_s: 5              # default 5; only with check_start
+    requests: [stop]          # default []: may end the episode (link.request)
+```
+
+- Policy-hook keys (`from`, `writes`, `sources`, `on_error`, `budget_ms`, `record`) and hooks
+  with a `step` are refused. Code and events: [recording.md](recording.md#episode-hooks-mock-only).
+- A hook that does not load refuses every start (`hooks: ...`, traceback in `hooks.log`).
 
 ## Live viewer
 

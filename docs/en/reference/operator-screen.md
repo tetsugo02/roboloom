@@ -179,14 +179,14 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 
 | Bells | When |
 | --- | --- |
-| 1 | An episode started, or ended: its time or steps are over, or it was stopped |
-| 2 | An episode ended with quality warnings, a start was refused, or the robot did not get ready for the next episode (e.g. the move home failed) |
-| 3 | A save failed, also in the background; a node, a controller or the policy failed or stopped by itself during an episode; `ESTOP` or `FAULT` |
+| 1 | An episode started, or ended: its time or steps are over, or it was stopped, also by a hook. A hook says something (`notify`), or asks in vain because of `ESTOP`, a newer command of yours or a leader that drives already |
+| 2 | An episode ended with quality warnings, a start was refused, or the robot did not get ready for the next episode (e.g. the move home failed). A [hook](../policy/hooks.md#requests) warns, hands over to the leader, or is refused for any other reason |
+| 3 | A save failed, also in the background; a node, a controller or the policy failed or stopped by itself during an episode; `ESTOP` or `FAULT`; a hook reports an error |
 
 | Item | Behavior |
 | --- | --- |
 | Several at once | One after the other with a pause between them, a failure first. The same signal again within 1 s is not repeated |
-| No bell | Discard, refusals other than that of a start, `--plain`, and `tune-gravity`. A start, stop or save sent from another terminal ([`roboloom session`](cli.md#session)) rings only when the save fails |
+| No bell | Discard, other refused operations of yours, `--plain`, and `tune-gravity`. A start, stop or save sent from another terminal ([`roboloom session`](cli.md#session)) rings only when the save fails |
 | Terminal | The terminal you sit at rings, also over SSH. Its settings can mute the bell or show it instead, and so can tmux (`bell-action`, `visual-bell`). Try it with `printf '\a'` in the same terminal |
 
 ## Operations { #operations }
@@ -343,3 +343,6 @@ With `bell: true` in [`nodes/session.yaml`](configuration/recorder.md#session), 
 | `log` <span class="status status--mock">Mock only</span> | path | The node's log file, with the tracebacks. Present after a policy failure, a refused start or takeover, or a hook error |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | Hook calls exceeding their measured budget |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | Periods changed by the chain this episode (policy and teleop) |
+| `hooks` <span class="status status--mock">Mock only</span> | — | Per hook, by name: `changed` (periods), `errors`, `over`, `max_ms`, `last_error` and `notes` (the last value of each `ctx.note`). In the node's details, not in its one-line summary |
+
+The `hooks` node of [episode hooks](../data/episode-hooks.md) has [fields of its own](configuration/hooks.md#status).

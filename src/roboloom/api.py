@@ -51,6 +51,11 @@ class InProcessSession:
                 f"has {len(cfg.followers)} ({', '.join(cfg.followers)}). Use "
                 "roboloom.Session, which runs the dataflow"
             )
+        if cfg.hooks:  # their checks and records would be missing unnoticed
+            raise ConfigError(
+                f"{cfg.path}: InProcessSession runs no episode hooks (hooks:); use "
+                "roboloom.Session, or leave out the option that sets them"
+            )
         self.cfg = cfg
         (self.spec,) = cfg.followers.values()
         self.safety = FollowerSafety(self.spec.safety_config(), bus)

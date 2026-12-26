@@ -41,6 +41,7 @@ FIELDS = (
     "recorder",
     "quality",
     "viewer",
+    "hooks",
 )
 
 # named like a key, but a policy sets it itself when it is loaded (`options()`)
@@ -177,6 +178,7 @@ _IN_FILES = {  # the settings no argument changes
     "quality": _IN_RECORDER,
     "recorder": _IN_RECORDER,
     "viewer": "write it in the viewer's node file",
+    "hooks": "write it in the node file of the hooks",
 }
 
 

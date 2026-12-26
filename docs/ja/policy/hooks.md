@@ -4,6 +4,8 @@
 
 hook は policy node のlocalな extension です．policy を変えずに release gate，residual action の補正，lifecycle event の記録を追加できます．hooks は **mock only** です．以下の例は検証済みの tactile detector ではありません．
 
+収集でも使える episode 単位の event，保存の結果，開始前の点検には，[episodeのhook](../data/episode-hooks.md) を使います．
+
 ## 1. Write a local hook { #write }
 
 robot configuration の隣か installed package に保存します．この例は gripper の counts が open 側に増える前提です．hardware validation の前に image mean の条件を task-specific な detector に置き換えます．`step` は変更しない場合に `None` を返せます．
@@ -93,12 +95,90 @@ hooks:
     writes: [follower.r_arm_grip, follower.l_arm_grip]
 ```
 
-## 4. Check the mock run { #verify }
+## 4. Record what a hook noted { #record }
+
+<span class="status status--mock">Mock only</span>
+
+`ctx.note(score=0.8)` で，小さな値（数値，真偽，文字列）を 16 個まで残せます．それぞれの最後の値は [status](../reference/operator-screen.md#hooks) に出て，hook ごとの回数と一緒に [episode の記録](../data/recording.md#episode-records) に入ります．このための宣言は要りません．
+
+dataset のすべての行に値を残すには，名前と dtype（`float32` か `int64`）を `record` に書きます．
+
+```yaml
+hooks:
+  - factory: release_gate:make
+    # kwargs, writes and the rest as above
+    name: release_gate
+    record: {allow_release: int64}
+```
+
+| Column | 内容 |
+| --- | --- |
+| `hook.release_gate.allow_release` | その行が `action` に記録した command を作った step で，hook が note した値 |
+| `hook.release_gate.valid` | その step で宣言した値をすべて note したら 1，それ以外は 0．note しなかった値には，その episode の直前の値が入る（最初の値の前は 0） |
+
+- 宣言した値は，異常がないときも含めて step ごとに note します．takeover の間は，`sources` に `teleop` を含む hook だけが step を実行します．
+- `float32` には数値と真偽，`int64` には整数と真偽を渡せます．ほかの値（文字列など）を渡すと，その行の `valid` は 0 になり，`hook_errors` に数えます．hook が選んだ action はそのまま送ります．
+- `name` が必須です．使える文字は英数字，`_`，`-` です．`record` を持つ hook どうしは別の名前にします．
+- `from: policy` では，policy が提供する hook のうち `step` を持つものがちょうど 1 つ必要です．`backend: server` では拒否します．
+- これらの column は dataset の構成の一部です．column なしで記録した dataset の続きには記録できないので，保存先を別の dataset にします（[実験file](../reference/configuration/index.md#experiments) か option の `dataset:`）．
+- この dataset で学習した policy に，これらの column は入力されません．
+
+## 5. 操作者に知らせる・引き継ぐ・episode を終える { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```python
+# .roboloom/<robot>/slip_alarm.py
+import numpy as np
+
+from roboloom.hooks import Hook, Requirements, StepContext
+
+
+class SlipAlarm(Hook):
+    """Mock demonstration: the gripper closed further than the object allows."""
+
+    def __init__(self, joint: str, closed: float):
+        self.joint, self.closed = joint, closed
+
+    def requirements(self) -> Requirements:
+        return Requirements(requests=("teleop",))
+
+    def step(self, action: np.ndarray, ctx: StepContext) -> None:
+        if ctx.state[ctx.index(self.joint)] < self.closed:
+            ctx.notify("the gripper is empty", "warn")
+            ctx.request("teleop", "the object slipped")
+```
+
+```yaml
+hooks:
+  - factory: slip_alarm:SlipAlarm
+    kwargs: {joint: follower.r_arm_grip, closed: 1700}
+    name: slip_alarm
+    requests: [teleop]    # and / or stop
+```
+
+| 呼び出し | 起こること | 許可 |
+| --- | --- | --- |
+| `ctx.notify(text, level="info")` | 操作者に `<hook>: <text>` を見せる（画面と `--plain`）．[`bell: true`](../reference/operator-screen.md#bell) なら bell も鳴る．`info` は1回，`warn` は2回，`error` は3回 | 要らない |
+| `ctx.request("teleop", reason)` | 操作者が `t` を押したときと同じように，leader に切り替わる（[介入](intervention.md#hook-takeover)） | `requests: [teleop]` |
+| `ctx.request("stop", reason)` | 時間が来たときと同じように episode が終わる．保存するか，操作者の判断を待つかも，ふだんと同じ | `requests: [stop]` |
+
+- 許可は YAML の `requests` で決まります．`Requirements.requests` に書いた要求を，YAML の entry が許可していなければ，load を拒否します．許可なしに要求した場合は，そのときに断ります．policy が提供する hook には，`requests` を持つ `- from: policy` の entry を書きます．
+- 要求には，操作者の command と同じ検査をします．`teleop` には policy YAML の `teleop:` が必要で，follower が FAULT か ESTOP の間は断ります．操作者の操作が優先です．操作者の最後の command より前に出た要求，ESTOP の後の要求，その episode が終わった後の要求は，効きません．
+- 答えは画面に出ます．断った場合も含めて，[episode の記録](../data/recording.md#episode-records) の `requests` に残ります．
+- どちらも毎 step 呼んでかまいません．要求は，操作の主が変わる（takeover か handback）か，次の episode が始まるまで，1回と数えます．要求し続ける hook は，handback の後にもう一度引き継ぎます．同じ文は5秒後にまた表示し，同じ level の文は5秒に5つまで表示します．
+- その step の action は，要求しても送ります．leader に渡るまで gripper を閉じておくには，action も変えます（`writes`）．
+- `requests: [teleop]` は [`teleop_sync`](intervention.md#teleop-sync) と一緒には使えず，load を拒否します．だれも操作していないのに，leader の腕が motor で動くからです．`notify` で知らせ，操作者が `t` を押してください．
+- `step` の外（event の handler や自分の thread）では，`self.link.notify(...)` と `self.link.request(...)` を使います．`Hook` を継承した class だけで使えます．
+- `link` と `connect` は `Hook` の予約名です．roboloom は `bind` の前に `connect(link)` を呼び，これが `self.link` を設定します．自分の `link` を持つ hook（`__init__` で設定したもの，class の属性，property）では，その `link` を残します．この hook には `connect` を呼ばず，log に warning を出します．`ctx.notify` と `ctx.request` は同じように使えます．自分の method には `connect` 以外の名前を付けてください．roboloom が link を渡して呼んでしまうためです．
+- [policy server](remote.md#hooks) の hook は session に要求できません．policy node の `hooks:` に書いてください．
+
+## 6. Check the mock run { #verify }
 
 1. `roboloom validate <robot> --with policy --with policy_teleop --mock` で configuration を確かめます．
 2. mock の policy episode を起動し，takeover と handback を試します．step は episode 中だけです．通常の joint teleop/record node では無効です．
-3. 画面で `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_error`，`hook_over`，`filtered` を確かめます．方策の [log file](custom.md#output) には，episode の終わりに hook ごとの1行（`ms`，`max_ms`，`errors`，`last_error`，`over`，`changed`，`notes`）が入り，error の traceback も残ります．
-4. dataset の `action.filtered` を確かめます．float32 `[1]` で，行内の全 command/follower の OR です．YAML に空でない hook `writes` がある場合だけ column が存在します．
+3. 画面で `hook_ms`，`hook_max_ms`，`hook_errors`，`hook_error`，`hook_over`，`filtered` を，policy node の詳細で `hooks`（hook ごとの回数と note）を確かめます．方策の [log file](custom.md#output) には，episode の終わりに hook ごとの1行（`ms`，`max_ms`，`errors`，`last_error`，`over`，`changed`，`notes`）が入り，error の traceback も残ります．
+4. dataset の `action.filtered` を確かめます．float32 `[1]` で，行内の全 command/follower の OR です．YAML に空でない hook `writes` がある場合だけ column が存在します．`record` の column も確かめます．
 
 hook がどの行で行動を変えるかは，記録した episode を [`roboloom check-policy`](evaluation.md#check-policy) で渡すと分かります．robot も dataflow も要りません．
 

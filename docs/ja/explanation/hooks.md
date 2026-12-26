@@ -16,6 +16,8 @@ flowchart TD
     M --> CMD[command: filtered flag]
     CMD --> S[FollowerSafety]
     S --> R[recorder: action.filtered OR per row]
+    C -. declared notes .-> R
+    C2 -. declared notes .-> R
 ```
 
 ## Placement and safety { #placement }
@@ -34,11 +36,75 @@ bind 時に declare した observation key を，対応する source の feature
 
 ## Threading and barriers { #threading }
 
-event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は `budget_ms * 10` 待ちます．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
+event 対応 hook ごとに worker と ordered queue を持ちます．同じ hook の step，event，close は同時に実行されません．EpisodeStarted，ControlChanged，PolicyRestarted は step を持つ hook にだけ barrier です．start は最大 60 s，他の barrier は最大 `budget_ms * 10`，default では 5000 / rate_hz ms（10 Hz で 500 ms）待ちます．event-only hook は control を待たせません．barrier timeout は on_error に従い，前の EpisodeEnded に阻まれた start は 60 s で拒否します．
+
+step を持つ hook はすべて同時に待ち，待つ時間はそれぞれの `budget_ms` の 10 倍までです．時間は足し合わされず，そのうち最も長いものが，1 つの event で待つ時間の上限になります．
+
+| 動かす側の切り替え | event | 待つ時間の上限（10 Hz，default の budget） |
+| --- | --- | --- |
+| takeover | ControlChanged | 500 ms |
+| handback | ControlChanged，続けて PolicyRestarted | 1000 ms |
+| stale observation からの回復 | PolicyRestarted | 500 ms |
+
+待つ間，follower は hold します．policy node は command を受け取らず，新しい status も出しません．そのため，`teleop` の直後に送った `policy` は，`the policy is already driving` と断られることがあります．この 2 つの event の handler は短くし，時間のかかる処理は自分の thread に渡してください．
+
+handback で待つ間，画面にはまだ leader が動かす側として表示されます．このとき `t` を押しても，`policy` をもう一度送るだけで，takeover は始まりません．動かす側の表示が変わってから，もう一度押してください．ESTOP はいつでも効きます．
 
 EpisodeEnded は control を待たせず queue に入れます．worker は先にその episode の orphaned inference を待ちます（SETTLE_S，最大 10 s）．次の start barrier は同じ queue の end event の後に入ります．shutdown では running episode を reason shutdown で終え，worker を最大 60 s drain して close します．drain 中の worker は終了後に close し，handler と close を同時実行しません．event handler の例外は traceback を log に記録し，その event が属する episode の `hook_errors` に数えます．on_error には渡さず，episode を失敗させません．
 
-policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `0.5 / rate_hz` ms（teleop は実際の input period）です．超過は count と warning だけで，Python を中断しません．
+policy 自身の hook と async `infer` が共有する state は hook worker の lock の対象外です．共有 state は独自の lock で保護してください．step の measured budget の default は `500 / rate_hz` ms（teleop は実際の input period）です．超過は count と warning だけで，Python を中断しません．
+
+## Recorded notes { #record }
+
+<span class="status status--mock">Mock only</span>
+
+[`record`](../policy/hooks.md#record) の column は，`action.filtered` と同じく YAML だけで決まります．recorder は hook を import しません．policy node は，宣言された note を，その step から作った command の sequence number と一緒に，command の後に専用の output で送ります．recorder は行ごとに，記録する command の note を探します．そのため，action の間の補間中でも，command が捨てられたときでも，行にはその行の command の note が入ります．recorder に間に合わなかった note の行は `valid` が 0 になり，別の step の値を使うことはありません．command と follower の動作は変わりません．
+
+## Requests { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+sequenceDiagram
+    participant H as Hook
+    participant S as Session node
+    participant P as Policy node
+    participant O as 操作画面か Session
+    H->>S: teleop / stop（要求した時刻つき）
+    Note over S: 先に操作者の command を読む
+    alt ESTOP の後，episode の終わった後，より新しい command がある
+        S-->>O: 断った理由
+    else teleop
+        S->>P: 操作者のものと同じ teleop
+        S-->>O: 引き継がせた hook と理由
+    else stop
+        S-->>O: 要求した hook と理由
+        O->>S: stop，続けて保存か破棄
+    end
+```
+
+[要求](../policy/hooks.md#requests)が，hook の中から controller の状態を直接変えることはありません．要求は message になり，その周期の command の後に node の loop が送ります．判断するのは session node です．操作者の command をすべて順番に見ているのは，この node だけだからです．要求を受け取った後にもう一度操作者の command を読むので，先に出た command は先に効きます．同時なら操作者が優先です．episode が失敗した後に届いた hook の takeover は，policy node が捨てます．
+
+stop は，episode を動かしている process に伝えます．時間を数え，保存し，成否を付けるのはその process です．session node が recorder を直接止めると，その process は，もう終わった episode を待ち続けます．別の端末から始めた episode（`roboloom session start`）だけは，そのような process がないので，session node が止めます．
+
+policy が提供する hook は load するまで分からないので，この message の output はどの policy node にもあります．hook が何も言わなければ，何も送りません．
+
+## episodeのhook { #episode-hooks }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+flowchart LR
+    CLI[operator screen or Session] -- commands --> SES[session node]
+    SES -- control --> R[robot, policy, recorder]
+    R -- reports, status --> SES
+    SES -- "events, start?" --> H[hooks node: one thread per hook]
+    H -- "answer, record, notify, request" --> SES
+```
+
+[設定](../data/episode-hooks.md) に書くhookは，制御loopの中にはありません．session nodeは，どのcontrollerが動かしていても，すべてのcommandとrecorderの返事を知っているので，eventはここで作ります．policy nodeは，保存の結果も，収集のことも知りません．自作のcodeをsession nodeの中で動かさないのは，このnodeがESTOPを中継するからです．
+
+`check_start` の答えを待つ開始は，session nodeが持っています．その間もcommandを受け付けます．`save` 以外の新しいcommandが来たとき，操作者のprocessがなくなったとき，hooks nodeが答えないときは，待っていた開始を捨てます．答えが届いたら，すべてのnodeが準備できているかをもう一度確かめます．最後のepisodeは `quit` のあとに保存されるので，hooks nodeは `quit` では終わりません．保存に間に合わなかった値は，recorderが保存を知らせてから，session nodeが別のthreadで追記します．
 
 ## Lifecycle and failure { #lifecycle }
 

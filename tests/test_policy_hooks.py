@@ -9,17 +9,19 @@ import numpy as np
 import pytest
 import yaml
 from test_policy_interpolation import _state
-from test_policy_observation import PERIOD_NS, Recorder, _controller
+from test_policy_observation import PERIOD_NS, Recorder, _controller, _image
 from test_policy_takeover import OPTIONS, _intent
 from test_policy_takeover import _project as _teleop_project
 from test_policy_takeover import _state as _teleop_state
 
 from roboloom.config import load_config
 from roboloom.controllers.policy import PolicyController
+from roboloom.core.protocol import Publisher
 from roboloom.errors import ConfigError
 from roboloom.hooks import Hook, Requirements
 from roboloom.hooks.config import parse_hooks
 from roboloom.recording.schema import FILTERED, features, records_filtered
+from roboloom.runtime import node as runtime
 
 
 class Gate(Hook):
@@ -367,6 +369,105 @@ def test_teleop_source_only_and_transition_order(tmp_path):
     ]
     assert [e.reason for e in gate.events[1:4]] == ["takeover", "handback", "handback"]
     assert gate.events[-1].interventions == 1 and gate.events[-1].intervention_s >= 0
+
+
+def test_a_slow_takeover_handler_is_not_taken_for_a_silent_follower(
+    tmp_path, monkeypatch
+):
+    cfg = load_config(_teleop_project(tmp_path), options=OPTIONS)
+    c = cfg.controllers["policy"]
+    c.cfg["follower_timeout_ms"] = 20
+
+    class Slow(Gate):
+        def requirements(self):
+            return Requirements()  # waits for 5 / rate_hz s = 333 ms
+
+        def step(self, action, ctx):
+            return None
+
+        def on_event(self, event):
+            super().on_event(event)
+            if event.kind == "control_changed":
+                time.sleep(0.05)
+
+    gate = Slow()
+    c.policy = Policy([gate])
+    c._bind_hooks()
+    publisher = Publisher("session")
+
+    def command(name, **extra):
+        return "session", publisher.make("session", {"command": name, **extra})
+
+    def state():
+        pose = [2048.0] * len(c.names)
+        return "state_follower", _teleop_state(time.monotonic_ns(), pose)
+
+    batches = iter(
+        [
+            lambda: [state(), command("start", id=1, task="task"), ("tick", None)],
+            lambda: [state(), command("teleop"), ("tick", None)],
+            lambda: [state(), ("tick", None)],
+            lambda: [command("quit")],
+        ]
+    )
+    monkeypatch.setattr(runtime, "_prepare", lambda *a, **kw: True)
+    monkeypatch.setattr(runtime, "_events", lambda _: next(batches)())
+    monkeypatch.setattr(runtime, "_send", lambda *a: None)
+    runtime._policy(object(), c)
+    assert c.running and c.control == "teleop"
+    assert c.status()["hook_errors"] == 0
+    c.shutdown()
+    assert gate.events[-1].reason == "shutdown"
+
+
+@pytest.mark.parametrize("inference", ["sync", "async"])
+@pytest.mark.parametrize("why", ["handback", "stale_recovered"])
+def test_a_slow_restart_handler_does_not_make_the_observation_stale(
+    tmp_path, inference, why
+):
+    """The samples of the wait are still queued. Taken for stale, they would start the
+    policy over, which waits for the handler again, and so on without a command."""
+
+    class Slow(Gate):
+        def requirements(self):
+            return Requirements(on_error="pass")  # waits for 5 / rate_hz s = 500 ms
+
+        def step(self, action, ctx):
+            return None
+
+        def on_event(self, event):
+            super().on_event(event)
+            if event.kind == "policy_restarted":
+                time.sleep(0.25)  # longer than the camera's max_age_ms
+
+    cfg, c = _controller(tmp_path, observe=["camera"], inference=inference)
+    assert c.max_age_ms == {"camera": 200}
+    gate = Slow()
+    c.policy = Policy([gate])
+    c._bind_hooks()
+    c.start("task", 7)
+    pose = [2048.0] * len(c.names)
+
+    def sample():
+        c.observe("camera", _image(cfg, time.monotonic_ns()))
+        c.observe("follower", _state(time.monotonic_ns(), pose, pose))
+
+    sample()
+    if why == "handback":
+        c.resume_policy()
+    else:
+        c.stale = True  # the camera was away for a moment
+    assert c.tick() == {} and c.state == "waiting_observation"
+    assert not c.policy.seen  # nothing is inferred from the old sample
+    sample()
+    sent = c.tick()
+    if inference == "async":  # the chunk comes a tick later
+        assert c.job is not None and c.job.done.wait(5)
+        sent = c.tick()
+    assert sent and c.state == "running"
+    kinds = [e.kind for e in gate.events]
+    assert kinds.count("policy_restarted") == 1 and "observation_stale" not in kinds
+    c.shutdown()
 
 
 def test_records_filtered_is_yaml_only(tmp_path):

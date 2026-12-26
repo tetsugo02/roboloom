@@ -16,6 +16,8 @@ flowchart TD
     M --> CMD[command: filtered flag]
     CMD --> S[FollowerSafety]
     S --> R[recorder: action.filtered OR per row]
+    C -. declared notes .-> R
+    C2 -. declared notes .-> R
 ```
 
 ## Placement and safety { #placement }
@@ -34,11 +36,75 @@ At bind, each declared observation key is mapped to the source features or joine
 
 ## Threading and barriers { #threading }
 
-Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait `budget_ms * 10`. Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
+Each event-capable hook owns one worker and ordered queue. Its step, event and close methods never run concurrently. EpisodeStarted, ControlChanged and PolicyRestarted are barriers only for hooks with step: start waits up to 60 s; the other barriers wait up to `budget_ms * 10`, by default 5000 / rate_hz ms (500 ms at 10 Hz). Event-only hooks never delay control. A barrier timeout follows on_error; a start blocked behind an earlier EpisodeEnded is refused after 60 s.
+
+All hooks with a step are waited for at the same time, each for up to 10 times its own `budget_ms`. The waits do not add up: the longest of them bounds the wait for an event.
+
+| Change of control | Events | Longest wait at 10 Hz, with the default budget |
+| --- | --- | --- |
+| Takeover | ControlChanged | 500 ms |
+| Handback | ControlChanged, then PolicyRestarted | 1000 ms |
+| Recovery from stale observations | PolicyRestarted | 500 ms |
+
+Meanwhile the followers hold, and the policy node neither takes commands nor reports a new status. A `policy` sent right after a `teleop` can therefore be refused with `the policy is already driving`. Keep the handlers of these two events short, and hand slow work to a thread of your own.
+
+While a handback waits, the screen still shows the leader as the driver. `t` then asks for the policy once more and does not start a takeover: press it again when the driver has changed. ESTOP works at any time.
 
 EpisodeEnded is queued without blocking control. Its worker first waits for the episode’s orphaned inferences (SETTLE_S, 10 s cap). The next start barrier queues behind that end event. At shutdown a running episode gets reason shutdown; workers drain for at most 60 s and then close. A worker still draining closes its hook when it finishes; close never races a handler. Event handler exceptions are logged with their traceback and counted in `hook_errors` of the episode the event belongs to; they never go through on_error and do not fail the episode.
 
-A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `0.5 / rate_hz` ms (teleop: actual input period); exceeding it increments counters and warns, without interrupting Python.
+A policy’s contributed hook can still share state with async `infer`, which is a different object method outside the hook worker lock. Protect that shared state with your own lock. Keep steps short: the default measured budget is `500 / rate_hz` ms (teleop: actual input period); exceeding it increments counters and warns, without interrupting Python.
+
+## Recorded notes { #record }
+
+<span class="status status--mock">Mock only</span>
+
+The columns of [`record`](../policy/hooks.md#record) depend on the YAML alone, like `action.filtered`: the recorder never imports a hook. The policy node sends the declared notes on an output of its own, after the commands, together with the sequence numbers of the commands made from that step. The recorder looks up the command each row records, so a row has the notes of its own command, also between two actions (interpolation) and when a command was dropped. Notes that do not reach the recorder in time leave `valid` at 0; they are never taken from another step. Commands and followers do not change.
+
+## Requests { #requests }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+sequenceDiagram
+    participant H as Hook
+    participant S as Session node
+    participant P as Policy node
+    participant O as Operator screen or Session
+    H->>S: teleop / stop, with the time it asked
+    Note over S: read the operator's commands first
+    alt ESTOP sent, episode over, or a newer command
+        S-->>O: refused, with the reason
+    else teleop
+        S->>P: teleop, as from the operator
+        S-->>O: who took over, and why
+    else stop
+        S-->>O: who asks, and why
+        O->>S: stop, then save or discard
+    end
+```
+
+A [request](../policy/hooks.md#requests) never changes the controller from inside the hook. It is a message that the node's loop sends after the commands of the period. The session node decides, because it alone sees every command of the operator in order. It reads them again after it has taken a request, so that a command given first also counts first; a tie goes to the operator. The policy node drops a hook's takeover that arrives after the episode has failed.
+
+A stop goes to the process that runs the episode. That process counts the time, saves and labels; if the session node stopped the recorder itself, it would go on waiting for an episode that is already over. Only an episode started from another terminal (`roboloom session start`) has no such process, and the session node stops it.
+
+Every policy node has the output for these messages, because the hooks a policy brings are known only once it is loaded. Without a message from a hook, nothing is sent on it.
+
+## Episode hooks { #episode-hooks }
+
+<span class="status status--mock">Mock only</span>
+
+```mermaid
+flowchart LR
+    CLI[operator screen or Session] -- commands --> SES[session node]
+    SES -- control --> R[robot, policy, recorder]
+    R -- reports, status --> SES
+    SES -- "events, start?" --> H[hooks node: one thread per hook]
+    H -- "answer, record, notify, request" --> SES
+```
+
+The hooks of the [configuration](../data/episode-hooks.md) are not in the control loop. The session node knows every command and what the recorder answered, whatever controller drives, so it makes the events; a policy node knows neither the result of a save nor anything about collection. User code does not run in the session node itself, because that node forwards ESTOP.
+
+A start that waits for `check_start` is held in the session node, which goes on taking commands. It is dropped by any newer command except `save`, when the operator's process is gone, and when the hooks node does not answer; after the answer the session checks again that every node is ready. The hooks node outlives `quit`, because the last episodes are saved after it. Values recorded too late for the save are appended by the session node on a thread, once the recorder has reported the episode as saved.
 
 ## Lifecycle and failure { #lifecycle }
 

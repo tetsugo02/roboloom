@@ -143,6 +143,8 @@ open loop: the policy's actions do not change the next observation
 inference: 45 calls, p50 21.4 ms, p95 24.0 ms, max 310.2 ms (first 310.2 ms; one action lasts 66.7 ms)
 hooks changed 15 of 356 actions (rows 120-134)
   release_gate: changed 15, 0 errors, max 0.4 ms
+what the hooks said and asked for (nothing was done):
+  row 121, release_gate: asks for teleop (the object slipped)
 difference from the recorded action (mean, max):
   joint                                  policy              command  unit
   follower.torso_yaw                       hold          0         0  dynamixel_count
@@ -155,6 +157,7 @@ rows: outputs/check/rows.parquet
 - **The clock is the recording's** and stands still during an inference. Inference times are measured, but a slow policy is not late here. A source whose recorded samples stopped does become `stale_observation`, as in a run. The rows follow each other as fast as they are computed, and a hook or policy that reads the computer's clock (`time.time()`) sees that speed; `ctx.t_ns` and `observation["timing"]` have the recording's clock.
 - **The recorded action is the first command sent in the row.** Where a policy drove the recording with interpolation, that command is still close to the action before, so the same policy differs from its own recording by about one action.
 - **Hooks run for real.** A hook that writes logs writes them, possibly into the same directory as its logs of robot runs. The command names the hooks before it starts; give them another path in their `kwargs` if that matters. Their episode events have the recorded episode's index, and a temporary directory as `dataset_root`.
+- **What a hook asks for is only printed.** [`notify` and `request`](hooks.md#requests) are listed with the row they came in and, for a request, whether the YAML allows it. The episode goes on under the policy. As in a run, a hook that goes on asking counts once.
 - **Not run**: `FollowerSafety` (joint limits and jumps), teleoperation, and the recorder.
 - **Refused**: `inference: async`, and a dataset that does not record what the controller observes and commands with the same shapes and names. The error names each feature.
 - The policy is given the recorded task. Images come from the dataset; those stored as video differ slightly from what the camera gave.
