@@ -42,6 +42,7 @@ from ..config import (
 )
 from ..control.homing import available_homes
 from ..controllers.policy import PolicyController
+from ..core.node_log import with_log
 from ..core.traits import WORST_CASE, SafetyTraits, ending_note, precautions
 from ..errors import Cancelled, ConfigError, HardwareError, RoboloomError
 from ..operator import Operator
@@ -52,6 +53,7 @@ from ..ui.client import SessionClient
 from ..ui.render import save_failure_message
 from ..ui.screen import SessionScreen, wanted
 from .flow import write_flow
+from .policy_load import load_warning, policy_node, refusal
 
 
 @dataclass(frozen=True)
@@ -191,6 +193,7 @@ RECORDER_COMMANDS = ("stop", "discard", "save")
 ERROR_LINE = re.compile(r"^[A-Za-z_.]*(Error|Exception): ")  # a traceback's last line
 WAIT_WARNING_DELAY_S = 1.0
 WAIT_WARNING_INTERVAL_S = 5.0
+SILENT_S = 30.0  # `load_policy` waits this long for a status during an inference
 
 
 def log_dir_for(cfg: RobotConfig) -> Path:
@@ -957,7 +960,7 @@ class Session:
 
     # -- commands ---------------------------------------------------------------
 
-    def send(self, command: str, task: str = "", **extra: str) -> int:
+    def send(self, command: str, task: str = "", **extra: Any) -> int:
         """Send one command to every node; returns its id (echoed in the reports).
         Pass the returned id to `wait_report` so it knows which command was sent.
         `extra`: what else the command carries (`save`: label, note)."""
@@ -1012,12 +1015,19 @@ class Session:
                 ):
                     reason = fields.get("stopped_by") or fields.get("error") or ended
                     raise EpisodeFailed(
-                        f"{name} stopped during the episode: {reason or 'see its log'}"
+                        with_log(
+                            f"{name} stopped during the episode: "
+                            f"{reason or 'see its log'}",
+                            fields,
+                        )
                     )
             if fields.get("state") == "failed":
                 raise EpisodeFailed(
-                    f"{name} failed during the episode: "
-                    f"{fields.get('error') or 'see its log'}"
+                    with_log(
+                        f"{name} failed during the episode: "
+                        f"{fields.get('error') or 'see its log'}",
+                        fields,
+                    )
                 )
         for name in self.cfg.followers:
             fields = status.get(name, {}).get("fields", {})
@@ -1355,6 +1365,70 @@ class Session:
             if time.monotonic() >= deadline:
                 raise SessionError(
                     f"stop_teleop: {', '.join(waiting)} still following after {timeout:g} s"
+                )
+            time.sleep(0.05)
+
+    # -- another policy, without a restart -----------------------------------------
+
+    def load_policy(
+        self,
+        kwargs: Mapping[str, Any] | None = None,
+        *,
+        factory: str | None = None,
+        timeout: float = 120.0,
+    ) -> None:
+        """Load another policy into the running dataflow; returns once it is ready.
+
+        Only between episodes: the last one is saved or discarded and nobody
+        teleoperates. The new policy is built and checked (`options`, `bind`, its hooks)
+        beside the present one, which is replaced only when that succeeds. The devices
+        stay connected and the followers hold. An inference that still runs when this is
+        called (`record` does not wait for it) is waited for first, within `timeout` and
+        for at most 30 s; after that the load is refused.
+
+        - `kwargs` are laid over the arguments the present policy was loaded with, nested
+          mappings key by key. Without any, the same policy is loaded again.
+        - `factory` ("module:callable") names another one; its arguments start empty.
+
+        What the policy observes, its rate, the hooks and the dataset stay as launched:
+        a policy that needs others is refused by its own `bind`, or needs a new launch.
+
+        Raises SessionError when it is refused (the present policy stays usable) or not
+        ready within `timeout` seconds (it goes on loading). With `backend: server` it is
+        always refused, because the server loads the policy.
+        """
+        name = policy_node(self.cfg)
+        if name is None:
+            raise ConfigError(f"{self.cfg.path} has no `type: policy` controller")
+        extra: dict[str, Any] = {}
+        if factory is not None:
+            extra["factory"] = factory
+        if kwargs is not None:
+            extra["kwargs"] = dict(kwargs)
+        deadline = time.monotonic() + timeout
+        # `record` may return while the last inference still holds the policy node, which
+        # then reports nothing, and the session node would refuse. The status has to stay
+        # recent until the command is there: hence 0.2 s ahead
+        silent = min(deadline, time.monotonic() + SILENT_S)
+        while time.monotonic() < silent and "no recent status" in (
+            load_warning(self.cfg, self.status(), time.monotonic_ns() + 200_000_000)
+            or ""
+        ):
+            self._check_alive()
+            time.sleep(0.05)
+        ident = self.send("load_policy", **extra)
+        self.wait_report(ident)
+        while True:
+            self._check_alive()
+            fields = self.status().get(name, {}).get("fields", {})
+            load = fields.get("policy_load") or {}
+            if load.get("id") == ident and load.get("state") == "loaded":
+                return
+            if load.get("id") == ident and load.get("state") == "refused":
+                raise SessionError(with_log(refusal(load, fields), fields))
+            if time.monotonic() > deadline:
+                raise SessionError(
+                    f"load_policy: not ready within {timeout:g} s; it goes on loading"
                 )
             time.sleep(0.05)
 

@@ -115,6 +115,7 @@ s.record(lambda info: f"pick up the {next(objects)}", seconds=20, keep=lambda ep
 | `discard()` | drop the episode in progress |
 | `home(timeout=None, *, pose=None)` | Move slowly to the default poses or the named `pose`, and wait for arrival. Refused while recording |
 | `begin_home(pose=None)` | Send the move and return the monotonic send time in ns and the largest configured timeout in s. Check progress with `home_waiting(sent_ns)` |
+| `load_policy(kwargs=None, *, factory=None, timeout=120)` | Between episodes, replace the policy without a restart; a refused one keeps the old (Mock only; [policy.md](policy.md#running)) |
 | `estop()` | emergency stop (latched); goes out even after a node failed |
 | `release(confirm=False)` | torque off; with `confirm=False` raises `HardwareError` carrying `release_note()` |
 | `status() -> dict` | latest status per node `{name: {"role", "level", "fields", "t_ns"}}`, e.g. `s.status()["follower"]["fields"]["mode"]` |

@@ -1,5 +1,6 @@
 """Policies the dataflow tests load by reference ("policies:creep"); tests/ is on PYTHONPATH."""
 
+import logging
 import time
 
 import numpy as np
@@ -8,8 +9,8 @@ import numpy as np
 class Creep:
     """Moves the first joint up by `step` counts per action, in chunks of `horizon`."""
 
-    def __init__(self, step: float = 5.0, horizon: int = 4):
-        self.step, self.horizon = step, horizon
+    def __init__(self, step: float = 5.0, horizon: int = 4, infer_s: float = 0.0):
+        self.step, self.horizon, self.infer_s = step, horizon, infer_s
 
     def reset(self) -> None:
         pass
@@ -20,14 +21,29 @@ class Creep:
         )
         if missing or observation["task"] != "creep":
             raise ValueError(f"unexpected observation: missing {missing}")
+        time.sleep(self.infer_s)
         state = np.asarray(observation["observation.state"], dtype=float)
         chunk = np.repeat(state[None, :], self.horizon, axis=0)
         chunk[:, 0] += self.step * np.arange(1, self.horizon + 1)
         return chunk
 
 
-def creep(step: float = 5.0, horizon: int = 4) -> Creep:
-    return Creep(step, horizon)
+def creep(
+    step: float = 5.0, horizon: int = 4, load_s: float = 0.0, infer_s: float = 0.0
+) -> Creep:
+    time.sleep(load_s)  # a model that takes a while to load
+    return Creep(step, horizon, infer_s)
+
+
+class Wide(Creep):
+    """Asks for more actions of a chunk than the YAML of the tests."""
+
+    def options(self) -> dict:
+        return {"action_horizon": 3}
+
+
+def wide(step: float = 5.0) -> Wide:
+    return Wide(step)
 
 
 def broken() -> object:
@@ -54,6 +70,63 @@ class Flaky(Creep):
 
 def flaky() -> Flaky:
     return Flaky()
+
+
+class CrashError(BaseException):
+    """Not an Exception: the policy node does not catch it and dies."""
+
+
+class Loud(Creep):
+    """Prints and logs. Its first inference raises, its second takes the node down."""
+
+    def __init__(self) -> None:
+        super().__init__(horizon=1)
+        self.raised = False
+
+    def reset(self) -> None:
+        print("loud: printed", 1)
+        logging.getLogger("loud").info("logged %d", 1)
+
+    def infer(self, observation: dict) -> np.ndarray:
+        if self.raised:
+            raise CrashError("gone in the second episode")
+        self.raised = True
+        # the text of a node failure in dora.log: must not be taken for one
+        raise KeyError("model server exited with code 7")
+
+
+def loud() -> Loud:
+    return Loud()
+
+
+class BadEvents:
+    """An event-only hook whose handlers raise."""
+
+    def requirements(self):
+        from roboloom.hooks import Requirements
+
+        return Requirements()
+
+    def on_event(self, event) -> None:
+        raise RuntimeError(f"no handler for {event.kind}")
+
+
+def bad_events() -> BadEvents:
+    return BadEvents()
+
+
+class ClosingEvents:
+    """An event-only hook that says when it is closed."""
+
+    def on_event(self, event) -> None:
+        pass
+
+    def close(self) -> None:
+        print("closing the events")
+
+
+def closing_events() -> ClosingEvents:
+    return ClosingEvents()
 
 
 class Gate:

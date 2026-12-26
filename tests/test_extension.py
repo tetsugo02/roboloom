@@ -3,7 +3,9 @@ module:Class`) and found by every node process, and its template makes a project
 
 from __future__ import annotations
 
+import importlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,6 +70,110 @@ def test_a_reference_names_any_object_and_installed_modules_come_first(tmp_path)
     assert plain.get("json:JSONDecoder") is json.JSONDecoder  # no base to check
     with pytest.raises(ConfigError, match="expected 'module:attribute'"):
         load_reference("json:")
+
+
+def _refused(reference: str, search: list[str], what: str = "policy") -> str:
+    importlib.invalidate_caches()  # files written within one tick of the clock
+    with pytest.raises(ConfigError) as refused:
+        load_reference(reference, search, what)
+    return str(refused.value)
+
+
+@pytest.fixture
+def robot_dir(tmp_path, monkeypatch):
+    """A robot's directory; what is imported from it is forgotten afterwards."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    known = set(sys.modules)
+    directory = tmp_path / ".roboloom" / "arm"
+    directory.mkdir(parents=True)
+    yield directory
+    for name in set(sys.modules) - known:
+        del sys.modules[name]
+
+
+def test_a_missing_module_tells_where_it_was_looked_for(robot_dir, monkeypatch):
+    # the three places people put it: the project, its src/ and a package in it
+    project = robot_dir.parents[1]
+    for name in ("ref_policy.py", "src/ref_policy.py", "ref_pkg/ref_policy.py"):
+        (project / name).parent.mkdir(exist_ok=True)
+        (project / name).write_text("def load(): ...\n")
+    monkeypatch.chdir(project)
+    message = _refused("ref_policy:load", [str(robot_dir)])
+    assert message.startswith(
+        "policy 'ref_policy:load': No module named 'ref_policy'. Searched: "
+        f"the installed packages, PYTHONPATH and {robot_dir};"
+    )
+    assert "the directory the command ran in is searched only when" in message
+    assert message.endswith(f"Put ref_policy.py in {robot_dir}, or install its package")
+    message = _refused("ref_pkg.ref_policy:load", [str(robot_dir)])
+    assert f"Put ref_pkg/ in {robot_dir}, or install its package" in message
+    # without a robot's directory (e.g. a policy server)
+    message = _refused("ref_policy:load", [""])
+    assert "Searched: the installed packages and PYTHONPATH;" in message
+    assert message.endswith("Install its package, or put its directory on PYTHONPATH")
+    monkeypatch.syspath_prepend(str(project / "src"))
+    assert callable(load_reference("ref_policy:load", [str(robot_dir)]))
+
+
+def test_a_missing_submodule_names_the_package_that_was_found(robot_dir):
+    package = robot_dir / "ref_pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    message = _refused("ref_pkg.missing:load", [str(robot_dir)])
+    assert "No module named 'ref_pkg.missing'" in message
+    assert message.endswith(f"ref_pkg was found at {package}")
+    # a package that does not import: nobody knows whether the module is in it
+    (package / "__init__.py").write_text("import ref_part\n")
+    del sys.modules["ref_pkg"]
+    for reference in ("ref_pkg.missing:load", "ref_pkg:load"):
+        message = _refused(reference, [str(robot_dir)])
+        assert ": ref_pkg was found, but importing it failed: ModuleNot" in message
+        assert message.endswith(f"named 'ref_part' ({package / '__init__.py'}:1)")
+
+
+def test_a_missing_import_of_the_module_is_told_apart(robot_dir):
+    policy, helper = robot_dir / "ref_policy.py", robot_dir / "ref_helper.py"
+    # `ref` is missing: the start of the module's own name is not the module
+    policy.write_text('"""My policy."""\nimport ref\n')
+    assert _refused("ref_policy:load", [str(robot_dir)]) == (
+        "policy 'ref_policy:load': ref_policy was found, but importing it failed: "
+        f"ModuleNotFoundError: No module named 'ref' ({policy}:2)"
+    )
+    # ... also when a module it imports needs it
+    policy.write_text("import ref_helper\n")
+    helper.write_text("\n\nimport ref_policy.weights\n")
+    message = _refused("ref_policy:load", [str(robot_dir)], "hook")
+    assert message.startswith("hook 'ref_policy:load': ref_policy was found, but")
+    assert f"({helper}:3)" in message
+
+
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("from json import no_such_name", "ImportError: cannot import name 'no_such"),
+        ("raise ImportError('needs a GPU')", "ImportError: needs a GPU ("),
+        ("import json\njson.no_such", "AttributeError: module 'json' has no attribute"),
+    ],
+)
+def test_an_error_while_importing_is_not_a_missing_attribute(robot_dir, code, message):
+    (robot_dir / "ref_broken.py").write_text(f"{code}\ndef load(): ...\n")
+    refused = _refused("ref_broken:load", [str(robot_dir)])
+    assert "ref_broken was found, but importing it failed: " + message in refused
+    assert "ref_broken.py:" in refused
+
+
+def test_a_module_without_the_attribute_is_told_as_before(robot_dir):
+    (robot_dir / "ref_plain.py").write_text("")
+    assert _refused("ref_plain:load", [str(robot_dir)]) == (
+        "policy 'ref_plain:load': module 'ref_plain' has no attribute 'load'"
+    )
+    # a module that imports its parts on first use fails only at the attribute
+    (robot_dir / "ref_lazy.py").write_text(
+        "def __getattr__(name):\n    import ref_part\n"
+    )
+    assert _refused("ref_lazy:load", [str(robot_dir)]) == (
+        "policy 'ref_lazy:load': No module named 'ref_part'"
+    )
 
 
 @pytest.mark.e2e

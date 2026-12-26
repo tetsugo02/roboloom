@@ -153,7 +153,7 @@ After the dataset write succeeds, the recorder attempts to append one line (JSON
 | `saved` | When it was saved |
 | `task`, `frames` | The task and the number of rows |
 | `metrics` | The recorder's metrics (missing rates, the share of valid actions, the control interval) |
-| `controllers` | What each controller reported when `save` was requested. For a policy: `infer_ms` and `infer_max_ms` (inference time), `dropped` (the steps asynchronous inference dropped as late), `error`, and so on |
+| `controllers` | What each controller reported when `save` was requested. For a policy: `infer_ms` and `infer_max_ms` (inference time), `dropped` (the steps asynchronous inference dropped as late), `error` (also when a [policy server](../policy/remote.md#restart) was gone at that moment), `hook_errors` and `hook_error` (hooks), `log` (the node's log file, after an error), and so on |
 | `controllers.<controller>.policy` | The loaded policy's factory, kwargs and file metadata, or the policy server's connection settings. Includes the optional `describe` output or `describe_error`. [Recorded policy metadata](../policy/run.md#policy-metadata) <span class="status status--mock">Mock only</span> |
 | `label`, `note` | The evaluation verdict (`success` or `failure`; `null` when none was given) and a note |
 

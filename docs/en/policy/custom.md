@@ -31,6 +31,24 @@ def load(checkpoint: str) -> MyPolicy:
     return MyPolicy(checkpoint)
 ```
 
+Name it `my_policy:load` in `factory` or `--policy`. The module is looked up in this order:
+
+| Place | Found |
+| --- | --- |
+| An installed package, or a directory on `PYTHONPATH` | Yes. It wins over a file of the same name in the robot's directory |
+| The robot's directory `.roboloom/<robot>/` | Yes, e.g. `.roboloom/<robot>/my_policy.py` |
+| The project's root, `src/`, `my_pkg/` and the directory the command ran in | No |
+
+A module that is not found and one that fails to import give different errors. Hook factories and `type: module:Class` use the same lookup and errors.
+
+| Error | Meaning |
+| --- | --- |
+| `No module named 'my_policy'. Searched: ...` | The module itself is not there. The error lists the places searched and where to put the file |
+| `my_policy was found, but importing it failed: ...` | The file is there; something it imports is missing or cannot be imported. The error ends with the file and line. If the package around the module is what fails, the error names the package |
+| `module 'my_policy' has no attribute 'load'` | The module has no such function |
+
+Any other exception of the module's own code, such as a `SyntaxError` or `NameError`, shows with its own text.
+
 - **Observation**: the keys are the recorded dataset's features (`observation.state`, `observation.images.<name>`, `observation.<input name>` and so on). The values are numpy arrays; images are uint8 `[h, w, 3]` (RGB). `task` is passed too. The features are listed in [Dataset features](../reference/dataset-features.md#observation).
 - **Output**: joint targets in the order and units of the recorded `action` (the followers joined in configuration order). One step `[n]` or a chunk `[H, n]`.
 - Each robot's observation names and sizes, and the action's order, size and units, are on its page ([Rakuda2](../robots/rakuda2/index.md), [PiPER](../robots/piper/index.md) in development).
@@ -41,6 +59,7 @@ def load(checkpoint: str) -> MyPolicy:
 
   Raise when the configuration differs from what the policy was trained on. The controller turns `failed` and shows the reason on the screen. `Session.wait_ready` raises `SessionError` with that reason after the failure persists.
 - **`describe() -> dict` (optional)** runs once after setup, including `bind`. Return details such as `{"checkpoint_step": 12000, "training_run": "pick-7"}`. Saved episodes include the description. An exception or a return value of another type is recorded as `describe_error`, and inference can still run. <span class="status status--mock">Mock only</span> [Recorded policy metadata](run.md#policy-metadata)
+- **`close()` (optional)** runs once when [another policy replaces it](run.md#load-policy), after its hooks have closed, or when a check refuses it while loading. Release what the policy opened there. Without it, the policy is only dropped. It is not called when the dataflow ends. [`check-policy`](evaluation.md#check-policy) calls it at the end. <span class="status status--mock">Mock only</span>
 
 The Python types and functions are in [Python API: policy](../reference/python-api/policy.md).
 
@@ -62,11 +81,28 @@ Package updates do not overwrite existing project configurations. `roboloom init
 
 ## When the policy fails during an episode { #failures }
 
-- When `infer` or `reset` raises, the controller stops sending commands and turns `failed`; the followers hold. The reason shows on the controller's row of the screen.
+- When `infer` or `reset` raises, the controller stops sending commands and turns `failed`; the followers hold. The reason shows on the controller's row of the screen, with the path of the policy's log file (`log`), which has the traceback.
 - `roboloom infer`, `Session.record` and the timed runs of the operator screen discard that episode (it is not saved). `Session.record` raises `EpisodeFailed`.
-- Once `stop` or `discard` has ended the episode, the policy is `ready` again. No restart is needed: the next `start` begins with `policy.reset()`. The reason stays on the screen until that `start`.
-- A policy that did not load (including a `bind` that raised) stays `failed`. Fix it and launch again.
+- Once `stop` or `discard` has ended the episode, the policy is `ready` again. No restart is needed: the next `start` begins with `policy.reset()`. The reason stays on the screen until that `start`. If a policy server has ended, [restart the server](remote.md#restart).
+- A policy that did not load (including a `bind` that raised) stays `failed`. Fix it and launch again, or [load another one](run.md#load-policy) if only its arguments were wrong.
 - An episode in which a follower latched FAULT or ESTOP is discarded in the same way.
+
+### What the policy prints and logs { #output }
+
+<span class="status status--mock">Mock only</span>
+
+Each node writes `<node>.log` in the run's log directory (`logs/<dataset name>-<time>/` next to the configuration). For a policy controller named `policy` that is `policy.log`:
+
+| Goes into the file | Notes |
+| --- | --- |
+| `print` and everything else written to `sys.stdout` or `sys.stderr` | With the time of each line |
+| `logging` | From `INFO`. For more, set your own logger's level: `logging.getLogger("my_policy").setLevel(logging.DEBUG)` |
+| Tracebacks | Exceptions of `load`, `bind`, `reset`, `infer` and hooks, also those the episode survives. A hook step that fails the same way every period logs its traceback once per episode |
+
+- `logging.basicConfig()` in a policy changes nothing, because the node has set up logging before it loads the policy. With `force=True`, or with `logging.config.dictConfig()`, your setup applies. The file gets `logging` again once the policy has loaded; until then records go only where your setup sends them. Set up logging while loading: a change in `reset` or `infer` can end the copy.
+- A line is queued and written by another thread, so a slow disk does not delay the commands. If the queue is full, lines are dropped and the file says how many.
+- A file that reaches 10 MB becomes `<node>.log.1`; one of those is kept.
+- The output of C libraries and child processes is not in the file. With [`backend: server`](remote.md) the policy prints in the server's terminal.
 
 ## History, joints left alone, and fresh samples { #hold }
 
@@ -90,9 +126,37 @@ hold: [follower.torso_yaw, follower.head_yaw, follower.head_pitch]  # default []
         }
     ```
 
+- For the times of the observation, add `"timing": True` to `options()` ([below](#timing)).
 - `bind(spec)` also receives `spec.history`, `spec.hold`, `spec.units` (the unit of each action entry) and `spec.inference` (`sync` or `async`).
 - **Fresh samples only**. Before starting inference, the controller checks the capture age of each observed input or sensor against the recorder's `max_age_ms.<node>`. When a sample expires the controller reports `stale_observation` and stops sending commands, including during interpolation. It calls `reset()` once fresh samples return. [Recorder configuration](../reference/configuration/recorder.md#recorder)
 - Synchronous `infer()` blocks the policy node from receiving samples. While executing its queued chunk, sample age excludes the time spent blocked, separately for each source until a sample captured after inference arrives. A frozen source still expires within its `max_age_ms` after inference returns. Use [asynchronous inference](async.md#asynchronous-inference) for slow models that need to keep receiving samples and sending commands during inference. <span class="status status--mock">Mock only</span>
+
+### When the observation was captured { #timing }
+
+<span class="status status--mock">Mock only</span>
+
+A policy that compensates for delay (one that picks the actions of a chunk by time, or predicts ahead by the inference time) needs to know when its observation was captured and how many actions went out meanwhile. A policy whose `options()` returns `"timing": True` gets `observation["timing"]`. There is no YAML key; other policies get the same observation as before.
+
+```python
+def options(self) -> dict:
+    return {"timing": True}
+
+def infer(self, observation) -> np.ndarray:
+    timing = observation["timing"]
+    late_s = timing["sources"]["camera"]["age_ms"] / 1000
+    ...
+```
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `now_ns` | int | When this inference started |
+| `step` | int | Actions of the policy executed since the episode started |
+| `dropped` | int | Actions the last chunk lost because they came too late ([asynchronous inference](async.md#asynchronous-inference)). 0 with synchronous inference and in the first inference after `reset()` |
+| `sources.<node>.capture_ns` | int | When the sample of this node in the observation was captured. Every follower and every input or sensor in `observe` is listed |
+| `sources.<node>.age_ms` | float | `now_ns - capture_ns` in milliseconds |
+
+- `now_ns` and `capture_ns` are the monotonic clock of the machine that runs the robot. Compare them only with each other, not with `time.monotonic_ns()` on another machine, such as a [policy server](remote.md).
+- `history` has no times, and hooks do not see `timing`.
 
 ## From a recording to your own model { #from-recording-to-model }
 

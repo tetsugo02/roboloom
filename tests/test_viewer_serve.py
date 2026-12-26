@@ -6,6 +6,7 @@ import os
 import signal
 import socket
 import subprocess
+import time
 from contextlib import suppress
 from http.client import HTTPConnection
 from pathlib import Path
@@ -150,8 +151,11 @@ def test_start_serves_web_and_reuses_the_detached_server(
                     with suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
                     process.wait()
-    assert not viewer._listening(grpc_port)
-    assert not viewer._listening(web_port)
+    # the server's own child may close the ports a moment after the process has ended
+    deadline = time.monotonic() + 10
+    while viewer._listening(grpc_port) or viewer._listening(web_port):
+        assert time.monotonic() < deadline, "the stopped server still listens"
+        time.sleep(0.05)
 
 
 @pytest.mark.parametrize("save", [None, "view.rrd"])

@@ -36,6 +36,13 @@ options: {}                     # see below
 - Several followers are allowed; **each follower is driven by exactly one controller**.
   `followers: {}` records inputs and sensors only (no `action`, no controllers; inputs need
   `poll_hz`, sensors `fps`).
+- A mock leader stays still, so `--mock` recordings hold constant values. For motion, give
+  a `rakuda_mini` input `mock_motion: {amplitude: 60, period_s: 8}` (counts, s; optional
+  `joints: [...]`; best in an experiment's `nodes.inputs.leader`). Mock only: it does
+  nothing on hardware. Keep twice the amplitude below `alignment_tolerance`, and on
+  current-mode joints `amplitude * 2π / period_s` below `max_velocity` (else the node stops
+  as on a runaway). Joints held by `law: position`, or `current_position` without `target`,
+  stay still, and naming one is refused.
 - `validate` checks configuration and dataflow consistency without opening devices. It
   does not check EEPROM against hardware, image capture or stopping behaviour.
 
@@ -226,7 +233,14 @@ limit; on the `run` screen keep max `work` ≤ ~70 % of the period; otherwise lo
 ## Logs
 
 `logs/<dataset>-<time>/` next to `config.yaml`: `dora.log`, `<leader>_trace.npz`,
-`<follower>_trace.npz`. `Session.log_dir` gives the path.
+`<follower>_trace.npz`, `digit.log` with DIGITs. `Session.log_dir` gives the path.
+
+`<node>.log` (Mock only): what each node printed and logged (`logging` from INFO) and its
+tracebacks, e.g. `policy.log` for a policy's own `print`. It moves to `<node>.log.1` at 10 MB.
+A silent node has no file. `logging.basicConfig()` in node code has no effect; set the level of
+your own logger for DEBUG lines. A policy that must set up logging itself (`force=True`,
+`dictConfig`) does it while loading: the node adds its file again after the load, not after
+`reset` or `infer`. A node named `dora`, `digit` or `rerun-server` writes `<node>-node.log`.
 
 ### Image storage
 

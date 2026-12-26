@@ -317,6 +317,84 @@ def test_event_errors_logged_and_settle_precedes_end(caplog):
     assert json.loads(json.dumps(asdict(ended())))["kind"] == "episode_ended"
 
 
+def test_event_errors_are_counted_with_their_text():
+    class Bad(Hook):
+        def on_episode_started(self, event):
+            raise RuntimeError("no gate\nfor this task")
+
+    c = chain([Bad()], [])
+    assert c.status()["hook_errors"] == 0 and c.status()["hook_error"] == ""
+    c.emit(EpisodeStarted("task", 1, "out", 3.0))
+    c.close()
+    assert c.status()["hook_errors"] == 1
+    name = c.entries[0].bound.name
+    assert c.status()["hook_error"] == f"{name}: RuntimeError: no gate"
+    assert c.entries[0].stats.last_error == "RuntimeError: no gate"
+
+
+def test_an_event_error_without_a_text_does_not_end_the_worker():
+    class Broken(Exception):
+        def __str__(self):
+            raise RuntimeError("no text")
+
+    class Bad(Hook):
+        def on_episode_started(self, event):
+            raise Broken
+
+        def step(self, action, ctx):
+            return None
+
+    c = chain([Bad()], [], start_timeout_s=2.0)
+    for k in range(2):  # the second waits for the worker
+        c.emit(EpisodeStarted("task", k, "out", 3.0))
+    c.close()
+    assert c.status()["hook_errors"] == 2
+    assert c.status()["hook_error"].endswith(": Broken: (no text)")
+
+
+def test_a_late_event_error_is_not_charged_to_the_next_episode(caplog):
+    class Late(Events):
+        def on_episode_ended(self, event):
+            super().on_episode_ended(event)
+            raise RuntimeError("upload failed")
+
+    h = Late()
+    c = chain([h], [])
+    c.emit(ended())
+    assert h.entered.wait(1)
+    finished = c.entries[0].stats
+    c.reset_stats()  # the next episode begins while the handler still runs
+    h.block.set()
+    c.close()
+    assert "upload failed" in caplog.text
+    assert c.status()["hook_errors"] == 0 and c.status()["hook_error"] == ""
+    assert finished.errors == 1 and "upload failed" in finished.last_error
+
+
+def test_a_repeated_step_error_logs_one_traceback_per_episode(caplog):
+    text = "gate broke"
+
+    def broken(action, ctx):
+        raise RuntimeError(text.format(len(caplog.records)))
+
+    c = chain([Change(Requirements(on_error="pass"), broken)], [])
+    for _ in range(20):
+        c.run(np.ones(2), context())
+    assert c.status()["hook_errors"] == 20
+    assert "RuntimeError: gate broke" in c.status()["hook_error"]
+    assert caplog.text.count("Traceback (most recent call last)") == 1
+    assert "in broken" in caplog.text  # where it happened
+    c.reset_stats()
+    c.run(np.ones(2), context())
+    assert caplog.text.count("Traceback (most recent call last)") == 2
+    # a text that changes every period does not fill the log with tracebacks either
+    text = "gate at {}"
+    for _ in range(100):
+        c.run(np.ones(2), context())
+    assert caplog.text.count("Traceback (most recent call last)") < 20
+    c.close()
+
+
 def test_policy_slot_order_and_factory_claim(monkeypatch):
     first, policy, last = Change(), Change(), Change()
     factories = {"local:first": lambda: first, "local:last": lambda: last}

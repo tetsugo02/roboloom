@@ -18,6 +18,8 @@ from .types import Scalar, StepContext
 log = logging.getLogger(__name__)
 START_TIMEOUT_S = 60.0
 DRAIN_TIMEOUT_S = 60.0
+MAX_ERROR_CHARS = 256  # of an error's text in the status
+MAX_TRACEBACKS = 10  # distinct step errors logged with one, per hook and episode
 
 
 class HookError(RuntimeError):
@@ -32,11 +34,26 @@ class HookStats:
     over: int = 0
     changed: int = 0
     notes: dict[str, Scalar] = field(default_factory=dict)
+    last_error: str = ""
+
+    def count_error(self, error: Exception) -> None:
+        """Every error of a hook, of a step or an event, goes through here."""
+        self.errors += 1
+        self.last_error = _error_text(error)
+
+
+def _error_text(error: Exception) -> str:
+    try:
+        text = str(error)
+    except Exception:  # noqa: BLE001 - a broken __str__ must not end the hook's thread
+        text = "(no text)"
+    return f"{type(error).__name__}: {text}".splitlines()[0][:MAX_ERROR_CHARS]
 
 
 @dataclass
 class _Delivery:
     event: Event
+    stats: HookStats  # of the episode the event belongs to: it may be handled later
     settle: Callable[[], None] | None = None
     done: threading.Event = field(default_factory=threading.Event)
 
@@ -47,6 +64,7 @@ class _Entry:
         self.lock = threading.Lock()
         self.stats = HookStats()
         self.pending: Exception | None = None
+        self.traced: set[str] = set()  # step errors this episode logged in full
         self.queue: Queue[_Delivery | None] = Queue()
         self.thread: threading.Thread | None = None
         if callable(getattr(bound.hook, "on_event", None)):
@@ -73,7 +91,8 @@ class _Entry:
                         handler = getattr(self.bound.hook, "on_event", None)
                         if callable(handler):
                             handler(delivery.event)
-                except Exception:
+                except Exception as exc:  # counted, never raised
+                    delivery.stats.count_error(exc)
                     log.exception(
                         "hook %s event %s raised", self.bound.name, delivery.event.kind
                     )
@@ -83,12 +102,20 @@ class _Entry:
             with self.lock:
                 self._close()
 
+    def new_error(self, error: Exception) -> bool:
+        """Whether to log the traceback: a step can fail the same way every period."""
+        text = _error_text(error)
+        if text in self.traced or len(self.traced) >= MAX_TRACEBACKS:
+            return False
+        self.traced.add(text)
+        return True
+
 
 class HookChain:
     """Run bound hooks in order; step and event methods of one hook never overlap.
 
-    ``start_timeout_s`` is injectable for tests. Event errors are logged; a barrier
-    timeout uses on_error. No synchronous step can be interrupted by a time budget.
+    ``start_timeout_s`` is injectable for tests. Event errors are logged and counted; a
+    barrier timeout uses on_error. No synchronous step can be interrupted by a time budget.
     """
 
     def __init__(
@@ -126,6 +153,7 @@ class HookChain:
         for entry in self.entries:
             entry.stats = HookStats()
             entry.pending = None
+            entry.traced.clear()
 
     @staticmethod
     def _error_value(
@@ -175,10 +203,12 @@ class HookChain:
                 if after[mask].tobytes() != before[mask].tobytes():
                     raise ValueError("changed entries outside declared writes")
                 out = after.copy()
-            except Exception as exc:  # noqa: BLE001 - hook failures use on_error
+            except Exception as exc:  # hook failures use on_error
                 if pending is None:
-                    entry.stats.errors += 1
-                log.warning("hook %s step error: %s", bound.name, exc)
+                    entry.stats.count_error(exc)
+                # with `fail` the traceback is in the HookError, which the caller logs
+                full = bound.requirements.on_error != "fail" and entry.new_error(exc)
+                log.warning("hook %s step error: %s", bound.name, exc, exc_info=full)
                 out = self._error_value(entry, before, context, exc)
             finally:
                 if acquired:
@@ -215,7 +245,9 @@ class HookChain:
         for entry in self.entries:
             if entry.thread is not None:
                 delivery = _Delivery(
-                    event, settle if isinstance(event, EpisodeEnded) else None
+                    event,
+                    entry.stats,
+                    settle if isinstance(event, EpisodeEnded) else None,
                 )
                 entry.queue.put(delivery)
                 deliveries.append((entry, delivery))
@@ -236,7 +268,7 @@ class HookChain:
                 error = TimeoutError(
                     f"{event.kind} barrier timed out after {timeout:g} s"
                 )
-                entry.stats.errors += 1
+                entry.stats.count_error(error)
                 log.warning("hook %s: %s", entry.bound.name, error)
                 if event.kind == "episode_started":
                     raise HookError(f"hook {entry.bound.name}: {error}")
@@ -245,11 +277,16 @@ class HookChain:
                 if entry.bound.requirements.on_error == "fail":
                     raise HookError(f"hook {entry.bound.name}: {error}")
 
-    def status(self) -> dict[str, float | int]:
+    def status(self) -> dict[str, float | int | str]:
         return {
             "hook_ms": round(self.ms, 3),
             "hook_max_ms": round(self.max_ms, 3),
             "hook_errors": sum(e.stats.errors for e in self.entries),
+            "hook_error": "; ".join(  # the last one of each hook that had any
+                f"{e.bound.name}: {e.stats.last_error}"
+                for e in self.entries
+                if e.stats.last_error
+            ),
             "hook_over": sum(e.stats.over for e in self.entries),
             "filtered": self.filtered,
         }

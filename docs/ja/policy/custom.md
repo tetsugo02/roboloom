@@ -31,6 +31,24 @@ def load(checkpoint: str) -> MyPolicy:
     return MyPolicy(checkpoint)
 ```
 
+`factory` か `--policy` に `my_policy:load` と書きます．moduleは次の順に探します．
+
+| 場所 | 見つかるか |
+| --- | --- |
+| install済みのpackage，`PYTHONPATH` に書いたdirectory | 見つかる．robotのdirectoryに同じ名前のfileがあっても，こちらを使う |
+| robotのdirectory `.roboloom/<robot>/` | 見つかる（例：`.roboloom/<robot>/my_policy.py`） |
+| projectの直下，`src/`，`my_pkg/`，commandを実行したdirectory | 見つからない |
+
+moduleが見つからないときと，見つかったmoduleのimportが失敗したときは，errorが違います．hookのfactoryと `type: module:Class` も，探し方とerrorは同じです．
+
+| error | 意味 |
+| --- | --- |
+| `No module named 'my_policy'. Searched: ...` | 指定したmoduleがない．探した場所と，fileを置く場所がerrorに出る |
+| `my_policy was found, but importing it failed: ...` | fileはある．その中でimportしているものがないか，importできない．最後にfileと行番号が出る．moduleを含むpackageの方が失敗したときは，packageの名前が出る |
+| `module 'my_policy' has no attribute 'load'` | moduleにその名前の関数がない |
+
+`SyntaxError` や `NameError` など，moduleのcodeが出したほかの例外は，その文がそのまま出ます．
+
 - **観測**：keyは記録したdatasetの特徴量と同じです（`observation.state`，`observation.images.<名前>`，`observation.<入力の名前>` など）．値はnumpyで，画像は `[h, w, 3]` のuint8（RGB）です．`task` も渡されます．特徴量の一覧は [datasetの特徴量](../reference/dataset-features.md#observation) にあります．
 - **出力**：関節の目標値を，記録した `action` と同じ並び（followerを設定の順につないだもの）と単位で返します．1手 `[n]` か，まとめた行動 `[H, n]` です．
 - robotごとの観測の名前と大きさ，行動の並び・要素数・単位は，各robotのページにあります（[Rakuda2](../robots/rakuda2/index.md)，開発中の [PiPER](../robots/piper/index.md)）．
@@ -41,6 +59,7 @@ def load(checkpoint: str) -> MyPolicy:
 
   学習時と構成が違う場合は例外を出します．controllerは `failed` になり，理由を画面に出します．失敗状態が続くと，`Session.wait_ready` は理由を含む `SessionError` を上げます．
 - **`describe() -> dict`（任意）** は，`bind` を含む初期化の後に1回呼ばれます．`{"checkpoint_step": 12000, "training_run": "pick-7"}` のような情報を返すと，保存したepisodeに記録されます．例外やdict以外の戻り値は `describe_error` に記録され，推論は続けられます．<span class="status status--mock">Mock only</span> [記録される方策のmetadata](run.md#policy-metadata)
+- **`close()`（任意）**：[別の方策と入れ替わる](run.md#load-policy) ときに，hook を閉じたあとで1回だけ呼びます．読み込みの途中の検査で断ったときも呼びます．方策が開いたものをここで閉じてください．なければ，方策を手放すだけです．dataflow の終了時には呼びません．[`check-policy`](evaluation.md#check-policy) は，終わりに呼びます．<span class="status status--mock">Mock only</span>
 
 Pythonの型と関数は [Python API：方策](../reference/python-api/policy.md) にあります．
 
@@ -62,11 +81,28 @@ DIGITを入力とする学習済み方策を，DIGITなしでそのまま使え�
 
 ## When the policy fails during an episode { #failures }
 
-- `infer` や `reset` が例外を出すと，controllerは指令を止めて `failed` になり，followerは保持します．理由は画面のcontrollerの行に出ます．
+- `infer` や `reset` が例外を出すと，controllerは指令を止めて `failed` になり，followerは保持します．理由は画面のcontrollerの行に出ます．traceback が入っている方策の log file の path（`log`）も並びます．
 - `roboloom infer`，`Session.record`，操作画面の時間指定の実行は，そのepisodeを破棄します（保存しません）．`Session.record` は `EpisodeFailed` を上げます．
-- `stop` か `discard` でepisodeを終えると，方策は `ready` に戻ります．再起動は要りません．次の `start` は `policy.reset()` から始めます．理由の表示は次の `start` まで残ります．
-- 読み込めなかった方策（`bind` の例外を含む）は `failed` のままです．直してから起動し直してください．
+- `stop` か `discard` でepisodeを終えると，方策は `ready` に戻ります．再起動は要りません．次の `start` は `policy.reset()` から始めます．理由の表示は次の `start` まで残ります．方策serverが終わっていたら，[serverを起動し直します](remote.md#restart)．
+- 読み込めなかった方策（`bind` の例外を含む）は `failed` のままです．直してから起動し直してください．引数だけが間違っていたときは，[別の方策を読み込む](run.md#load-policy) こともできます．
 - followerがFAULTかESTOPになったepisodeも，同じく破棄します．
+
+### What the policy prints and logs { #output }
+
+<span class="status status--mock">Mock only</span>
+
+node ごとに，実行の log directory（設定の隣の `logs/<dataset name>-<time>/`）に `<node>.log` を書きます．方策の controller の名前が `policy` なら `policy.log` です．
+
+| file に入るもの | 補足 |
+| --- | --- |
+| `print` など，`sys.stdout` と `sys.stderr` に書いたもの | 行ごとに時刻が付く |
+| `logging` | `INFO` から．もっと細かく残すには，自分の logger の level を変える：`logging.getLogger("my_policy").setLevel(logging.DEBUG)` |
+| traceback | `load`，`bind`，`reset`，`infer`，hook の例外．episode が続く場合も残る．hook の step が毎周期同じ失敗をするときは，episode ごとに1回だけ残す |
+
+- 方策の中の `logging.basicConfig()` は効きません．node が，方策を読み込む前に logging を設定しているためです．`force=True` を付けたときと `logging.config.dictConfig()` では，その設定が効きます．file には，方策の読み込みが終わると再び `logging` が入ります．それまでの記録は，その設定の出力先にだけ出ます．logging の設定は読み込みの中で済ませてください．`reset` や `infer` で変えると，file に入らなくなることがあります．
+- 行は queue に入れ，別の thread が書きます．disk が遅くても指令は遅れません．queue が一杯になると行を捨て，捨てた数を file に書きます．
+- file が 10 MB に達すると `<node>.log.1` に移します．残すのは1つだけです．
+- C の library や子 process の出力は入りません．[`backend: server`](remote.md) では，方策の出力は server の terminal に出ます．
 
 ## History, joints left alone, and fresh samples { #hold }
 
@@ -90,9 +126,37 @@ hold: [follower.torso_yaw, follower.head_yaw, follower.head_pitch]  # default []
         }
     ```
 
+- 観測の時刻が要るときは，`options()` に `"timing": True` を足します（[下の節](#timing)）．
 - `bind(spec)` には `spec.history`，`spec.hold`，`spec.units`（行動の各要素の単位），`spec.inference`（`sync` か `async`）も渡ります．
 - **新しい観測だけを使う**．推論を始める前に，観測する入力やsensorごとにsampleの取得時刻からの経過をrecorderの `max_age_ms.<node>` と比較します．期限を過ぎたsampleがあれば，controllerは `stale_observation` を報告し，補間の途中でも指令を止めます．新しいsampleが届いたら `reset()` して再開します．[recorderの設定](../reference/configuration/recorder.md#recorder)
 - 同期の `infer()` 中は，方策nodeのsample受信が止まります．そのchunkの行動を送るときは，推論終了後に取得されたsampleが届くまで，sourceごとに推論で受信できなかった時間を経過から引きます．sampleの更新が止まったsourceは，推論終了後，遅くとも `max_age_ms` で期限に達します．推論が遅く，その間も受信と指令を続ける必要があるmodelでは，[非同期の推論](async.md#asynchronous-inference) を使います．<span class="status status--mock">Mock only</span>
+
+### When the observation was captured { #timing }
+
+<span class="status status--mock">Mock only</span>
+
+遅れを補正する方策（行動の chunk から時刻に合う行動を選ぶ，推論の時間だけ先を予測するなど）には，観測を取得した時刻と，その間に進んだ手数が要ります．`options()` で `"timing": True` を返す方策には，`observation["timing"]` が渡ります．YAML の key はありません．ほかの方策に渡る観測は今までと同じです．
+
+```python
+def options(self) -> dict:
+    return {"timing": True}
+
+def infer(self, observation) -> np.ndarray:
+    timing = observation["timing"]
+    late_s = timing["sources"]["camera"]["age_ms"] / 1000
+    ...
+```
+
+| Key | Type | 値 |
+| --- | --- | --- |
+| `now_ns` | int | この推論を始めた時刻 |
+| `step` | int | episode の始めから実行した，方策の行動の数 |
+| `dropped` | int | 前の chunk のうち，間に合わずに捨てた行動の数（[非同期の推論](async.md#asynchronous-inference)）．同期の推論と，`reset()` のあとの最初の推論では 0 |
+| `sources.<node>.capture_ns` | int | 観測に入っている，その node の sample を取得した時刻．すべての follower と，`observe` に書いた input と sensor が入る |
+| `sources.<node>.age_ms` | float | `now_ns - capture_ns`（ミリ秒） |
+
+- `now_ns` と `capture_ns` は，robot を動かしている計算機の monotonic clock の値です．互いに比べるためだけに使います．[方策の server](remote.md) など，別の計算機の `time.monotonic_ns()` とは比べられません．
+- `history` に時刻は入りません．hook にも `timing` は渡りません．
 
 ## From a recording to your own model { #from-recording-to-model }
 

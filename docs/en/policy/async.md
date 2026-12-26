@@ -13,7 +13,7 @@ action_horizon: 16
 ```
 
 - The next inference starts when `replan_at` actions are left in the queue (`auto`: half of `action_horizon`; an integer below `action_horizon` otherwise). Choose it so that the remaining actions cover the inference time: `replan_at / rate_hz` seconds.
-- The new chunk replaces the queue without its first d actions, where d is the number of actions executed since the observation it was computed from. Each action keeps its place in time, as LeRobot's asynchronous rollout does. `dropped` on the controller's row shows d.
+- The new chunk replaces the queue without its first d actions, where d is the number of actions executed since the observation it was computed from. Each action keeps its place in time, as LeRobot's asynchronous rollout does. `dropped` on the controller's row shows d, and a policy can read it from [`observation["timing"]`](custom.md#timing).
 - If the queue runs out before the chunk arrives, nothing is sent and the followers hold (`late_inference`); raise `replan_at` or `action_horizon`. At the start of an episode the state is `waiting_inference` until the first chunk is there.
 - Handing over to teleoperation, `stop` and a stale sensor discard the running inference's result; `policy.reset()` waits until that inference has returned, so `reset` and `infer` never overlap.
 - An exception in `infer` stops the episode, as in synchronous mode ([When the policy fails during an episode](custom.md#failures)).

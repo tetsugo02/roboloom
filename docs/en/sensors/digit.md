@@ -102,7 +102,7 @@ These lines go to the node's stderr and to `digit.log` in the run's log director
 | the first of consecutive failed reads | `<name>: frame read failed: <error> (read errors <n>)` |
 | node end, if anything was dropped | `<name>: closing; bands <b>, seams <s>, read errors <e>, recoveries <r>` |
 
-`dora.log` holds a running node's stderr only when the node fails: dora keeps it in the run's temporary dataflow directory, which is removed at the end. `digit.log` keeps these lines.
+`dora.log` holds a running node's stderr only when the node fails: dora keeps it in the run's temporary dataflow directory, which is removed at the end. `digit.log` keeps these lines, together for all DIGITs of the run; each sensor's own `<name>.log` has them too.
 
 Validation so far: the thresholds were chosen on 36,524 recorded Rakuda2 DIGIT frames — they flag every rolled frame and the band tears, and no clean frame. The reopen path is tested with a fake device only; until it is checked on the robot, this feature stays Mock only.
 

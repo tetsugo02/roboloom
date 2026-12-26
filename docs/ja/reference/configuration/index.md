@@ -298,6 +298,6 @@ with Session.launch(experiment=experiment) as session:
 
 ## logと設定の管理 { #logs }
 
-logは設定fileの隣の `logs/<dataset name>-<time>/` に置きます（例：`logs/rakuda2-digit-20261102-101500/`）．dataset名から，有効だったoptionが分かります．leaderの電流制御は `<leader名>_trace.npz` に，followerは毎周期の状態（位置・速度・電流・目標・mode）を `<follower name>_trace.npz` に，nodeの終了時に書きます．YAMLの設定・重力model・可動域・調整値・保存した初期姿勢（`poses/<follower>/`）はGitで管理し，生data `*.npz`・log・dataset・FIFO（`config.fifo`）は生成した `.roboloom/.gitignore` で除外します．
+logは設定fileの隣の `logs/<dataset name>-<time>/` に置きます（例：`logs/rakuda2-digit-20261102-101500/`）．dataset名から，有効だったoptionが分かります．各nodeは，`print` と `logging` の出力と traceback を，そこの `<node>.log` に書きます <span class="status status--mock">Mock only</span>（[詳細](../../policy/custom.md#output)）．leaderの電流制御は `<leader名>_trace.npz` に，followerは毎周期の状態（位置・速度・電流・目標・mode）を `<follower name>_trace.npz` に，nodeの終了時に書きます．YAMLの設定・重力model・可動域・調整値・保存した初期姿勢（`poses/<follower>/`）はGitで管理し，生data `*.npz`・log・dataset・FIFO（`config.fifo`）は生成した `.roboloom/.gitignore` で除外します．
 
 APIの詳細は [Python API](../python-api/index.md)，commandは [CLI](../cli.md) にあります．

@@ -34,7 +34,7 @@ flowchart LR
 | [Policy server](remote.md) | Running the policy in another process or environment (`serve-policy`) | <span class="status status--mock">Mock only</span> |
 | [Asynchronous inference and interpolation](async.md) | `inference: async`, action interpolation, `pchip` | <span class="status status--mock">Mock only</span> (async, `pchip`) |
 | [Teleoperation and interventions](intervention.md) | `teleop:`, interventions, what is recorded | — |
-| [Evaluation and replay](evaluation.md) | Recording verdicts, replaying a recording | <span class="status status--mock">Mock only</span> (replay) |
+| [Evaluation and replay](evaluation.md) | Recording verdicts, checking a policy on a recorded episode (`check-policy`), replaying a recording | <span class="status status--mock">Mock only</span> (`check-policy`, replay) |
 
 The labels are defined in [Status labels](../reference/status-labels.md). The keys are listed in [Policy configuration](../reference/configuration/policy.md) and the commands in the [CLI](../reference/cli.md#infer).
 

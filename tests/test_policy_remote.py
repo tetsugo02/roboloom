@@ -274,6 +274,36 @@ command_deadline_ms: 300
 """
 
 
+def test_a_served_policy_gets_the_times_it_asks_for(tmp_path, monkeypatch):
+    from test_policy_interpolation import _state
+    from test_policy_observation import _controller
+
+    class Timed(Echo):
+        def options(self) -> dict:
+            return {"timing": True}
+
+    policy = Timed()
+    address, _ = _serve(monkeypatch, policy)
+    _, controller = _controller(
+        tmp_path, backend="server", server={"address": address}, factory="my_lab:load"
+    )
+    controller.load()
+    controller.start("task")
+    pose = [2048.0] * len(controller.names)
+    now = 1_000_000_000
+    controller.observe("follower", _state(now - 7_500_000, pose, pose))
+    assert controller.tick(now)
+    (seen,) = policy.seen
+    assert seen["timing"] == {
+        "now_ns": now,
+        "step": 0,
+        "dropped": 0,
+        "sources": {"follower": {"capture_ns": now - 7_500_000, "age_ms": 7.5}},
+    }
+    assert type(seen["timing"]["now_ns"]) is int
+    controller.policy.close()
+
+
 def test_the_node_file_says_what_the_server_loads_and_where(tmp_path):
     file = tmp_path / "policy.yaml"
     file.write_text(NODE.replace("ADDRESS", "127.0.0.1:19001"))

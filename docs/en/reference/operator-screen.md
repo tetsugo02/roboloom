@@ -56,6 +56,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Header and status banner | Three lines. The first shows robot and mode beside the red `[e] ESTOP` button. The second shows state and progress. During recording in `run`, it shows elapsed time, rows, saved episodes, and task. The third shows the `Driver: POLICY` or `Driver: LEADER` badge when applicable, warnings, and node indicators. `start` readiness appears in Operations |
 | Status tab | The node list and details, side by side at widths of 100 columns or more; below that, use Details to inspect the selected node |
 | Policy row with `teleop_sync` | `teleop: syncing leader` shows signed distances for synced joints outside tolerance. `hold N s` counts down the remaining hold (`sync_hold_s`). `teleop sync timed out` appears if sync times out before pickup. [Leader sync](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
+| Policy row with `backend: server` | `disconnected` with the server's address while the server is gone. After the node has connected again, `policy server connected again: <describe()>` until the next `start`. [Restarting the server](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
 | Leader row with `teleop_sync` | The home state shows `holding` or `releasing` as applicable. `sync rejected` includes the reason a request was refused. `trigger_rest` lists active rest overrides by leader joint. <span class="status status--mock">Mock only</span> |
 | Recorder row | Shows the recorder state and `saving N queued` when saves are pending, including the active one. Details include `pending_saves` and `max_pending_saves`. [Background saving](../data/recording.md#background-saving) <span class="status status--mock">Mock only</span> |
 | Details tab | The selected node's state, fields, units, and update age. Node selection changes the display; operations still target the whole dataflow |
@@ -147,6 +148,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | `save` | While stopped, choose Save, `Save success`, or `Save failure`. The verdict buttons send `save success` or `save failure` ([Episode records](../data/recording.md#episode-records)) |
 | `discard` | The button, `d`, and the typed command open a confirmation with the task and row count when available. Cancel is selected first. Choose **Discard the episode** to discard its data. An active recording continues while the dialog is open <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | Use [Move home](#move-home) or enter a command. Omit `NAME` for the configured defaults. Toggle teleop off before moving home. Readiness is checked after arrival |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Command input only, with a policy controller. The policy row shows `loading`, and Start and Teleop are disabled until it ends. The log then names the loaded policy. If it is refused, the present policy stays and its row shows `policy not loaded: <reason>` until the next `start`. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | Names, from the devices' traits ([Behaviour without torque and when left alone](configuration/followers.md#torque-off-and-unattended)), what to support and what to empty, and asks you to confirm |
 | `estop` | Emergency stop. Reports send failure, sent but unconfirmed, and fresh follower ESTOP confirmation separately; it cannot guarantee delivery through a disconnected bus or dataflow |
 | `quit` | Open the exit confirmation |
@@ -223,7 +225,7 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | Saving | By default, `record` saves automatically, and `infer` saves automatically when given a task. Stop can end an episode early and apply the same save policy |
 | Save confirmation | After the time limit, step limit, or Stop, `--confirm` shows `STOPPED — save or discard` and any quality warnings. Choose Save, `Save success`, `Save failure`, or Discard. Resolve the episode before starting or using teleop. A save counts when written or queued. <span class="status status--mock">Mock only</span> |
 | Discard | Confirm Discard to drop the current episode during recording or while waiting for a save decision. The same episode number is prepared again, with an automatic home move when configured. <span class="status status--mock">Mock only</span> |
-| Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
+| Policy stops | If the policy ends the episode unexpectedly or refuses a start after recording begins, the screen logs the reason and the path of the policy's log file, discards the episode, and keeps its number for retry. <span class="status status--mock">Mock only</span> |
 | Count | After the requested episodes, the exit confirmation opens. The count is a goal, not a limit: close the confirmation and you can move the robot with Move home or the teleop toggle and run another episode with Start (shown as `episode 3 (2 planned)`). `--plain` ends after the count |
 | Detail | Description |
 | --- | --- |
@@ -278,6 +280,8 @@ State banner and action buttons <span class="status status--mock">Mock only</spa
 | --- | --- | --- |
 | `hook_ms` <span class="status status--mock">Mock only</span> | ms | Total step-hook time in the latest period |
 | `hook_max_ms` <span class="status status--mock">Mock only</span> | ms | Largest total this episode |
-| `hook_errors` <span class="status status--mock">Mock only</span> | count | Step errors and barrier failures counted by on_error |
+| `hook_errors` <span class="status status--mock">Mock only</span> | count | Step errors, barrier failures and exceptions of event handlers this episode |
+| `hook_error` <span class="status status--mock">Mock only</span> | — | The last error of each hook that had one: `<hook>: <error>` |
+| `log` <span class="status status--mock">Mock only</span> | path | The node's log file, with the tracebacks. Present after a policy failure, a refused start or takeover, or a hook error |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | Hook calls exceeding their measured budget |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | Periods changed by the chain this episode (policy and teleop) |

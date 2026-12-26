@@ -40,6 +40,7 @@ A running `run` takes these operations from the operator screen or from [`robolo
 | `discard` | Discard the episode |
 | `teleop` | Drive the followers with operator input. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop) for availability. |
 | `stop_teleop` | End teleop and hold the followers outside an episode. See [teleop outside an episode](../controllers/index.md#teleop) (<span class="status status--mock">Mock only</span>) and [teleoperation and interventions](../policy/intervention.md#teleop). |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | Between episodes, load another policy into the running dataflow. [Loading another policy](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | Stop following and release actuated inputs and followers after confirming support |
 | `home [NAME]` | Move slowly to the configured default poses or the named pose. An actuated leader moves with its follower and returns to its normal laws after arrival |
 | `estop` | Emergency stop |
@@ -77,6 +78,7 @@ Plain mode prints session notes to stderr as `[level] note`. It waits for queued
 | [`infer`](#infer) | Run episodes with a policy |
 | [`session`](#session) | Send an operation to a running `run` |
 | [`serve-policy`](#serve-policy) | Serve a policy from another process |
+| [`check-policy`](#check-policy) | Check a policy and its hooks on a recorded episode |
 | [`check-dataset`](#check-dataset) | Check a recorded dataset |
 | [`label`](#label) | Give a saved episode its evaluation verdict |
 | [`convert-handheld`](#convert-handheld) | Turn a hand-held recording into a training dataset |
@@ -180,7 +182,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration to start |
-| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. See the plain session exit table above. <span class="status status--mock">Mock only</span> |
+| `--plain` | flag | off | Use line input and skip the launcher. `start <task>` waits for the start result, then prints `recording '<task>'` or `error: <message>` to stdout. If the recorder refuses after `start` was broadcast, the session sends `stop`. `load_policy` likewise takes no other line until the policy is loaded or refused, then prints which policy it is or `error: <message>`; Ctrl-C stays ESTOP meanwhile. See the plain session exit table above. <span class="status status--mock">Mock only</span> |
 | Common options | — | — | [Common options](#common-options) |
 
 ```bash
@@ -253,18 +255,21 @@ Send one operation to a running `run`.
 ```text
 roboloom session [robot] <operation> [argument]
 roboloom session [robot] home [NAME]
+roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `robot` | robot name or path | the only robot | The configuration of the running `run` (whatever its options) |
-| `operation` | one of below | required | `start`, `stop`, `save`, `discard`, `home`, `estop`, `release`, `quit`; with `teleop:` in the policy also `teleop`, `policy`, `stop_teleop` ([teleoperation and interventions](../policy/intervention.md#teleop)). When every controller follows operator input, `teleop` and `stop_teleop` are available for [teleop outside an episode](../controllers/index.md#teleop) without recording. <span class="status status--mock">Mock only</span> |
+| `operation` | one of below | required | `start`, `stop`, `save`, `discard`, `home`, `estop`, `release`, `quit`; with a policy controller also `load_policy`; with `teleop:` in the policy also `teleop`, `policy`, `stop_teleop` ([teleoperation and interventions](../policy/intervention.md#teleop)). When every controller follows operator input, `teleop` and `stop_teleop` are available for [teleop outside an episode](../controllers/index.md#teleop) without recording. <span class="status status--mock">Mock only</span> |
 | `argument` | str | — | Task for `start`, verdict (`success` or `failure`) for `save`, pose name for `home`. Omit `NAME` to use each controller's configured default |
+| `KEY=VALUE` | text, repeatable | — | Only for `load_policy`: `kwargs.<key>=<value>` changes one of the loaded policy's kwargs, `factory=<module:callable>` names another policy. The operator screen and the plain output say when it is loaded or why not ([values and rules](../policy/run.md#load-policy)) <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom session home
 uv run roboloom session home ready
 uv run roboloom session save success
+uv run roboloom session load_policy kwargs.checkpoint=$PWD/outputs/act/last
 ```
 
 ## roboloom serve-policy { #serve-policy }
@@ -288,6 +293,46 @@ roboloom serve-policy (<module:callable> | --from POLICY_YAML | --experiment EXP
 
 ```bash
 uv run roboloom serve-policy --from .roboloom/rakuda2/nodes/policy.yaml
+```
+
+## roboloom check-policy { #check-policy }
+
+<span class="status status--mock">Mock only</span>
+
+Give a recorded episode to a policy and its hooks through the policy controller and compare their commands with the recorded actions, open loop ([Checking a policy on a recording](../policy/evaluation.md#check-policy)). Opens no device and always uses mock values for what the configuration leaves open. Enables the option `policy` automatically. Exit code 1 when the policy or a hook ended it early.
+
+```text
+roboloom check-policy [robot] --dataset DIR --episode N [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--out DIR] [COMMON_OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `robot` | robot name or path | the only robot | The configuration with the policy controller |
+| `--dataset DIR` | path | required | The recorded dataset |
+| `--episode N` | int | required | The episode's index in the dataset |
+| `--policy MODULE:CALLABLE` | str | the YAML's `factory` | Function that returns the policy |
+| `--policy-kwargs JSON` | JSON object | the YAML's `kwargs` | Replaces all of the factory's arguments, as in [`infer`](#infer) |
+| `--out DIR` | path | — | Write `rows.parquet` here (replacing an older one). Without it only the summary is printed |
+| Common options | — | — | [Common options](#common-options) (`--experiment` gives the robot, the options and the policy; `--mock` changes nothing) |
+
+| Column of `rows.parquet` | Type | Value (one row per action) |
+| --- | --- | --- |
+| `row` | int | The recorded row that was observed |
+| `t_s` | float | Seconds since the start of the episode |
+| `chunk` | int | Counts the inferences: the chunk the action is from |
+| `infer_ms` | float | How long the inference took; null when the action came from the queue |
+| `policy` | list of float | What the policy returned (NaN where it did, on `hold` joints) |
+| `filtered` | list of float | After `hold` and the hooks |
+| `command` | list of float | The command at the end of the action's period, after interpolation and `max_speed` |
+| `recorded` | list of float | The dataset's `action` in this row |
+| `changed` | bool | A hook changed the action |
+| `intervention` | bool | The dataset's `action.intervention`; null when it does not record it |
+
+The vectors have the order of the dataset's `action`; the file's metadata has the `names` and `units` as JSON. When the observation is stale or not there yet, no action is taken and there is no row; the summary says for how long.
+
+```bash
+uv run roboloom check-policy --experiment cup --dataset .roboloom/rakuda2/datasets/rakuda2 --episode 3
+uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my_policy:load --out outputs/check
 ```
 
 ## roboloom check-dataset { #check-dataset }

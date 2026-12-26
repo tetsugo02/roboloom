@@ -9,9 +9,12 @@ reference, never by registering it in one process.
 
 from __future__ import annotations
 
+import importlib
 import sys
+import traceback
 from collections.abc import Sequence
 from importlib import import_module, invalidate_caches
+from itertools import accumulate
 from typing import Any
 
 from ..errors import ConfigError
@@ -20,7 +23,8 @@ from ..errors import ConfigError
 def load_reference(reference: str, search: Sequence[str] = (), what: str = "") -> Any:
     """The object `module:attribute` names. `search`: directories to import from after
     the installed packages (appended to `sys.path`, so a local file never shadows an
-    installed module)."""
+    installed module). The error tells a module that is not there, and where it was
+    looked for, from one that is there and fails to import."""
     module, _, attribute = reference.partition(":")
     label = f"{what} {reference!r}".strip()
     if not module or not attribute:
@@ -30,9 +34,54 @@ def load_reference(reference: str, search: Sequence[str] = (), what: str = "") -
         sys.path.extend(added)
         invalidate_caches()
     try:
-        return getattr(import_module(module), attribute)
+        loaded = import_module(module)
     except (ImportError, AttributeError) as exc:
+        raise ConfigError(f"{label}: {_why(module, exc, search)}") from exc
+    try:
+        return getattr(loaded, attribute)
+    except (ImportError, AttributeError) as exc:  # a lazy module imports only now
         raise ConfigError(f"{label}: {exc}") from exc
+
+
+def _why(module: str, exc: ImportError | AttributeError, search: Sequence[str]) -> str:
+    """Why importing `module` raised `exc`, and what to do about it."""
+    missing = exc.name if isinstance(exc, ModuleNotFoundError) else None
+    if not missing or not f"{module}.".startswith(f"{missing}."):
+        # the part that failed: a package that did not import hides what is in it
+        names = accumulate(module.split("."), "{}.{}".format)
+        found = next((name for name in names if name not in sys.modules), module)
+        return (
+            f"{found} was found, but importing it failed: {type(exc).__name__}: "
+            f"{exc}{_raised_at(exc)}"
+        )
+    package = missing.rpartition(".")[0]
+    if package:
+        paths = list(getattr(sys.modules.get(package), "__path__", ()))
+        return f"{exc}" + (f"; {package} was found at {paths[0]}" if paths else "")
+    dirs = " or ".join(dict.fromkeys(d for d in search if d))
+    name = f"{module}.py" if module == missing else f"{missing}/"
+    return (
+        f"{exc}. Searched: the installed packages"
+        + (f", PYTHONPATH and {dirs}" if dirs else " and PYTHONPATH")
+        + "; the directory the command ran in is searched only when PYTHONPATH has it. "
+        + (
+            f"Put {name} in {dirs}, or install its package"
+            if dirs
+            else "Install its package, or put its directory on PYTHONPATH"
+        )
+    )
+
+
+def _raised_at(exc: BaseException) -> str:
+    """Where the import failed, as ` (file:line)`; empty when no Python code did."""
+    skipped = (__file__, importlib.__file__)
+    places = [
+        f" ({frame.f_code.co_filename}:{line})"
+        for frame, line in traceback.walk_tb(exc.__traceback__)
+        if frame.f_code.co_filename not in skipped
+        and not frame.f_code.co_filename.startswith("<frozen ")
+    ]
+    return places[-1] if places else ""
 
 
 class Registry[T]:

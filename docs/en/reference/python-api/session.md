@@ -63,7 +63,8 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   - To decide from a script, call `s.close(release=True)` (release) or `s.close(release=False)` (hold).
 - A `KeyboardInterrupt` leaving the `with` block calls `abort()` and propagates the interrupt. `launch()` also aborts if interrupted while starting the dataflow. <span class="status status--mock">Mock only</span>
 - Logs are kept in `logs/<dataset name>-<time>/` next to the configuration file (for example `logs/rakuda2-digit-20261102-101500/`).
-  - `dora.log`
+  - `dora.log`: dora's messages, with the output of a node that died
+  - `<node>.log`: what each node printed and logged, with [tracebacks](../../policy/custom.md#output) (10 MB, then `<node>.log.1`). A node that printed nothing has none. A node named `dora`, `digit` or `rerun-server` writes `<node>-node.log`. <span class="status status--mock">Mock only</span>
   - The leader trace
   - The location is available as `s.log_dir`.
 
@@ -150,6 +151,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 - `home(timeout=None, *, pose=None)`: move to each configured default or pass a pose name to select it. Wait for arrival using `timeout` in seconds or the configured timeout. Raises `SessionError` on refusal or failure to arrive. <span class="status status--mock">Mock only</span>
 - `begin_home(pose=None) -> tuple[int, float]`: send the move and return the monotonic send time in ns and the largest configured timeout in s. Use `home_waiting(sent_ns)` to check for nodes still moving.
 - `record(..., home: bool | str = False)`: skip the move with `False`, use the configured defaults with `True`, or pass a pose name to move before the episode.
+- `load_policy(kwargs=None, *, factory=None, timeout=120)`: between episodes, load another policy and return once it is ready. `kwargs` are laid over those the present policy was loaded with; with `factory` they start empty. An inference that still runs is waited for first, for at most 30 s. Raises `SessionError` with the reason when it is refused (the present policy stays usable), or after `timeout` seconds (it goes on loading). [Loading another policy](../../policy/run.md#load-policy) <span class="status status--mock">Mock only</span>
 - `teleop()`, `policy()`, `stop_teleop()`: with `teleop:` in the policy, hand the followers to the leader (before an episode, or during one as an intervention), hand back to the policy, and end teleoperation outside an episode. See [teleoperation and interventions](../../policy/intervention.md#teleop).
 - When every controller follows operator input, `teleop()` uses the readiness and alignment checks of `start` and arms the followers without recording. `stop_teleop()` returns once every follower holds. Call it before `home()` if teleop is active. See [teleop outside an episode](../../controllers/index.md#teleop). <span class="status status--mock">Mock only</span>
 

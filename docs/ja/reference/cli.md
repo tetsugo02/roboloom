@@ -40,6 +40,7 @@
 | `discard` | episodeを破棄する |
 | `teleop` | followerを操作者の入力に従わせる．利用条件は [episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
 | `stop_teleop` | episodeの外でteleopを終え，followerを保持する．[episodeの外でのteleop](../controllers/index.md#teleop)（<span class="status status--mock">Mock only</span>）と [teleopと介入](../policy/intervention.md#teleop) を参照． |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | episode の外で，動いている dataflow に別の方策を読み込む．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | 支持確認後に追従を止め，通電している入力機器とfollowerを脱力する |
 | `home [NAME]` | 設定の既定姿勢または指定した姿勢へゆっくり動く．駆動する leader は follower と一緒に動き，到着後に通常の制御へ戻る |
 | `estop` | 非常停止する |
@@ -77,6 +78,7 @@ plain modeではSessionの通知を `[level] note` の形式で標準エラー�
 | [`infer`](#infer) | 方策でepisodeを走らせる |
 | [`session`](#session) | 起動済みの `run` へ操作を送る |
 | [`serve-policy`](#serve-policy) | 方策を別のprocessから提供する |
+| [`check-policy`](#check-policy) | 記録したepisodeで方策とhookを確かめる |
 | [`check-dataset`](#check-dataset) | 記録したdatasetを検査する |
 | [`label`](#label) | 保存済みのepisodeに評価の成否を付ける |
 | [`convert-handheld`](#convert-handheld) | 手に持って記録したdatasetを学習用に変換する |
@@ -180,7 +182,7 @@ roboloom run [robot] [--plain] [COMMON_OPTIONS]
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 起動する設定 |
-| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．終了時の動作は上の表を参照．<span class="status status--mock">模擬のみ</span> |
+| `--plain` | flag | 切 | 行入力を使い，launcherを省く．`start <task>` は開始結果を待ち，標準出力に `recording '<task>'` または `error: <message>` を表示する．`start` を全nodeに送信した後でrecorderが拒否した場合は，Sessionが `stop` を送信する．`load_policy` も，読み込みが終わるか断られるまで次の行を受け付けず，読み込んだ方策または `error: <message>` を表示する．その間も Ctrl-C は ESTOP として働く．終了時の動作は上の表を参照．<span class="status status--mock">模擬のみ</span> |
 | 共通のoption | — | — | [共通のoption](#common-options) |
 
 ```bash
@@ -253,18 +255,21 @@ uv run roboloom infer --experiment drawer         # configs/roboloom/drawer.yaml
 ```text
 roboloom session [robot] <operation> [argument]
 roboloom session [robot] home [NAME]
+roboloom session [robot] load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]
 ```
 
 | option | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `robot` | 機体名かpath | 唯一の機体 | 操作を送る `run` の設定（optionは問わない） |
-| `operation` | 下記のどれか | 必須 | `start`，`stop`，`save`，`discard`，`home`，`estop`，`release`，`quit`．方策に `teleop:` があれば `teleop`・`policy`・`stop_teleop` も（[teleopと介入](../policy/intervention.md#teleop)）．すべてのcontrollerが操作者の入力に従う構成では，[episodeの外でのteleop](../controllers/index.md#teleop) に `teleop`・`stop_teleop` を使えます．記録はありません．<span class="status status--mock">Mock only</span> |
+| `operation` | 下記のどれか | 必須 | `start`，`stop`，`save`，`discard`，`home`，`estop`，`release`，`quit`．方策の controller があれば `load_policy` も．方策に `teleop:` があれば `teleop`・`policy`・`stop_teleop` も（[teleopと介入](../policy/intervention.md#teleop)）．すべてのcontrollerが操作者の入力に従う構成では，[episodeの外でのteleop](../controllers/index.md#teleop) に `teleop`・`stop_teleop` を使えます．記録はありません．<span class="status status--mock">Mock only</span> |
 | `argument` | str | — | `start` の task，`save` の成否（`success` または `failure`），`home` の姿勢名．`NAME` を省くと各 controller の既定姿勢を使う |
+| `KEY=VALUE` | 文字列，複数可 | — | `load_policy` だけで使う．`kwargs.<key>=<value>` は今の方策の kwargs を1つ変え，`factory=<module:callable>` は別の方策を指す．読み込みの終わりと断った理由は，操作画面と plain の出力に出る（[値の書き方と条件](../policy/run.md#load-policy)） <span class="status status--mock">Mock only</span> |
 
 ```bash
 uv run roboloom session home
 uv run roboloom session home ready
 uv run roboloom session save success
+uv run roboloom session load_policy kwargs.checkpoint=$PWD/outputs/act/last
 ```
 
 ## roboloom serve-policy { #serve-policy }
@@ -288,6 +293,46 @@ roboloom serve-policy (<module:callable> | --from POLICY_YAML | --experiment EXP
 
 ```bash
 uv run roboloom serve-policy --from .roboloom/rakuda2/nodes/policy.yaml
+```
+
+## roboloom check-policy { #check-policy }
+
+<span class="status status--mock">模擬のみ</span>
+
+記録したepisodeを，方策のcontrollerを通して方策とhookに渡し，その指令を記録した行動と比べます．open loopです（[記録したepisodeで方策を確かめる](../policy/evaluation.md#check-policy)）．deviceは開きません．設定でまだ埋めていない値には，常に模擬の値を使います．option `policy` を自動で有効にします．方策かhookの失敗で途中で終わると，終了code 1です．
+
+```text
+roboloom check-policy [robot] --dataset DIR --episode N [--policy MODULE:CALLABLE] [--policy-kwargs JSON] [--out DIR] [COMMON_OPTIONS]
+```
+
+| option | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `robot` | 機体名かpath | 唯一の機体 | 方策のcontrollerのある設定 |
+| `--dataset DIR` | path | 必須 | 記録したdataset |
+| `--episode N` | int | 必須 | datasetの中のepisode番号 |
+| `--policy MODULE:CALLABLE` | str | YAMLの `factory` | 方策を返す関数 |
+| `--policy-kwargs JSON` | JSON object | YAMLの `kwargs` | [`infer`](#infer) と同じく，factoryの引数全体を置き換える |
+| `--out DIR` | path | — | ここに `rows.parquet` を書く（前のfileは置き換える）．指定しなければ要約だけを表示する |
+| 共通のoption | — | — | [共通のoption](#common-options)（`--experiment` は機体，option，方策を決める．`--mock` を付けても変わらない） |
+
+| `rows.parquet` の列 | 型 | 値（1つの行動につき1行） |
+| --- | --- | --- |
+| `row` | int | 観測した記録の行 |
+| `t_s` | float | episodeの開始からの秒数 |
+| `chunk` | int | 何回目の推論のchunkの行動か |
+| `infer_ms` | float | 推論にかかった時間．並んでいた行動ならnull |
+| `policy` | floatのlist | 方策が返した値（`hold` の関節では，返したままのNaNもある） |
+| `filtered` | floatのlist | `hold` とhookの後の値 |
+| `command` | floatのlist | 行動の周期の終わりの指令．補間と `max_speed` の後の値 |
+| `recorded` | floatのlist | この行のdatasetの `action` |
+| `changed` | bool | hookが行動を変えた |
+| `intervention` | bool | datasetの `action.intervention`．記録していなければnull |
+
+vectorの並びはdatasetの `action` と同じです．fileのmetadataに，`names` と `units` がJSONで入ります．観測が古いか，まだ届いていない間は行動を取らず，行もありません．その長さは要約に出ます．
+
+```bash
+uv run roboloom check-policy --experiment cup --dataset .roboloom/rakuda2/datasets/rakuda2 --episode 3
+uv run roboloom check-policy rakuda2 --dataset /data/cup --episode 0 --policy my_policy:load --out outputs/check
 ```
 
 ## roboloom check-dataset { #check-dataset }

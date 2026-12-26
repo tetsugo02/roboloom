@@ -40,7 +40,7 @@ flowchart LR
 | 機能・機体 | 状態 | 備考 |
 | --- | --- | --- |
 | **Rakuda2**（leader 遠隔操作，重力補償，RealSense，DIGIT，自作方策と介入） | 実機検証済み | 実機modeが既定 |
-| **LeRobot 方策**（`policy.lerobot`，`lerobot-train`），再生，`serve-policy`，非同期推論 | 模擬のみ | 模擬dataflowで検証．`policy` / `train` は Python 3.12〜3.13 |
+| **LeRobot 方策**（`policy.lerobot`，`lerobot-train`），再生，`check-policy`，`serve-policy`，非同期推論 | 模擬のみ | 模擬dataflowで検証．`policy` / `train` は Python 3.12〜3.13 |
 | **PiPER**，**Pika**（Gripper，Sense，手首camera），Web camera，音声 | 開発中 | 実機未検証．`pika` 実機trackerは Linux x86_64 / Python 3.12 専用 |
 
 詳細は [対応表](https://tetsugo02.github.io/roboloom/ja/get-started/support-matrix/) および [状態label](https://tetsugo02.github.io/roboloom/ja/reference/status-labels/) を参照してください．実機で動かす前に必ず各機体の関節範囲・EEPROM・停止動作を確認し，模擬設定の安全値を実機に流用しないでください．

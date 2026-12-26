@@ -31,6 +31,11 @@
 | Policy inference and intervention on Rakuda2 with your own policy (`policy`, `policy_teleop`) | <span class="status status--verified">Hardware-verified</span> |
 | LeRobot checkpoints (`roboloom.policy.lerobot:load`), `lerobot-train` | <span class="status status--mock">Mock only</span> (PiPER + Pika) |
 | [Per-episode inference step counting and discard on unexpected policy stops](../policy/run.md#rate-and-steps) | <span class="status status--mock">Mock only</span> |
+| [Per-node log files with tracebacks, `hook_error` and `log` in the controller status](../policy/custom.md#output) | <span class="status status--mock">Mock only</span> |
+| [Times of the observation given to a policy (`timing`)](../policy/custom.md#timing) | <span class="status status--mock">Mock only</span> |
+| [Loading another policy between episodes (`load_policy`)](../policy/run.md#load-policy) | <span class="status status--mock">Mock only</span> |
+| [Connecting again to a restarted policy server](../policy/remote.md#restart) | <span class="status status--mock">Mock only</span> |
+| [Checking a policy and its hooks on a recorded episode (`check-policy`)](../policy/evaluation.md#check-policy) | <span class="status status--mock">Mock only</span> |
 | [Policy and checkpoint metadata in evaluation datasets](../policy/run.md#policy-metadata) | <span class="status status--mock">Mock only</span> |
 | [Observation freshness after synchronous inference, and stale chunk diagnostics](configuration/policy.md#inference) | <span class="status status--mock">Mock only</span> |
 | RealSense | <span class="status status--verified">Hardware-verified</span> |

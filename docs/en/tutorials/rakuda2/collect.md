@@ -43,6 +43,23 @@ Fixed-duration collection can also be done with the following. After the control
 uv run roboloom record --task "pick up the cup" --seconds 30 --episodes 3 --with gravity
 ```
 
+!!! tip "Trying it without hardware"
+    <span class="status status--mock">Mock only</span> With `--mock` the same steps run on mock devices. A mock leader stays still by default, so the recorded leader, `observation.state` and `action` are constant. To record data with motion, give the leader a [`mock_motion`](../../reference/configuration/inputs.md#mock-motion). Written in an experiment file, it leaves the robot's configuration unchanged.
+
+    ```yaml
+    # configs/roboloom/mock_motion.yaml
+    robot: rakuda2
+    options: []
+    dataset: {root: data/roboloom/mock-motion, repo_id: local/rakuda2-mock-motion}
+    nodes:
+      inputs.leader:
+        mock_motion: {amplitude: 60, period_s: 8}   # counts, s
+    ```
+
+    ```bash
+    uv run roboloom record --mock --experiment mock_motion --task "try" --seconds 10
+    ```
+
 The same dataflow can be used from Python.
 
 <span class="status status--mock">Mock only</span> With [background saving](../../data/recording.md#background-saving), the episode is queued by default. To read its saved index, wait for the final result.

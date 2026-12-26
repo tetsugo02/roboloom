@@ -63,7 +63,8 @@ with Session.launch("rakuda2", options=["gravity"]) as s:
   - scriptから決めるときは `s.close(release=True)`（脱力）または `s.close(release=False)`（保持）を呼ぶ．
 - `KeyboardInterrupt` で `with` を抜けるときは `abort()` を呼び，例外を伝えます．dataflow の起動中に中断された `launch()` も `abort()` を呼びます． <span class="status status--mock">Mock only</span>
 - logは，設定fileの隣の `logs/<dataset name>-<time>/` に残ります（例：`logs/rakuda2-digit-20261102-101500/`）．
-  - `dora.log`
+  - `dora.log`：dora のmessageと，異常終了したnodeの出力
+  - `<node>.log`：各nodeの `print` と `logging` の出力と，[traceback](../../policy/custom.md#output)（10 MB で `<node>.log.1` に移す）．何も出力しなかったnodeのfileはない．名前が `dora`，`digit`，`rerun-server` のnodeは `<node>-node.log` に書く． <span class="status status--mock">Mock only</span>
   - leader のtrace
   - 場所は `s.log_dir` で分かります．
 
@@ -150,6 +151,7 @@ s.record(lambda info: input(f"task for episode {info.index}: "), seconds=20)
 - `home(timeout=None, *, pose=None)` は各設定の既定姿勢へ動かします．`pose` に名前を渡すとその姿勢を選びます．`timeout`（秒）または設定の timeout まで到着を待ち，拒否時や未到着時は `SessionError` になります． <span class="status status--mock">模擬のみ</span>
 - `begin_home(pose=None) -> tuple[int, float]` は移動を指示し，monotonic clock の送信時刻（ns）と設定中の最大 timeout（s）を返します．`home_waiting(sent_ns)` で到着待ちの node を確認できます．
 - `record(..., home: bool | str = False)` は `False` なら移動を省き，`True` なら既定姿勢，姿勢名ならその姿勢へ episode の前に動きます．
+- `load_policy(kwargs=None, *, factory=None, timeout=120)`：episode の外で別の方策を読み込み，使えるようになったら戻ります．`kwargs` は，今の方策を読み込んだときのものに重ねます．`factory` を渡すと空から始まります．まだ続いている推論があれば，先にその終わりを最長30秒待ちます．断られたとき（今の方策は使えます）と，`timeout` 秒を過ぎたとき（読み込みは続きます）は，理由を付けて `SessionError` を上げます．[別の方策の読み込み](../../policy/run.md#load-policy) <span class="status status--mock">Mock only</span>
 - `teleop()`，`policy()`，`stop_teleop()`：方策に `teleop:` があるとき，leaderに切り替え（episodeの前，または途中の介入），方策に戻し，episodeの外のteleopを終えます．詳しくは [teleopと介入](../../policy/intervention.md#teleop) を参照してください．
 - すべてのcontrollerが操作者の入力に従う構成では，`teleop()` は `start` と同じように準備状態と姿勢合わせを確認し，記録せずにfollowerを入力に従わせます．`stop_teleop()` はすべてのfollowerが保持状態になるまで待ちます．teleop中は `home()` の前に呼び出します．詳しくは [episodeの外でのteleop](../../controllers/index.md#teleop) を参照してください．<span class="status status--mock">Mock only</span>
 

@@ -101,8 +101,8 @@ warmup_frames: 10              # frames discarded after each open (default 10)
   dropped too. It lasts one frame, so it does not count towards `recover_after`; status key
   `bands`.
 - The sensor status shows `seams N  recoveries M` once either is non-zero and `bands N` once a
-  band was dropped. Lines go to stderr and to `digit.log` in the run's log directory (dora drops
-  a running node's stderr at the end): each reopen logs
+  band was dropped. Lines go to `digit.log` in the run's log directory (all DIGITs together)
+  and to stderr, so also to `<name>.log`: each reopen logs
   `<name>: row seam at <row>, reopening the DIGIT stream (recovery <n>)`; the first band and
   then at most one line per 10 s log `<name>: dropped a frame with pasted rows: ...` with the
   running totals; the node end logs the totals. The cause is

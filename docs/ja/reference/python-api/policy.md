@@ -83,6 +83,17 @@
         - load
         - Replay
 
+## 記録したepisodeで確かめる { #offline }
+
+<span class="status status--mock">模擬のみ</span>
+
+::: roboloom.policy.offline
+    options:
+      heading_level: 3
+      members:
+        - check_policy
+        - PolicyCheck
+
 ## Hooks { #hooks }
 
 <span class="status status--mock">Mock only</span>

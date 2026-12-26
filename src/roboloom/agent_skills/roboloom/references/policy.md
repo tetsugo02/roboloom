@@ -24,7 +24,8 @@ command_deadline_ms: 300
 
 - The `factory` module is looked up in installed packages first, then in
   `.roboloom/<robot>/` (so `.roboloom/rakuda2/my_policy.py` → `factory: my_policy:load`,
-  no `PYTHONPATH`). An installed module of the same name wins.
+  no `PYTHONPATH`). An installed module of the same name wins. The
+  project root, `src/` and the working directory are not searched.
 - In the Rakuda2 template the option `policy` removes the leader and joint controller,
   adds `controllers.policy`, makes DIGIT optional, conflicts with `gravity`, and records to
   `-eval`. `roboloom infer` enables it; `--policy` / `--policy-kwargs` override the YAML.
@@ -77,6 +78,12 @@ command_deadline_ms: 300
   entries must be finite. A policy may return both (and `action_horizon`) from an optional
   `options()`; it wins over the YAML. `bind(spec)` sees `spec.history`, `spec.hold`,
   `spec.units`. Normalization, resizing and decoding deltas stay in the policy.
+- For delay compensation, `options()` may also return `"timing": True` (no YAML key; Mock
+  only): `infer` then gets `observation["timing"]` = `{"now_ns", "step", "dropped",
+  "sources": {"<node>": {"capture_ns", "age_ms"}}}`: when the inference started, the
+  policy actions executed in this episode, the actions the last async chunk lost, and
+  each follower's and observed node's capture time. Times are the robot host's monotonic
+  clock; do not compare them with a policy server's clock.
 - Inference requires each observed input or sensor to be within its
   `recorder.max_age_ms.<node>` at start. A sync chunk discounts time the node spent
   blocked in its inference until a new post-inference sample for each source arrives.
@@ -95,6 +102,12 @@ command_deadline_ms: 300
   ...`; needs only numpy + roboloom without extras). `--policy`/`--policy-kwargs` are
   refused with `backend: server`. The older `factory: roboloom.policy.remote:connect`
   with `kwargs: {address: ...}` still works.
+  To correct the policy or serve another checkpoint during a run, restart only the server
+  (Mock only): between episodes the controller shows `disconnected`, connects again by
+  itself and turns `ready` with the new `describe()` in its status (`reconnected`). A
+  policy with other `options()` or hook events, or one whose `bind` raises, turns it
+  `failed` until the server is restarted with one that fits. A server that ends during an
+  episode fails that episode. `start` is refused while the server is gone.
   Both sides need the same `ROBOLOOM_POLICY_AUTHKEY`. `bind`/`reset`/`infer`/`options` are
   forwarded; policy errors show on the controller line. Not encrypted: loopback or a
   trusted network only.
@@ -205,6 +218,10 @@ def load(checkpoint: str) -> MyPolicy:
 - `infer` or `reset` raising during an episode: the controller turns `failed`, the
   followers hold, the episode is discarded (`EpisodeFailed`). After `stop`/`discard`
   the policy is `ready` again; the error stays on its row until the next `start`.
+- Debugging your own policy: its `print` and `logging` output (from INFO) and the tracebacks of
+  `load`, `bind`, `reset`, `infer` and hooks are in `<policy controller>.log` in the run's log
+  directory (Mock only; [configuration.md](configuration.md#logs)). `status()` names the file
+  as `log` after a failure. With `backend: server` the policy prints in the server's terminal.
 
 ## Running
 
@@ -230,6 +247,17 @@ with Session.launch(
         s.record(f"pick up the cup (eval {k})", seconds=30, label=judge)
 ```
 
+To compare checkpoints without a restart (Mock only), load the next one between two
+episodes: `s.load_policy({"checkpoint": "/abs/b.ckpt"})`, `roboloom session load_policy
+kwargs.checkpoint=/abs/b.ckpt`, or the same words in the operator screen's command input.
+`kwargs` are laid over the loaded ones (dots for nested keys);
+`factory=<module:callable>` starts from empty kwargs; no words reload the same policy. The
+new policy is built and checked beside the old one (both in memory); a failure keeps the old
+one and raises `SessionError`. Refused during an episode, before save/discard, while
+teleoperating and with `backend: server` (restart the server instead). `observe`, `rate_hz`, `hooks:` and the dataset stay
+as launched, and edited Python code needs a new launch. Each episode's record names the
+policy that ran it. An optional `close()` of the policy is called when it is replaced.
+
 `label`: `"success"` / `"failure"`, or a function of the stopped `EpisodeResult`
 returning one (None: no verdict). The verdict, the policy's status (`infer_max_ms`,
 `dropped`, `error`) and the metrics go to the evaluation dataset's
@@ -241,6 +269,41 @@ By default inference is synchronous: no command is sent during `infer`; if it ex
 `command_deadline_ms` the followers HOLD and wait (`inference: async` avoids the pause). Targets are clipped to `max_speed` and
 checked by `FollowerSafety` as in teleoperation. LeRobot RTC is not supported. `InProcessSession.step(policy=fn)` is the in-process alternative
 (see [in-process.md](in-process.md)).
+
+## Checking on a recording
+
+Before a new policy or hook runs on the robot, give it a recorded episode (Mock only):
+
+```bash
+uv run roboloom check-policy --experiment cup --dataset <dataset dir> --episode 3 --out outputs/check
+```
+
+```python
+from roboloom.config import load_config
+from roboloom.policy.offline import check_policy
+
+cfg = load_config("rakuda2", options=["policy"], mock=True)
+# policy=, policy_kwargs= as in Session.launch
+result = check_policy(cfg, "/data/cup", episode=3)
+print(result.describe())
+error = abs(result.column("policy") - result.column("recorded"))  # [actions, joints]
+```
+
+- The rows pass the real policy controller: history, chunks, `hold`, hooks, interpolation,
+  `max_speed`. No device is opened and no dataflow started. `FollowerSafety` does not run.
+- Open loop: the policy's actions do not change the next observation. A small difference is
+  not evidence of success on the robot; say so when you report it.
+- The recorded action is the first command sent in the row. On a recording a policy drove with
+  interpolation, the same policy still differs by about one action.
+- Rows go by faster than on the robot. Hooks and policies must take the time from `ctx.t_ns` or
+  `observation["timing"]`; what they read from `time.time()` is not the recording's.
+- `rows.parquet`: one row per action with `row`, `t_s`, `chunk`, `infer_ms`, `policy`,
+  `filtered` (after `hold` and hooks), `command`, `recorded`, `changed`, `intervention`.
+- Hooks run for real and may write into the log directory of robot runs. The command lists them
+  first; ask the user before running it when a hook writes logs, or give it another path.
+- Refused: `inference: async`, and a dataset without the observed features or with other
+  shapes or names. Exit code 1 when the policy or a hook fails during the episode.
+- It uses the GPU the robot's policy uses: do not run it while a robot session is running.
 
 ## LeRobot checkpoints
 
@@ -334,14 +397,16 @@ class SessionHook(Hook):
 - Each hook has one ordered event worker; its methods never overlap. Start barrier
   waits 60 s, ControlChanged/PolicyRestarted barriers budget_ms * 10, for step hooks
   only. EpisodeEnded is async, after orphaned inference waits (10 s cap). Next start
-  queues behind it; a 60 s timeout refuses start. Event errors are logged, not fatal.
+  queues behind it; a 60 s timeout refuses start. Event errors are logged and counted
+  in `hook_errors`, not fatal.
   Shutdown drains 60 s then workers close when finished. Protect state shared with async
   infer using the policy's own lock (the hook lock does not serialize infer).
 - Events: EpisodeStarted, EpisodeEnded (stopped/discarded/failed/estop/released/
   interrupted/shutdown), ControlChanged (takeover/handback), PolicyRestarted
   (handback/stale_recovered), ObservationStale. Base on_event routes to on_<kind>.
 - Remote capabilities protocol 2 forwards lifecycle events only through RemoteEvents
-  under the inference call lock. Server step_hooks refuse connect: local factory or
+  under the inference call lock. A handler that raises on the server is logged in the
+  server's terminal, not counted in `hook_errors`. Server step_hooks refuse connect: local factory or
   backend: process. Older servers have no events. from: policy + writes + server is
   refused at config load.
 - Record `action.filtered` only for YAML writing claims; see [recording](recording.md).

@@ -18,7 +18,7 @@ max_speed: {left: 1.0, right: 1.0, left_gripper: 3.0, right_gripper: 3.0}  # fol
 command_deadline_ms: 300
 ```
 
-- `factory` のmoduleは，install済みのpackageを先に探し，見つからなければrobotのdirectory（`.roboloom/<robot>/`）を探します．設定の隣に置いた方策のfileは，`PYTHONPATH` なしで読み込めます．同じ名前のmoduleがinstall済みなら，そちらが使われます．
+- `factory` のmoduleは，install済みのpackageを先に探し，見つからなければrobotのdirectory（`.roboloom/<robot>/`）を探します．設定の隣に置いた方策のfileは，`PYTHONPATH` なしで読み込めます．同じ名前のmoduleがinstall済みなら，そちらが使われます．projectの直下と `src/` は探しません（[方策を置ける場所](custom.md#interface)）．
 - 方策とcheckpoint，有効にするoption，保存先，task，長さは，projectの [実験file](../reference/configuration/index.md#experiments)（`configs/roboloom/<名前>.yaml`）にまとめます．`roboloom infer --experiment <名前>` だけで走り，`nodes/policy.yaml` は書き換えません．
 - `roboloom infer` は，`policy` という名前のoptionを自動で有効にします．`--policy` と `--policy-kwargs` で，YAMLを書き換えずに方策を差し替えられます．
 - templateの既定の方策 `roboloom.policy:hold` は，腕をその場に留めます．実機で，推論の経路を初めて確かめるときに使います．
@@ -39,6 +39,48 @@ uv run roboloom infer piper-mock --seconds 20 \
 - kwargsの入れ子を含む文字列が既存のfile・directoryを指すと，`files` にJSON Pointerのkey，指定pathと解決済みpath，検索の基準（`absolute`，`cwd`，`robot`），byte単位のサイズ，UTCの更新時刻を残します．相対pathは，方策nodeの作業directory，robot directoryの順で調べます．factoryには指定した引数を渡します．
 - directoryでは調べた通常fileのサイズの合計と最新の更新時刻を残します．fileがなければdirectory自体の更新時刻を使います．directory引数ごとに最大10,000項目を調べ，内部のsymlinkはたどりません．記録するpathは最大16件です．値や項目を省略した場合や走査が不完全な場合は `truncated: true` が付きます．fileの内容はその場所に置いたままで，hashは計算しません．
 - `meta/roboloom.json` の `sessions[].policy` に，起動時に明示的に上書きしたfactoryやkwargsも残します．[datasetのmetadata](../data/recording.md#metadata) と [episodeごとの記録](../data/recording.md#episode-records) を参照してください．
+
+## 起動し直さずに別の方策を読み込む <span class="status status--mock">Mock only</span> { #load-policy }
+
+checkpoint を比べるときは，episode と episode の間に，動いている dataflow へ次の checkpoint を読み込めます．camera，触覚 sensor，follower の接続はそのままです．
+
+| どこから | 方法 |
+| --- | --- |
+| 操作画面 | Ctrl-L を押し，`load_policy kwargs.checkpoint=/data/b.ckpt` と入力する |
+| 別の terminal | `roboloom session load_policy kwargs.checkpoint=/data/b.ckpt` |
+| Python | `s.load_policy({"checkpoint": "/data/b.ckpt"})`（[Session](../reference/python-api/session.md)） |
+
+| 語 | 意味 |
+| --- | --- |
+| `kwargs.<key>=<value>` | 今の方策を読み込んだときの kwargs に重ねる．書かなかった key は残る．入れ子の mapping は点で区切る（`kwargs.model.horizon=8`）．list は置き換える（`name` か `group` を持つ mapping の list は，同じ名前の項目ごとに重ねる）．値は，JSON として読めれば JSON，`[` か `{` で始まれば YAML，それ以外は文字列．空白を含む値は shell と同じように引用符で囲む |
+| `factory=<module:callable>` | 別の方策にする．kwargs は空から始まる |
+| なし | 同じ方策を同じ kwargs で読み込み直す．checkpoint の file を書き換えたあとなどに使う |
+
+```python
+for checkpoint in checkpoints:  # absolute paths
+    s.load_policy({"checkpoint": checkpoint})
+    s.record("pick up the cup", seconds=30)
+```
+
+1. 新しい方策の読み込みと検査（`options()`，`bind`，hook）は，別の thread で行います．その間，controller は `loading` を表示し，`start` と `teleop` を断ります．follower は保持します．
+2. 成功すると，今の方策と入れ替えます．hook も作り直します．古い hook が最後の event を処理して閉じると，controller は `ready` になります．
+3. 失敗すると，今の方策が残り，そのまま始められます．理由は controller の行に，traceback は方策の log file に出ます（[log](custom.md#output)）．
+
+| 断る場合 | 代わりにすること |
+| --- | --- |
+| episode の途中と，保存も破棄もしていない間 | 先に保存か破棄をする |
+| teleop 中 | 先に `stop_teleop` を送る |
+| `backend: server` | 方策を読み込むのは方策の server．別の方策で [server を起動し直す](remote.md#restart) |
+| 方策 node が command を受け取らなかったとき．同期の推論の間は届かないことがある | もう一度送る |
+
+- `observe`，`rate_hz`，`hooks:` とその `writes`，dataset は起動時のままです．`options()` が返さなかった設定は，YAML の値に戻ります．別の sensor や別の周期が要る方策では，起動し直してください．
+- episode ごとの記録には，その episode で使った方策が入ります（`controllers.<controller>.policy`）．`meta/roboloom.json` の `sessions[].policy` にあるのは，起動時の指定だけです．
+- `roboloom label` と `check-dataset` が表示する成功の数は，dataset の全 episode を数えます．方策ごとには分けません．
+- 読み込みの間は，両方の model が memory に載ります．GPU に両方が載らないときは読み込みが失敗し，今の方策が残ります．
+- 読み込んだ Python の module は残ります．方策の code を書き換えたときは，起動し直してください．
+- port のように1つしか使えないものを hook が開く場合，古い hook が使っている間は新しい hook を作れず，読み込みを断ります．
+- `infer --plain` は次の episode を自動で始めます．`--confirm` が尋ねるのも，まだ保存していない間です．どちらでも command を送る時間がないので，操作画面か Python を使ってください．
+- 起動時に読み込めなかった方策も，同じ方法で入れ替えられます．
 
 ## 周期と手数 { #rate-and-steps }
 

@@ -12,6 +12,7 @@ from typing import Literal, cast
 
 from ..config import CONFIG_FILE, RobotConfig
 from ..controllers.teleop import teleop_mode
+from ..core.node_log import with_log
 from ..core.traits import ending_note
 from ..errors import Cancelled
 from ..runtime.node import (
@@ -20,6 +21,7 @@ from ..runtime.node import (
     start_warning,
     teleop_warning,
 )
+from ..runtime.policy_load import load_warning, loaded, parse_words, policy_node
 from ..runtime.session import (
     EpisodeResult,
     Session,
@@ -247,9 +249,12 @@ class SessionBackend:
             for node in controllers:
                 fields = node.fields
                 if fields.get("state") == "failed":
+                    why = fields.get("error") or "see its log"
                     problems.append(
-                        f"{node.name}: controller failed: {fields.get('error') or 'see its log'}"
+                        with_log(f"{node.name}: controller failed: {why}", fields)
                     )
+                if fields.get("state") == "disconnected":
+                    problems.append(f"{node.name}: {fields.get('error')}")
                 diff, tolerance = fields.get("worst_diff"), fields.get("tolerance")
                 if not alignment and (
                     fields.get("state") == "aligning"
@@ -346,6 +351,7 @@ class SessionBackend:
                 *self._teleop_operations(
                     session.cfg, caps, control, busy_reason, status, now
                 ),
+                *self._load_operation(session.cfg, control, busy_reason, status, now),
                 Operation("estop", "Emergency stop"),
                 Operation("quit", "Quit", confirmation="quit"),
             )
@@ -354,7 +360,8 @@ class SessionBackend:
             if motion_refusal:
                 operations = tuple(
                     replace(op, enabled=False, reason=motion_refusal)
-                    if op.command in ("start", "home", "teleop", "policy")
+                    if op.command
+                    in ("start", "home", "teleop", "policy", "load_policy")
                     else replace(op, enabled=False, reason=failure_reason)
                     if op.command == "stop_teleop" and failure_reason
                     else op
@@ -447,6 +454,27 @@ class SessionBackend:
                 or ""
             )
         return (Operation(name, label, not reason, reason),)
+
+    def _load_operation(
+        self,
+        cfg: RobotConfig,
+        control: object,
+        busy_reason: str,
+        status: dict[str, dict],
+        now: int,
+    ) -> tuple[Operation, ...]:
+        """`load_policy`, typed in the command input: only with a policy controller."""
+        if policy_node(cfg) is None:
+            return ()
+        reason = (
+            ("ESTOP: restart required" if self._estop else "")
+            or ("save or discard the episode first" if self._episode else "")
+            or busy_reason
+            or ("stop teleoperating first" if control == "teleop" else "")
+            or load_warning(cfg, status, now)
+            or ""
+        )
+        return (Operation("load_policy", "Load another policy", not reason, reason),)
 
     def _explicit_teleop_reason(self, session: Session, name: str) -> str:
         status = session.status()
@@ -735,6 +763,13 @@ class SessionBackend:
         elif name == "stop_teleop":
             session.stop_teleop()
             self._phase = "ready"
+        elif name == "load_policy":  # refused: the present policy stays, Start works
+            change = parse_words(task)
+            self._phase = "loading the policy"
+            session.load_policy(change.get("kwargs"), factory=change.get("factory"))
+            self._phase = self._ready_phase()
+            node = policy_node(session.cfg) or ""
+            self._log(loaded(session.status().get(node, {}).get("fields", {})))
 
     def _hand_over(self, session: Session) -> None:
         """Send the teleop / policy asked for during the episode (refusals are logged;

@@ -18,7 +18,7 @@ max_speed: {left: 1.0, right: 1.0, left_gripper: 3.0, right_gripper: 3.0}  # per
 command_deadline_ms: 300
 ```
 
-- The `factory` module is looked up in the installed packages first, then in the robot's directory (`.roboloom/<robot>/`). A policy file kept next to the configuration is imported without `PYTHONPATH`; an installed module of the same name takes precedence.
+- The `factory` module is looked up in the installed packages first, then in the robot's directory (`.roboloom/<robot>/`). A policy file kept next to the configuration is imported without `PYTHONPATH`; an installed module of the same name takes precedence. The project's root and `src/` are not searched ([where a policy is found](custom.md#interface)).
 - The policy and its checkpoint, the options, the dataset, the task and the length go into an [experiment file](../reference/configuration/index.md#experiments) of the project (`configs/roboloom/<name>.yaml`). `roboloom infer --experiment <name>` is then all it takes, and `nodes/policy.yaml` stays as it is.
 - `roboloom infer` turns on the option named `policy`. `--policy` and `--policy-kwargs` replace the policy without editing the YAML.
 - The template's default policy `roboloom.policy:hold` keeps the arms in place. Use it to check the inference path on hardware for the first time.
@@ -39,6 +39,48 @@ uv run roboloom infer piper-mock --seconds 20 \
 - Existing file and directory strings inside nested kwargs contribute a `files` entry with a JSON Pointer key, the supplied and resolved paths, the lookup base (`absolute`, `cwd`, or `robot`), size in bytes, and mtime in UTC. Relative paths are checked in the policy node's working directory first, then in the robot directory. This lookup leaves the arguments passed to the factory intact.
 - For a directory, size is the sum of regular files scanned and mtime is their newest modification time, or the directory's own mtime if no files were found. The scan visits at most 10,000 entries per directory argument and skips nested symlinks. Up to 16 paths are recorded. Metadata limits can shorten values or omit entries, and `truncated: true` marks an incomplete result. File contents are left in place and are never hashed.
 - `meta/roboloom.json` also keeps the explicit factory or kwargs overrides in each run's `sessions[].policy` entry. See [Dataset metadata](../data/recording.md#metadata) and [Episode records](../data/recording.md#episode-records).
+
+## Loading another policy without a restart <span class="status status--mock">Mock only</span> { #load-policy }
+
+To compare checkpoints, load the next one into the running dataflow between two episodes. The cameras, tactile sensors and followers stay connected.
+
+| From | How |
+| --- | --- |
+| Operator screen | Ctrl-L, then `load_policy kwargs.checkpoint=/data/b.ckpt` |
+| Another terminal | `roboloom session load_policy kwargs.checkpoint=/data/b.ckpt` |
+| Python | `s.load_policy({"checkpoint": "/data/b.ckpt"})` ([Session](../reference/python-api/session.md)) |
+
+| Words | Meaning |
+| --- | --- |
+| `kwargs.<key>=<value>` | Laid over the kwargs the present policy was loaded with; the others stay. Dots go into nested mappings (`kwargs.model.horizon=8`), and lists are replaced (one of mappings with a `name` or `group` merges entry by entry). The value is JSON if it reads as JSON, YAML if it starts with `[` or `{`, else text. Quote a value with spaces, as in a shell |
+| `factory=<module:callable>` | Another policy. Its kwargs start empty |
+| none | The same policy with the same kwargs again, e.g. after its checkpoint file has changed |
+
+```python
+for checkpoint in checkpoints:  # absolute paths
+    s.load_policy({"checkpoint": checkpoint})
+    s.record("pick up the cup", seconds=30)
+```
+
+1. The new policy is built and checked (`options()`, `bind`, its hooks) on a thread. The controller shows `loading`, and `start` and `teleop` are refused meanwhile. The followers hold.
+2. If that succeeds, it replaces the present policy, with newly built hooks. The controller turns `ready` once the old hooks have handled their last events and are closed.
+3. If it fails, the present policy stays and can be started. The reason shows on the controller's row, and the traceback is in the policy's log file ([logs](custom.md#output)).
+
+| Refused | Instead |
+| --- | --- |
+| During an episode, or while it is neither saved nor discarded | Save or discard it first |
+| While teleoperating | `stop_teleop` first |
+| With `backend: server` | The policy server loads the policy: [restart the server](remote.md#restart) with the other one |
+| When the policy node did not take the command: it can miss one while a synchronous inference runs | Send it again |
+
+- `observe`, `rate_hz`, the `hooks:` with their `writes`, and the dataset stay as launched. The settings `options()` does not return are the YAML's again. A policy that needs other sensors or another rate needs a new launch.
+- Each episode's record has the policy that ran it (`controllers.<controller>.policy`). `sessions[].policy` in `meta/roboloom.json` has only what was given at launch.
+- The success counts that `roboloom label` and `check-dataset` print cover all episodes of the dataset, whichever policy ran them.
+- While it loads, both models are in memory. On a GPU that cannot hold both, loading fails and the present policy stays.
+- Python modules stay imported: after editing a policy's code, launch again.
+- A hook that needs something only one can hold, such as a port, cannot be built while the old one has it, and the load is refused.
+- `infer --plain` starts the next episode by itself, and `--confirm` asks while the episode is still unsaved, so neither leaves time for the command. Use the operator screen or Python.
+- A policy that failed to load at launch can be replaced in the same way.
 
 ## Rate and steps { #rate-and-steps }
 

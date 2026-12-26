@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
 # YAML file). Commands without other positional words always read it as one.
 CONFIGURED = {
     "check-dataset",
+    "check-policy",
     "label",
     "convert-handheld",
     "launch",
@@ -64,6 +66,7 @@ ONLY_CONFIG = {
     "validate",
     "convert-handheld",
     "check-dataset",
+    "check-policy",
 }
 SESSION_OPERATIONS = (
     "start",
@@ -78,6 +81,7 @@ SESSION_OPERATIONS = (
     "teleop",
     "policy",
     "stop_teleop",
+    "load_policy",
 )
 
 
@@ -470,6 +474,27 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="first undo a save that was interrupted (the half-written episode)",
     )
+    offline = sub.add_parser(
+        "check-policy",
+        parents=[configured, devices],
+        help="give a recorded episode to a policy and its hooks and compare their "
+        "commands with the recorded ones (opens no device)",
+    )
+    offline.add_argument(
+        "--dataset", required=True, metavar="DIR", help="the recorded dataset"
+    )
+    offline.add_argument(
+        "--episode", type=int, required=True, help="the episode's index in the dataset"
+    )
+    offline.add_argument(
+        "--policy", help="module:callable returning the policy (default: the YAML's)"
+    )
+    offline.add_argument(
+        "--policy-kwargs", type=json.loads, default=None, help="JSON arguments"
+    )
+    offline.add_argument(
+        "--out", metavar="DIR", help="write rows.parquet, one row per action, here"
+    )
     sess = sub.add_parser(
         "session", parents=[configured], help="send one command to a running `run`"
     )
@@ -479,6 +504,13 @@ def main(argv: list[str] | None = None) -> None:
         nargs="?",
         default="",
         help="start: the task; home: the pose name; save: the episode's verdict (success or failure)",
+    )
+    sess.add_argument(
+        "changes",
+        nargs="*",
+        metavar="KEY=VALUE",
+        help="load_policy: kwargs.<key>=<value> laid over the loaded policy's kwargs, "
+        "factory=<module:callable> for another policy",
     )
     lab = sub.add_parser(
         "label",
@@ -512,6 +544,8 @@ def main(argv: list[str] | None = None) -> None:
         "--force", action="store_true", help="replace a copy that differs"
     )
     args = parser.parse_args(_with_config(list(sys.argv[1:] if argv is None else argv)))
+    if args.command == "session" and args.operation != "load_policy" and args.changes:
+        parser.error(f"unrecognized arguments: {' '.join(args.changes)}")
     try:
         _run_settings(args)
         _dispatch(args)
@@ -589,7 +623,7 @@ def _selection(args: argparse.Namespace, path: Path) -> tuple[str, ...] | None:
     ]
     without = getattr(args, "without", None) or []
     options = _declared(path)
-    if args.command == "infer" and INFER_OPTION in options:
+    if args.command in ("infer", "check-policy") and INFER_OPTION in options:
         with_.append(INFER_OPTION)
     if not with_ and not without:
         return None
@@ -748,14 +782,31 @@ def _dispatch(args: argparse.Namespace) -> None:
         )
         print("\n".join(fit.lines()))
         return
+    if args.command == "check-policy":
+        from .policy.offline import check_policy
+
+        args.mock = True  # nothing is opened: no port or serial has to be filled in
+        offline = check_policy(
+            _load(args), args.dataset, args.episode, args.policy, args.policy_kwargs
+        )
+        print(offline.describe())
+        if args.out:
+            print(f"rows: {offline.write(args.out)}")
+        if offline.error:
+            raise SystemExit(1)
+        return
     from .runtime.session import fifo_for, validate_flow
 
     if args.command == "session":
         # the FIFO belongs to the configuration file, whatever options the run chose
         cfg = load_config(resolve_config(args.config), mock=True)
-        send_session(
-            fifo_for(cfg), " ".join(x for x in (args.operation, args.task) if x)
-        )
+        line = " ".join(x for x in (args.operation, args.task) if x)
+        if args.operation == "load_policy":  # as JSON: a value may have spaces
+            from .runtime.policy_load import parse_words
+
+            words = [x for x in (args.task, *args.changes) if x]
+            line = json.dumps({"command": args.operation, **parse_words(words)})
+        send_session(fifo_for(cfg), line)
         return
     if args.command == "convert-handheld":
         from .handheld.convert import convert
@@ -1125,10 +1176,16 @@ def send_session(fifo: Path, line: str) -> None:
 def _plain_loop(session: Session) -> None:
     """Line input for plain runs. The caller closes the session after the loop."""
     from .runtime.node import COMMANDS, parse_command
+    from .runtime.policy_load import USAGE, loaded, policy_node
     from .runtime.session import SessionError
     from .ui.render import describe_report
 
-    usages = {"start": "<task>", "save": "[success|failure]", "home": "[pose]"}
+    usages = {
+        "start": "<task>",
+        "save": "[success|failure]",
+        "home": "[pose]",
+        "load_policy": USAGE,
+    }
     print(
         "Commands: "
         + ", ".join(f"{c} {usages[c]}" if c in usages else c for c in COMMANDS)
@@ -1181,6 +1238,23 @@ def _plain_loop(session: Session) -> None:
                     key: request[key] for key in ("label", "note") if key in request
                 }
                 ident = session._send_save(**extra)
+            elif command == "load_policy":
+                # Until its end is known, the next episode could run the old policy
+                # unnoticed; no time limit, as Ctrl-C ends the wait with ESTOP.
+                try:
+                    if "error" in request:
+                        raise ConfigError(request["error"])
+                    print("loading the policy; Ctrl-C sends ESTOP", flush=True)
+                    session.load_policy(
+                        request.get("kwargs"),
+                        factory=request.get("factory"),
+                        timeout=math.inf,
+                    )
+                except RoboloomError as exc:
+                    print(f"error: {exc}", flush=True)
+                else:
+                    node = policy_node(session.cfg) or ""
+                    print(loaded(session.status()[node]["fields"]), flush=True)
             else:
                 session.client.send(line)
         except OSError:

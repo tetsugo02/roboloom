@@ -20,7 +20,12 @@
 | `server.address` | text | `127.0.0.1:18765` | — | Server host:port |
 | `server.authkey_env` | text | `ROBOLOOM_POLICY_AUTHKEY` | — | Shared secret environment variable name |
 | `server.timeout_s` | number | `30` | s | Call timeout |
-| `server.connect_timeout_s` | number | `30` | s | Connection wait |
+| `server.connect_timeout_s` | number | `30` | s | Connection wait at launch |
+
+| Policy status | Meaning |
+| --- | --- |
+| `state: disconnected` | The server has ended the connection. The node connects again between episodes, and `start` is refused meanwhile; `error` names the address. [Restarting the server](../../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
+| `reconnected` | After that, until the next `start`: the served policy's `describe()`. <span class="status status--mock">Mock only</span> |
 
 ## Observation and action { #observation-and-action }
 
@@ -91,7 +96,7 @@
 
 | Rule | Behavior |
 | --- | --- |
-| `options()` | Policy observation_history, hold and action_horizon override YAML |
+| `options()` | Policy observation_history, hold and action_horizon override YAML; `timing` has no YAML key ([Times of the observation](../../policy/custom.md#timing)) |
 | `--policy / --policy-kwargs` | Override factory/kwargs only with process backend |
 | `stale observation` | No pop or step; hold followers until fresh, then reset and PolicyRestarted(stale_recovered) |
 | `from: policy` | Writing hooks require the slot and writes limit; absent observe-only contributions go first |

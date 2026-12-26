@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from ...control.device import law_class, return_spring_law
+from ...control.laws import Position
 from ...core.checks import identity
 from ...core.traits import SafetyTraits
+from ...drivers.mock import MockBus, MockMotion, parse_mock_motion
 from ...robots.base import JointBus
 from ...robots.rakuda2.spec import (
     JOINTS,
@@ -12,6 +15,7 @@ from ...robots.rakuda2.spec import (
     UNIT,
     check_motor_ids,
     expected_registers,
+    mock_modes,
     open_rakuda_bus,
 )
 from ..base import JointInput
@@ -26,15 +30,32 @@ class RakudaMini(JointInput):
         "port",
         "motor_ids",
         "registers",
+        "mock_motion",
     )
     # the arms fall without torque; closing the reader releases every joint
     safety_traits = SafetyTraits(torque_off="falls", unattended="torque_off")
+    mock_motion: MockMotion | None = None  # of the mock bus only; None: it stays still
 
     def __init__(self, name: str, cfg: dict):
         super().__init__(name, cfg, JOINTS, UNIT)
         check_motor_ids(cfg, name)
         expected_registers(cfg, name)
         self.port = identity(cfg.get("port"), f"{name}.port")
+        if cfg.get("mock_motion") is not None:
+            self.mock_motion = parse_mock_motion(
+                cfg["mock_motion"], JOINTS, f"{name}.mock_motion", self._held_joints()
+            )
+
+    def _held_joints(self) -> set[str]:
+        """Joints whose motors keep a pose, so no hand moves them (not the triggers: a
+        return spring gives way)."""
+        return {
+            joint
+            for g in self.control or []
+            if issubclass(law_class(g.law), Position)
+            and not return_spring_law(law_class(g.law), g.cfg)
+            for joint in g.joints
+        }
 
     def expected_eeprom(
         self,
@@ -49,4 +70,7 @@ class RakudaMini(JointInput):
         return (self.port,)
 
     def open_bus(self, mock: bool) -> JointBus:
+        if mock and self.mock_motion is not None:  # never on hardware
+            modes = mock_modes(self.cfg, self.name)
+            return MockBus(dimension=len(JOINTS), modes=modes, motion=self.mock_motion)
         return open_rakuda_bus(self.port, mock, RAKUDA_MINI_MODELS, self.cfg, self.name)

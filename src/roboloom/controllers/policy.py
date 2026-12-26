@@ -51,6 +51,15 @@ the action executed before each frame (the held targets at the start). `hold:` l
 there (NaN too) is replaced by the target the follower holds. A policy with `options()`
 sets `observation_history`, `hold` and `action_horizon` itself (it wins over the YAML).
 
+A policy whose `options()` has `"timing": True` also gets `observation["timing"]`, plain
+numbers on this host's monotonic clock:
+
+    {"now_ns": int,            # when this inference started
+     "step": int,              # actions executed since the episode started
+     "dropped": int,           # actions the last chunk lost (async; 0 after reset())
+     "sources": {"<node>": {"capture_ns": int, "age_ms": float}}}  # each follower and
+                               # observed node: when its sample was captured
+
 `inference: async` runs `policy.infer` on a worker thread: the node keeps sending the
 queued actions meanwhile and asks for the next chunk when `replan_at` actions (auto:
 half of `action_horizon`) are left. The new chunk replaces the queue without its first
@@ -86,9 +95,10 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import numpy as np
 
@@ -121,11 +131,14 @@ from ..inputs.base import TakeoverSyncInput
 from ..robots.base import Follower
 from .base import Controller, FollowerView, HeldTakeover, Takeover
 from .joint import JointController
+from .policy_swap import SETTLE_S, Candidate, Load, Needs, own, retire
 
 if TYPE_CHECKING:
     from ..core.source import Recordable
     from ..inputs.base import InputDevice
     from ..policy import Policy, PolicySpec
+    from ..policy.remote import RemotePolicy
+    from .policy_link import Relink
 
 
 class _Inference:
@@ -153,8 +166,6 @@ class _Inference:
 
 
 log = logging.getLogger(__name__)
-
-SETTLE_S = 10.0  # how long a reset waits for an inference that is still running
 
 
 @dataclass(frozen=True)
@@ -315,6 +326,7 @@ class PolicyController(Controller):
         self.hold_index: list[int] = []
         self.horizon = 1
         self.frames: deque[dict[str, Any]] = deque(maxlen=1)  # the last frames
+        self.timing = False  # the policy asked for observation["timing"]
         self.configure(
             cfg.get("observation_history", 1),
             cfg.get("hold", []),
@@ -354,6 +366,8 @@ class PolicyController(Controller):
         self._parse_homes(cfg.get("home"))
         self.policy: Policy | None = None
         self.provenance: dict[str, object] = {}
+        # the `factory` and `kwargs` it was loaded with (None: the YAML's)
+        self.arguments: tuple[str | None, dict | None] = (None, None)
         self.sources: dict[str, Recordable] = {}  # set by `bind`
         self.dataset_fps = 30.0  # set by `bind`
         self.max_age_ms: dict[str, float] = {}  # per observed source, set by `bind`
@@ -370,6 +384,13 @@ class PolicyController(Controller):
         self.running = False
         self.state = "loading"
         self.error = ""
+        self.loading: Load | None = None  # the build of `begin_load`, while it runs
+        self.load_report: dict[str, object] = {}  # how the last `begin_load` went
+        # the provenance of the policy that ran the episode not yet saved or discarded
+        self.episode_policy: dict[str, object] = {}
+        self.relink: Relink | None = None  # while the policy server is gone
+        # the description of the policy of a server that came back, until the next start
+        self.reconnected: object = None
         self.infer_ms: deque[float] = deque(maxlen=20)
         self.last_ns = 0
         self.control = ""  # who commands the followers: "", "policy" or "teleop"
@@ -383,6 +404,12 @@ class PolicyController(Controller):
     def configure(self, history: object, hold: object, horizon: object) -> None:
         """`observation_history`, `hold` and `action_horizon`, from the YAML or from the
         policy's `options()`."""
+        self._apply(self._check_needs(history, hold, horizon))
+
+    def _check_needs(
+        self, history: object, hold: object, horizon: object, timing: bool = False
+    ) -> Needs:
+        """Check these settings without using them yet."""
         name = self.name
         if isinstance(history, bool) or not isinstance(history, int) or history < 1:
             raise ValueError(
@@ -398,13 +425,23 @@ class PolicyController(Controller):
                 f"{name}.hold: {unknown or 'repeated names'}; the action's entries are "
                 f"{', '.join(self.names)}"
             )
-        if tuple(hold) != self.hold:
-            self._configure_teleop_sync(self.teleop, hold)
-        self.history = history
-        self.hold = tuple(hold)
+        sync = self._plan_teleop_sync(self.teleop, hold)
+        return Needs(
+            history,
+            tuple(hold),
+            int(positive(horizon, f"{name}.action_horizon")),
+            timing,
+            sync,
+        )
+
+    def _apply(self, needs: Needs) -> None:
+        self._configure_teleop_sync(needs.sync)
+        self.history = needs.history
+        self.hold = needs.hold
         self.hold_index = [self.names.index(x) for x in self.hold]
-        self.horizon = int(positive(horizon, f"{name}.action_horizon"))
-        self.frames = deque(maxlen=history)
+        self.horizon = needs.horizon
+        self.frames = deque(maxlen=needs.history)
+        self.timing = needs.timing
 
     def _clear(self) -> None:
         """Forget queued actions, the interpolation and the observation history."""
@@ -429,6 +466,7 @@ class PolicyController(Controller):
     def _settle(self) -> None:
         """Wait for a running inference, so `policy.reset` never overlaps `infer`."""
         self._clear()
+        self.dropped = 0  # the policy starts over: there is no last chunk
         deadline = time.monotonic() + SETTLE_S
         for job in self.orphans:
             if not job.done.wait(max(0.0, deadline - time.monotonic())):
@@ -470,7 +508,7 @@ class PolicyController(Controller):
             raise ConfigError(
                 f"{self.name}.teleop: no teleop controller drives {', '.join(missing)}"
             )
-        self._configure_teleop_sync(controllers, self.hold)
+        self._configure_teleop_sync(self._plan_teleop_sync(controllers, self.hold))
         for c in controllers.values():
             c.publisher = self.publisher  # one command sequence per follower
             c.command_extra = {"intervention": True}
@@ -483,12 +521,13 @@ class PolicyController(Controller):
         """The inputs the teleop controllers follow (not observed by the policy)."""
         return [c.source.name for c in self.teleop.values() if c.source is not None]
 
-    def _configure_teleop_sync(
+    def _plan_teleop_sync(
         self, controllers: Mapping[str, Controller], hold: Sequence[str]
-    ) -> None:
+    ) -> dict[JointController, tuple[tuple[int, ...], tuple[int, ...]]]:
+        """The joints each controller syncs and those it rests, refused if it cannot."""
         sync = self.teleop_sync
         if sync is None:
-            return
+            return {}
         where = f"{self.name}.teleop_sync"
         joints: dict[JointController, tuple[tuple[int, ...], tuple[int, ...]]] = {}
         for name, controller in controllers.items():
@@ -530,6 +569,15 @@ class PolicyController(Controller):
                     f"outside teleop_hold for {follower.name}"
                 )
             joints[controller] = tuple(indices), tuple(rest_indices)
+        return joints
+
+    def _configure_teleop_sync(
+        self,
+        joints: Mapping[JointController, tuple[tuple[int, ...], tuple[int, ...]]],
+    ) -> None:
+        sync = self.teleop_sync
+        if sync is None:
+            return
         for controller, (drive_joints, rest_joints) in joints.items():
             controller.configure_sync(
                 drive_joints,
@@ -564,6 +612,7 @@ class PolicyController(Controller):
 
     def begin_teleop(self, capture_ns: int | None = None) -> dict[str, Envelope] | None:
         """Hand off from the held targets and return any sync requests by input name."""
+        self._check_not_loading()
         if not self.teleop:
             raise RuntimeError(f"{self.name} has no teleop controllers (teleop:)")
         views = self._views()
@@ -719,6 +768,7 @@ class PolicyController(Controller):
                 try:
                     sent = c.update(intent, {f: views[f] for f in c.followers})
                 except HookError as exc:
+                    log.exception("a hook stopped the episode")
                     self.fail(str(exc))
                     return {}
                 out.update(sent)
@@ -812,6 +862,22 @@ class PolicyController(Controller):
 
     def load(self, factory: str | None = None, kwargs: dict | None = None) -> None:
         """Import and build the policy; `factory`/`kwargs` override the configuration."""
+        if self.policy is None:  # what `begin_load` changes, also after a failure here
+            self.arguments = factory, own(kwargs)
+        # there is no policy to protect: `hold` counts for teleoperation from here on, also
+        # when `bind` or a hook refuses the policy and only teleoperation is left
+        self._install(self._build(factory, kwargs, self._apply))()
+
+    def _build(
+        self,
+        factory: str | None = None,
+        kwargs: dict | None = None,
+        needed: Callable[[Needs], None] | None = None,
+    ) -> Candidate:
+        """Import, build and check a policy and its hooks. The controller stays as it is
+        and can go on with its present policy (`begin_load` does this on a thread); what
+        was built is closed again when a check refuses it. `needed` is told what the
+        policy needs before `bind`."""
         from ..policy import load_policy
         from ..policy.provenance import (
             describe_policy,
@@ -831,7 +897,10 @@ class PolicyController(Controller):
             server = self.server
         else:
             reference = factory or self.cfg["factory"]
-            arguments = (self.cfg.get("kwargs", {}) if kwargs is None else kwargs) or {}
+            # the factory's own copy: these are the base of the next `begin_load`
+            arguments = (
+                own(self.cfg.get("kwargs", {}) if kwargs is None else kwargs) or {}
+            )
             robot_dir = str(self.cfg.get("__robot_dir__") or "")
             local = (
                 reference,
@@ -844,88 +913,305 @@ class PolicyController(Controller):
             )
             policy = load_policy(reference, arguments, search=[robot_dir])
             server = {key: arguments[key] for key in SERVER_KEYS if key in arguments}
-        options = getattr(policy, "options", None)
-        if callable(options):  # what the model needs, stated by the policy itself
-            wanted = options()
-            known = {"observation_history", "hold", "action_horizon"}
-            if not isinstance(wanted, Mapping) or not set(wanted) <= known:
-                raise ValueError(
-                    f"{self.name}: the policy's options() must be a mapping with keys "
-                    f"from {sorted(known)}"
-                )
-            self.configure(
-                wanted.get("observation_history", self.history),
-                wanted.get("hold", list(self.hold)),
-                wanted.get("action_horizon", self.horizon),
+        if policy is self.policy:
+            raise ConfigError(
+                f"{self.name}: the factory returned the policy that is loaded already; "
+                "it must make a new one on every call"
             )
-        bind = getattr(policy, "bind", None)
-        if callable(bind):  # the policy checks it gets what it was trained on
-            bind(self.spec())
-        self.policy = policy
+        hooks = None
+        offered: Sequence[object] = ()
         try:
-            self._bind_hooks()
+            needs = self._needs_of(policy)
+            if needed is not None:
+                needed(needs)
+            spec = partial(self._spec, needs.history, needs.hold)
+            bind = getattr(policy, "bind", None)
+            if callable(bind):  # the policy checks it gets what it was trained on
+                bind(spec())
+            offered = self._offered_hooks(policy)
+            # a spec of their own: `bind` may have changed the mapping it was given
+            hooks, hook_sources = self._build_hooks(offered, spec())
+            if isinstance(policy, RemotePolicy):
+                provenance: dict[str, object] = {
+                    "backend": "server",
+                    "server": {**server, "address": policy.address},
+                }
+                description = policy.describe_metadata()
+            else:
+                assert local is not None
+                provenance = local_policy(*local)
+                description = describe_policy(policy)
         except BaseException:
-            self.policy = None
+            # hooks that were refused are closed already; the policy may be one of them
+            if hooks is not None or all(hook is not policy for hook in offered):
+                retire(policy, hooks)
             raise
-        if isinstance(policy, RemotePolicy):
-            provenance: dict[str, object] = {
-                "backend": "server",
-                "server": {**server, "address": policy.address},
-            }
-            description = policy.describe_metadata()
-        else:
-            assert local is not None
-            provenance = local_policy(*local)
-            description = describe_policy(policy)
-        self.provenance = provenance | description
-        self.state = "ready"
+        return Candidate(
+            policy,
+            hooks,
+            hook_sources,
+            needs,
+            provenance | description,
+            (factory, own(kwargs)),
+        )
 
-    def _bind_hooks(self) -> None:
-        """Called after policy.bind: factories and policy contributions share validation."""
-        offered = getattr(self.policy, "hooks", None)
+    def begin_load(
+        self,
+        factory: str | None = None,
+        kwargs: dict | None = None,
+        ident: int | None = None,
+    ) -> None:
+        """Load another policy on a thread, outside an episode; `poll_load` uses it once
+        it is built and keeps the present one when it is refused. `kwargs` are laid over
+        those the present policy was loaded with (`config.overlay`); with `factory` they
+        start empty. `status()["policy_load"]` tells how the load `ident` goes. What the
+        policy observes, its rate, the hooks and their write limits stay the YAML's."""
+        from ..config import overlay
+
+        self._check_not_loading()
+        if self.running or self.control:
+            raise RuntimeError("stop the episode or the teleoperation first")
+        if factory is None:
+            factory, loaded = self.arguments
+            if kwargs is None:
+                kwargs = loaded
+            else:
+                base = self.cfg.get("kwargs") if loaded is None else loaded
+                kwargs = cast(dict, overlay(base or {}, kwargs))
+        elif not factory:  # e.g. `factory=$UNSET`: never the YAML's with other kwargs
+            raise RuntimeError("factory is empty; expected <module:callable>")
+        elif kwargs is None:
+            kwargs = {}
+        self._check_other_server(factory, kwargs)
+        self._stop_relink()  # one connection at a time; the new policy may need it
+        self.loading = Load(ident, partial(self._build, factory, kwargs))
+        self.load_report = {"id": ident, "state": "loading", "error": ""}
+        self.state, self.error = "loading", ""
+
+    def poll_load(self) -> bool:
+        """Finish a load whose policy is built or refused; True when that happened now.
+        A built one is used at once, and is loaded when the one before is closed: its
+        hooks are done with their last episode before the next one can start. That
+        happens on a thread, because the node has to go on reading its events."""
+        load = self.loading
+        if load is None or not load.done.is_set():
+            return False
+        if load.candidate is not None and not load.installed:
+            load.close_with(self._install(load.candidate))
+            self.state = "loading"
+        if load.closing:
+            return False
+        self.loading = None
+        if load.candidate is None:
+            self.refuse_load(load.ident, load.error)
+            return True
+        self.load_report = {"id": load.ident, "state": "loaded", "error": ""}
+        self.state, self.error = "ready", ""
+        return True
+
+    def refuse_load(self, ident: int | None, error: str) -> None:
+        """Report a load that did not happen; the present policy, if any, stays."""
+        self.load_report = {"id": ident, "state": "refused", "error": error}
+        if self.loading is not None or self.running or self.control:
+            return
+        if self.policy is None:
+            self.state, self.error = "failed", f"loading the policy: {error}"
+        else:
+            self.state, self.error = "ready", ""
+
+    def _check_not_loading(self) -> None:
+        if self.loading is not None:
+            raise RuntimeError("a policy is being loaded; wait until it is ready")
+
+    def poll_link(self) -> bool:
+        """Watch the connection to a policy server while no episode runs, and use the one
+        a thread has made again (`Relink`); True when either happened now. The controller,
+        its hooks and their statistics stay: the last episode may not be saved yet. A
+        policy this node loaded itself has no connection."""
+        policy = self._remote()
+        if (
+            policy is None
+            or self.running
+            or self.loading is not None
+            or self.state == "failed"  # the episode is not ended yet
+        ):
+            return False
+        if self.relink is None:
+            if policy.check():
+                return False
+            from .policy_link import Relink
+
+            self.reconnected = None
+            self.relink = Relink(policy, partial(self._ask_again, policy))
+            return True
+        if not self.relink.done.is_set():
+            return False
+        description = self.relink.finish()
+        self.relink = None
+        self.provenance = {
+            key: self.provenance[key]
+            for key in ("backend", "server")
+            if key in self.provenance
+        } | description
+        self.reconnected = description.get("describe", {})
+        if not self.episode_policy and self._names_server(policy, self.error):
+            self.error = ""  # a refused start; a failed episode keeps its reason
+        return True
+
+    def _remote(self) -> RemotePolicy | None:
+        from ..policy.remote import RemotePolicy
+
+        return self.policy if isinstance(self.policy, RemotePolicy) else None
+
+    def _check_other_server(self, factory: str | None, kwargs: dict | None) -> None:
+        """Refuse to load from the server this run is connected to: it serves one
+        connection, and the present one stays open until the new policy is built."""
+        from ..policy.remote import ADDRESS
+
+        remote = self._remote()
+        kwargs = self.cfg.get("kwargs") if kwargs is None else kwargs
+        if (
+            remote is not None
+            and not remote.lost
+            and (factory or self.cfg.get("factory")) == "roboloom.policy.remote:connect"
+            and (kwargs or {}).get("address", ADDRESS) == remote.address
+        ):
+            raise RuntimeError(
+                "the policy server loads the policy: restart it with the other policy, "
+                "and this run connects to it again"
+            )
+
+    @staticmethod
+    def _names_server(policy: RemotePolicy, error: str) -> bool:
+        return f"policy server {policy.address}" in error
+
+    def _stop_relink(self) -> None:
+        relink, self.relink, self.reconnected = self.relink, None, None
+        if relink is not None:
+            relink.end()
+
+    def _ask_again(self, known: RemotePolicy, new: RemotePolicy) -> dict[str, object]:
+        """Bind the policy of a server that is back, in the order of the first load, and
+        describe it; refused when it needs what this run was not started with."""
+        needs = self._needs_of(new)
+        pairs = {
+            "observation_history": (self.history, needs.history),
+            "hold": (list(self.hold), list(needs.hold)),
+            "action_horizon": (self.horizon, needs.horizon),
+            "timing": (self.timing, needs.timing),
+            "hook events": (list(known.events), list(new.events)),
+        }
+        changed = [
+            f"{key} {before} before, {now} now"
+            for key, (before, now) in pairs.items()
+            if before != now
+        ]
+        if changed:
+            raise ConfigError("; ".join(changed))
+        new.bind(self.spec())
+        return new.describe_metadata()
+
+    def _needs_of(self, policy: Policy) -> Needs:
+        """What the model needs, stated by the policy itself (`options()`), else the
+        YAML's: never what the policy loaded before it had asked for."""
+        from ..policy import OPTIONS
+
+        options = getattr(policy, "options", None)
+        wanted = options() if callable(options) else {}
+        if not isinstance(wanted, Mapping) or not set(wanted) <= set(OPTIONS):
+            raise ValueError(
+                f"{self.name}: the policy's options() must be a mapping with keys "
+                f"from {sorted(OPTIONS)}"
+            )
+        timing = wanted.get("timing", False)
+        if not isinstance(timing, bool):
+            raise ConfigError(
+                f"{self.name}: the policy's options(): timing must be true or "
+                f"false, not {timing!r}"
+            )
+        return self._check_needs(
+            wanted.get("observation_history", self.cfg.get("observation_history", 1)),
+            wanted.get("hold", self.cfg.get("hold", [])),
+            wanted.get("action_horizon", self.cfg.get("action_horizon", 1)),
+            timing,
+        )
+
+    def _install(self, new: Candidate) -> Callable[[], None]:
+        """Use a built policy from now on; returns what closes the one it replaces. That
+        may wait for a running inference and for the last events of its hooks."""
+        old, hooks, running = self.policy, self.hooks, self.orphans
+        self._apply(new.needs)
+        self._use_hooks(new.hooks, new.hook_sources)
+        self.policy, self.provenance = new.policy, new.provenance
+        self.arguments = new.arguments
+        self.orphans = []
+        self.infer_ms.clear()  # the times of the old policy
+        self.state = "ready"
+        return partial(retire, old, hooks, running)
+
+    @staticmethod
+    def _offered_hooks(policy: Policy | None) -> Sequence[object]:
+        """The policy's own `hooks()`, asked for after `bind`."""
+        offered = getattr(policy, "hooks", None)
         contributed = offered() if callable(offered) else ()
         if not isinstance(contributed, Sequence) or isinstance(
             contributed, (str, bytes)
         ):
             raise ConfigError("policy hooks() must return a sequence of Hook objects")
-        spec = self.spec()
+        return contributed
+
+    def _build_hooks(
+        self, contributed: Sequence[object], spec: PolicySpec
+    ) -> tuple[HookChain, dict[str, tuple[str, ...]]]:
+        """Called after policy.bind: factories and policy contributions share validation."""
         hook_spec = HookSpec(
             names=tuple(self.names),
             units=spec.units,
-            hold=self.hold,
+            hold=spec.hold,
             observation=spec.observation,
             rate_hz=self.rate_hz,
             command_hz=self.command_hz,
             dataset_fps=self.dataset_fps,
             sources=("policy", "teleop") if self.teleop else ("policy",),
         )
-        self.hooks.close()
-        self.hooks = HookChain(
+        chain = HookChain(
             build_hooks(
-                self.hook_entries,
+                [replace(e, kwargs=own(e.kwargs)) for e in self.hook_entries],
                 contributed,
                 hook_spec,
                 search=[str(self.cfg.get("__robot_dir__") or "")],
             )
         )
-        for controller in self.teleop.values():
-            controller.step_hooks = self.hooks
-            controller.step_context = self._teleop_context
         # Map observation keys to their producers once, without decoding any samples.
         from ..recording.schema import joined_parts
 
         sources = {**self.followers, **self.sources}
-        self._hook_sources: dict[str, tuple[str, ...]] = {
+        producers: dict[str, tuple[str, ...]] = {
             key: (name,)
             for name, source in sources.items()
             for key in source.features(self.dataset_fps)
         }
-        self._hook_sources.update(
+        producers.update(
             {
                 key: tuple(name for name, _ in parts)
                 for key, parts in joined_parts(sources, self.dataset_fps).items()
             }
         )
+        return chain, producers
+
+    def _use_hooks(
+        self, chain: HookChain, producers: dict[str, tuple[str, ...]]
+    ) -> None:
+        self.hooks, self._hook_sources = chain, producers
+        for controller in self.teleop.values():
+            controller.step_hooks = chain
+            controller.step_context = self._teleop_context
+
+    def _bind_hooks(self) -> None:
+        """Build the hooks of the present policy again."""
+        self.hooks.close()
+        offered = self._offered_hooks(self.policy)
+        self._use_hooks(*self._build_hooks(offered, self.spec()))
 
     def _event(self, event: Event) -> None:
         try:
@@ -936,6 +1222,9 @@ class PolicyController(Controller):
 
     def spec(self) -> PolicySpec:
         """The observation's features and the action's names this policy is given."""
+        return self._spec(self.history, self.hold)
+
+    def _spec(self, history: int, hold: tuple[str, ...]) -> PolicySpec:
         from ..policy import PolicySpec
         from ..recording.schema import observation_features, state_names
 
@@ -946,8 +1235,8 @@ class PolicyController(Controller):
             action=tuple(state_names(self.followers)),
             rate_hz=self.rate_hz,
             dataset_fps=self.dataset_fps,
-            history=self.history,
-            hold=self.hold,
+            history=history,
+            hold=hold,
             units=tuple(f.unit for f in self.followers.values() for _ in f.joint_names),
             inference=self.inference,
         )
@@ -959,27 +1248,35 @@ class PolicyController(Controller):
         episode_id: int | None = None,
     ) -> None:
         """Start after the previous end event; refuse a blocked start after 60 s."""
+        self._check_not_loading()
         if self.policy is None:
             raise RuntimeError("policy not loaded")
         if self.running:
             raise RuntimeError("an episode is already running")
+        remote = self._remote()
+        if remote is not None and not remote.check():
+            raise RuntimeError(self.relink.report[1] if self.relink else remote.lost)
         self.episode_id, self.ended = episode_id, None
         self.popped = self.hook_steps = 0
         self.stale_drops = 0
         self._settle()
         started_at, t0 = time.time(), time.monotonic()
+        self.hooks.reset_stats()  # before the event: its errors count for this episode
         # The barrier queues behind the preceding EpisodeEnded on each step hook.
         self.hooks.emit(
             EpisodeStarted(task, episode_index, self.dataset_root, started_at),
             rate_hz=self.rate_hz,
         )
         self.policy.reset()
-        self.hooks.reset_stats()
         self.task, self.episode_index, self.running = task, episode_index, True
         self._clear()
-        self.stale, self.error = False, ""
+        self.stale, self.error, self.load_report = False, "", {}
+        if self.reconnected is not None:
+            self.reconnected = None
+            self.infer_ms.clear()  # the times of the policy served before
         self.last_ns = 0
         self.state, self.control = "running", "policy"
+        self.episode_policy = dict(self.provenance)
         self.episode = {
             "task": task,
             "episode_index": episode_index,
@@ -998,7 +1295,7 @@ class PolicyController(Controller):
         self.running = False
         self.control = ""
         self._clear()
-        if self.policy is not None:
+        if self.loading is None and self.policy is not None:
             self.state = "ready"
         if self.episode is None:
             return
@@ -1053,7 +1350,11 @@ class PolicyController(Controller):
     def shutdown(self) -> None:
         """End a running episode, drain events (60 s cap), then close hooks."""
         self.stop("shutdown")
+        self._stop_relink()
         self.hooks.close()
+        load, self.loading = self.loading, None
+        if load is not None:
+            load.end()
 
     def observe(self, name: str, msg: Envelope) -> None:
         self.latest[name] = msg
@@ -1177,6 +1478,22 @@ class PolicyController(Controller):
         history = {key: np.stack([f[key] for f in frames]) for key in frames[0]}
         return {**observation, "history": history}
 
+    def _timing(self, now: int) -> dict[str, Any]:
+        """`observation["timing"]` of an inference that starts at `now`."""
+        captured = {
+            name: self.latest[name].t_capture_ns
+            for name in (*self.followers, *self.sources)
+        }
+        return {
+            "now_ns": now,
+            "step": self.popped,
+            "dropped": self.dropped,
+            "sources": {
+                name: {"capture_ns": t, "age_ms": (now - t) / 1e6}
+                for name, t in captured.items()
+            },
+        }
+
     def tick(self, now_ns: int | None = None) -> dict[str, Envelope]:
         """The next command per follower while an episode runs: a new action every
         `interpolation_multiplier` ticks (inferring when none is queued) and the steps
@@ -1235,13 +1552,14 @@ class PolicyController(Controller):
                 if self.history > 1 and not self.sampled:
                     self._remember(observation, held)
                     self.sampled = True
-                if wanted and self.inference == "async":
-                    self.job = _Inference(
-                        self.policy, self._with_history(observation), self.popped
-                    )
-                elif wanted:
+                if wanted:
                     observation = self._with_history(observation)
                     began = time.monotonic_ns() if now_ns is None else now
+                    if self.timing:  # in a copy: hooks may read this frame
+                        observation = {**observation, "timing": self._timing(began)}
+                if wanted and self.inference == "async":
+                    self.job = _Inference(self.policy, observation, self.popped)
+                elif wanted:
                     t0 = time.perf_counter_ns()
                     actions = self.policy.infer(observation)
                     elapsed = time.perf_counter_ns() - t0
@@ -1268,6 +1586,7 @@ class PolicyController(Controller):
                     ),
                 )
             except HookError as exc:
+                log.exception("a hook stopped the episode")
                 self.fail(str(exc))
                 return {}
             if now_ns is None:
@@ -1371,8 +1690,12 @@ class PolicyController(Controller):
         }
         if self.ended is not None:
             out["ended"] = self.ended
-        if self.policy is not None and self.provenance:
+        if self.episode_policy:
+            out["policy"] = self.episode_policy
+        elif self.policy is not None and self.provenance:
             out["policy"] = self.provenance
+        if self.load_report:
+            out["policy_load"] = self.load_report
         if self.inference == "async":
             out["inference"] = "async"
             out["dropped"] = self.dropped
@@ -1410,6 +1733,14 @@ class PolicyController(Controller):
                     out["syncing"] = syncing
                 if pickup:
                     out["pickup"] = pickup
-        if self.error:
-            out["error"] = self.error
+        # an episode not saved yet is recorded with this status: it had the old server
+        if self.reconnected is not None and not self.episode_policy:
+            out["reconnected"] = self.reconnected
+        error, remote = self.error, self._remote()
+        if self.relink is not None and remote is not None and self.state != "failed":
+            out["state"], lost = self.relink.report
+            own = error and not self._names_server(remote, error)
+            error = f"{lost}; before that: {error}" if own else lost
+        if error:
+            out["error"] = error
         return out

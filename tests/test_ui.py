@@ -46,6 +46,8 @@ def test_plain_loop_leaves_shutdown_to_session(end, monkeypatch, capsys):
         "start": "start <task>",
         "save": "save [success|failure]",
         "home": "home [pose]",
+        "load_policy": "load_policy [factory=<module:callable>] "
+        "[kwargs.<key>=<value> ...]",
     }
     assert help_line.split(", ") == [usages.get(cmd, cmd) for cmd in COMMANDS]
 

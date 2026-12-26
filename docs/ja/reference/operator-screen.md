@@ -56,6 +56,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | header と状態 banner | 3行で表示する．1行目は機体名と mode，赤い `[e] ESTOP` ボタン．2行目は状態と進捗で，`run` で記録中は経過時間・行数・保存済み episode 数・task を表示する．3行目は該当する場合の `Driver: POLICY` または `Driver: LEADER` badge，警告，node の状態を表示する．`start` の準備状態は Operations に表示する |
 | Status tab | node一覧と詳細．幅100文字以上では左右に並べ，それ未満ではDetailsで選択nodeの詳細を確認する |
 | `teleop_sync` の方策の行 | `teleop: syncing leader` は許容差を外れた同期対象の関節の差を符号付きで表示する．`hold N s` は残りの保持時間（`sync_hold_s`）を示す．pickup 前に同期が timeout すると `teleop sync timed out` を表示する．[leader の同期](../policy/intervention.md#teleop-sync) <span class="status status--mock">Mock only</span> |
+| `backend: server` の方策の行 | server がいない間は `disconnected` と server の address を表示する．つなぎ直したあとは，次の `start` まで `policy server connected again: <describe()>` を表示する．[server の起動し直し](../policy/remote.md#restart) <span class="status status--mock">Mock only</span> |
 | `teleop_sync` の leader の行 | 該当する場合，home 状態に `holding` または `releasing` が出る．`sync rejected` は要求を拒否した理由を表示する．`trigger_rest` は上書き中の rest を leader の関節ごとに表示する．<span class="status status--mock">Mock only</span> |
 | recorderの行 | recorderの状態を表示し，保存待ちがあれば保存中の1件を含めて `saving N queued` を表示する．Detailsには `pending_saves` と `max_pending_saves` が出る．[background保存](../data/recording.md#background-saving) <span class="status status--mock">模擬のみ</span> |
 | Details tab | 選択nodeの状態，項目，単位，更新からの時間．node選択は表示だけを変更し，操作はdataflow全体を対象にする |
@@ -147,6 +148,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | `save` | 停止中は Save・`Save success`・`Save failure` を選ぶ．成否を付けるボタンは `save success`・`save failure` を送る（[episode ごとの記録](../data/recording.md#episode-records)） |
 | `discard` | ボタン・`d`・command 入力で確認を開き，分かる場合は task と行数を表示する．初期選択は Cancel．**Discard the episode** を選ぶと記録データを破棄する．記録中は dialog を開いている間も記録を続ける <span class="status status--mock">Mock only</span> |
 | `home [NAME]` | [Move home](#move-home) か command 欄を使う．`NAME` を省くと設定の既定姿勢へ動く．teleop 中は先にオフへ切り替える．到着後に準備状態を再確認する |
+| `load_policy [factory=<module:callable>] [kwargs.<key>=<value> ...]` | command 欄だけで使う．方策の controller が必要．終わるまで方策の行に `loading` と表示し，Start と Teleop は無効になる．読み込みが終わると，log に方策の名前が出る．断ったときは今の方策が残り，次の `start` まで行に `policy not loaded: <理由>` と表示する．[別の方策の読み込み](../policy/run.md#load-policy) <span class="status status--mock">Mock only</span> |
 | `release` | 機器の性質（[脱力したときと放置したときの性質](configuration/followers.md#torque-off-and-unattended)）から，支える機器と物を外す機器を示して確認する |
 | `estop` | 非常停止．送信失敗・送信済みだが未確認・新しいfollower状態でのESTOP確認を区別する．busやdataflowが切断されている場合の到達は保証できない |
 | `quit` | 終了確認を開く |
@@ -223,7 +225,7 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | 保存 | 既定では `record` は自動で保存し，`infer` はtaskがある場合に自動で保存する．Stopでepisodeを早く終えた場合も，同じ保存方針を適用する |
 | 保存確認 | 時間・step 数・Stop で episode が止まると，`--confirm` では `STOPPED — save or discard` と品質の警告があればその内容を表示する．Save・`Save success`・`Save failure`・Discard から選ぶ．開始や teleop の前に保存か破棄を済ませる．書き込み完了時か保存待ちに入った時点で回数に数える． <span class="status status--mock">模擬のみ</span> |
 | Discard | 記録中または保存の判断を待つ間に Discard を確定すると episode を破棄する．同じ episode 番号を再び準備し，home の指定があれば自動で初期姿勢へ移動する <span class="status status--mock">Mock only</span> |
-| 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由をlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
+| 方策の停止 | 方策が途中でepisodeを終了するか，記録開始後に方策が開始を拒否した場合，理由と，方策のlog fileのpathをlogに表示してepisodeを破棄する．同じepisode番号で再試行できる．<span class="status status--mock">Mock only</span> |
 | 回数 | 指定回数が完了すると終了確認が開く．回数は目安で，終了確認を閉じると，Move home や teleop の切り替えでrobotを動かし，Startで次のepisodeを続けられる（表示は `episode 3 (2 planned)`）．`--plain` は指定回数で終わる |
 | Detail | 説明 |
 | --- | --- |
@@ -278,6 +280,8 @@ launcher の検証・起動失敗時の復帰・姿勢選択 <span class="status
 | --- | --- | --- |
 | `hook_ms` <span class="status status--mock">Mock only</span> | ms | 直近の周期の step hook の合計時間 |
 | `hook_max_ms` <span class="status status--mock">Mock only</span> | ms | この episode の合計時間の最大値 |
-| `hook_errors` <span class="status status--mock">Mock only</span> | count | `on_error` で処理した step error と barrier failure の数 |
+| `hook_errors` <span class="status status--mock">Mock only</span> | count | この episode の step error，barrier failure，event handler の例外の数 |
+| `hook_error` <span class="status status--mock">Mock only</span> | — | error があった hook ごとの最後の error：`<hook>: <error>` |
+| `log` <span class="status status--mock">Mock only</span> | path | traceback が入っている，その node の log file．方策の失敗，開始や teleop への切り替えの拒否，hook の error の後に出る |
 | `hook_over` <span class="status status--mock">Mock only</span> | count | measured budget を超えた hook call の数 |
 | `filtered` <span class="status status--mock">Mock only</span> | periods | この episode で chain が変更した周期数（policy と teleop） |
